@@ -90,7 +90,7 @@ Errors use `{error: {code, message, type}}`. A Fish body is `type: provider_erro
 
 Beyond the OpenAI fields, a speech request may set `latency`, `chunk_length`, `min_chunk_length`, `format`, `temperature`, `top_p`, `repetition_penalty`, `max_new_tokens`, `early_stop_threshold`, `condition_on_previous_chunks`, `normalize`, `normalize_loudness`, `volume`, `sample_rate`, `mp3_bitrate`, `opus_bitrate`, `quality_guard` (or `features: ["quality-guard"]`), `pronunciation_dictionary` (at most 512 entries), `language` (a BCP-47 tag such as `en` or `zh-CN`, which Fish uses to read numbers and dates; it does not change the voice), and `dialogue_only`. `temperature`, `top_p` and `early_stop_threshold` are clamped to 0–1, and the chunk lengths to the ranges under [Settings](#settings).
 
-A transcription request may also set the pro-model fields, as form fields or JSON keys. They are sent to Fish only when the request resolves to `transcribe-1-pro` (the default model) or `transcribe-2-pro`, and are dropped for `transcribe-1`, which does not take them. An invalid value is a 400.
+A transcription request may also set the pro-model fields, as form fields or JSON keys. They are sent to Fish only when the request resolves to `transcribe-2-pro` (the default model) or `transcribe-1-pro`, and are dropped for `transcribe-1`, which does not take them. An invalid value is a 400.
 
 | Field | Values |
 | --- | --- |
@@ -132,7 +132,7 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_BASE` | `https://api.fish.audio` | Cloud or self-hosted |
 | `FISH_TTS_MODEL` | `s2.1-pro` | Also `s3-pro`, and `s3-pro-free` at no cost under fair use |
 | `FISH_PROXY_TTS_ALIASES` | none | `alias=model,alias=model` on top of the OpenAI names |
-| `FISH_ASR_MODEL` | `transcribe-1-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-2-pro` takes the same fields. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on |
+| `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on |
 | `FISH_ASR_LANGUAGE` | omitted | |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal` |
 | `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |

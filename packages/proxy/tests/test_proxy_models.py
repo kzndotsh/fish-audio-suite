@@ -13,9 +13,9 @@ def test_asr_model_whisper_remap() -> None:
     assert resolve_asr_model("whisper-1", " Transcribe-1 ") == "transcribe-1"
     assert resolve_asr_model(None, "fish-audio/Transcribe-1-Pro") == "transcribe-1-pro"
     assert resolve_asr_model("gpt-4o-transcribe", "CustomAsr") == "CustomAsr"
-    assert resolve_asr_model("gpt-4o-transcribe", "transcribe-1\nbad") == "transcribe-1-pro"
-    assert resolve_asr_model("whisper-1", "custom\nid") == "transcribe-1-pro"
-    assert resolve_asr_model("whisper-1", "   ") == "transcribe-1-pro"
+    assert resolve_asr_model("gpt-4o-transcribe", "transcribe-1\nbad") == "transcribe-2-pro"
+    assert resolve_asr_model("whisper-1", "custom\nid") == "transcribe-2-pro"
+    assert resolve_asr_model("whisper-1", "   ") == "transcribe-2-pro"
 
 
 def test_tts_and_asr_model_aliases() -> None:

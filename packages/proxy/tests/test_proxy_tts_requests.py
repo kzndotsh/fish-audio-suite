@@ -192,7 +192,7 @@ def test_format_env_uses_the_request_alias(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("FISH_ASR_MODEL", " fish-audio/Transcribe-1 ")
     assert load_settings().defaults.asr_model == "transcribe-1"
     monkeypatch.delenv("FISH_ASR_MODEL")
-    assert load_settings().defaults.asr_model == "transcribe-1-pro"
+    assert load_settings().defaults.asr_model == "transcribe-2-pro"
 
 
 def test_pcm16_format_and_rate() -> None:

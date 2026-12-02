@@ -10,9 +10,9 @@ import pytest
 
 import fish_audio_suite_kit as kit
 from fish_audio_suite_kit import (
+    DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
     FISH_TTS_MODEL_IDS,
-    PRO_ASR_MODEL,
     TTS_RANGES,
     AsrModel,
     AudioFormat,
@@ -132,8 +132,8 @@ def test_every_catalog_model_is_recognised_whatever_its_case() -> None:
 
 def test_the_asr_models_come_from_their_literal_and_the_default_is_the_pro_model() -> None:
     assert get_args(AsrModel) == FISH_ASR_MODEL_IDS
-    assert PRO_ASR_MODEL in FISH_ASR_MODEL_IDS
-    assert SuiteDefaults().asr_model == PRO_ASR_MODEL
+    assert DEFAULT_ASR_MODEL in FISH_ASR_MODEL_IDS
+    assert SuiteDefaults().asr_model == DEFAULT_ASR_MODEL
 
 
 def test_the_cloud_chunk_length_range_is_the_one_the_cloud_base_takes() -> None:

@@ -9,8 +9,8 @@ from typing import Final, Literal, overload
 from urllib.parse import urlsplit
 
 from fish_audio_suite_kit import (
+    DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
-    PRO_ASR_MODEL,
     CueStyle,
     SuiteDefaults,
     default_system_prompt,
@@ -158,7 +158,7 @@ class VoiceCliConfig:
     prompt: str
     device: str | None
     output_latency: OutputLatency = "auto"
-    asr_model: str = PRO_ASR_MODEL
+    asr_model: str = DEFAULT_ASR_MODEL
     tts: TtsTune = field(default_factory=TtsTune)
     llm: LlmTune = field(default_factory=LlmTune)
     listen: ListenTune = field(default_factory=ListenTune)

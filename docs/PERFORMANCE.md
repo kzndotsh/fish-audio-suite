@@ -89,7 +89,7 @@ In normal use, scrubbing costs about 50 µs per token. Per-frame mic work stays 
 
 | Setting | Default | Faster | Trade-off |
 | --- | --- | --- | --- |
-| `FISH_ASR_LANGUAGE` | detected | `en` (or yours) | With `transcribe-1-pro` it changes nothing you hear: Fish detects the language either way, and the hint is only reported when detection fails. A short "Uh, …" can still be labelled Finnish or Tagalog while the text comes back right |
+| `FISH_ASR_LANGUAGE` | detected | `en` (or yours) | On `transcribe-1-pro` it changed nothing you hear: Fish detects the language either way, and the hint is only reported when detection fails. A short "Uh, …" can still be labelled Finnish or Tagalog while the text comes back right |
 
 Fish's speech-to-text has no streaming mode; each clip is sent once after you stop talking.
 
@@ -98,7 +98,7 @@ Fish's speech-to-text has no streaming mode; each clip is sent once after you st
 As Fish documents them in October 2026; check Fish's pricing page for today's numbers.
 
 - **Text to speech:** $15 per million UTF-8 bytes, so a 1,200-character reply costs about 2 cents. Cue tags count as text, and a CJK character is 3 bytes. `s3-pro` costs the same, and `FISH_TTS_MODEL=s3-pro-free` is that model at no cost for testing, under fair use and with no latency guarantee. Fish says `s3-pro-free` replaces `s2.1-pro-free`. `drama-3` costs $50 per million bytes.
-- **Speech to text:** $0.36 per audio hour. The whole clip is billed, silence included, rounded up to the second. With `FISH_VOICE_STT=deepgram` Fish ASR is not used, and Deepgram bills separately. With `FISH_VOICE_STT=fish-realtime` Fish bills each connection by the second, silence included: $0.12 per hour through December 31, 2026, then $0.26. One connection stays open across turns, under half a cent a minute, and closes after `FISH_VOICE_STT_IDLE` seconds (120) without a turn. With `FISH_VOICE_BARGE_JUDGE=fish` it is also open through every reply.
+- **Speech to text:** $0.06 per audio hour on `transcribe-2-pro` through December 31, 2026, then $0.16, and $0.36 on `transcribe-1-pro`. The whole clip is billed, silence included, rounded up to the second. With `FISH_VOICE_STT=deepgram` Fish ASR is not used, and Deepgram bills separately. With `FISH_VOICE_STT=fish-realtime` Fish bills each connection by the second, silence included: $0.12 per hour through December 31, 2026, then $0.26. One connection stays open across turns, under half a cent a minute, and closes after `FISH_VOICE_STT_IDLE` seconds (120) without a turn. With `FISH_VOICE_BARGE_JUDGE=fish` it is also open through every reply.
 - **Concurrency:** 5 requests on the starter tier (under $100 paid), 15 from $100 and 50 from $1,000. The limit counts every request on the account, a text-to-speech socket holds its slot for the whole reply, and a 429 carries no `Retry-After` header. One chat is nowhere near it; several sessions or a busy proxy could be.
 
 ### Turn-taking
@@ -246,7 +246,7 @@ Settings worth knowing:
 | `FISH_PROXY_KEEP_ALIVE` | `5` s | Behind nginx or a cloud load balancer that keeps idle connections for 60 s, set `65`. A shorter backend keep-alive causes occasional 502 errors |
 | `FISH_PROXY_LIMIT_CONCURRENCY` | unset | Set (for example `100`) to reject overload with a quick 503 instead of queueing |
 | `FISH_PROXY_WORKERS` | `1` | One worker handles a lot: a speech request costs about 0.5 ms of CPU. Add workers only for many concurrent hour-long transcriptions |
-| `FISH_PROXY_ASR_TIMEOUT` | `900` s | Long recordings on `transcribe-1-pro` take minutes |
+| `FISH_PROXY_ASR_TIMEOUT` | `900` s | Long recordings on the pro models take minutes |
 
 Transcribing an hour-long file spends about 0.2 s of CPU building the captions, which briefly delays other requests on the same worker.
 
