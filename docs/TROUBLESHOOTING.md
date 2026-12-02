@@ -56,7 +56,7 @@ Fish accepted the request but sent no audio. Usually `FISH_VOICE_ID` is wrong, p
 
 ### `tts retry status=429 attempt=...` or `5xx`
 
-Fish is rate-limiting you or is having trouble. Retries happen only before the first audio byte, so you never hear a sentence twice. If it keeps happening, slow down or check Fish's status page.
+Fish is rate-limiting you or is having trouble. Retries happen only before the first audio byte, so you never hear a sentence twice, and wait as long as Fish's `Retry-After` asks. If it keeps happening, slow down or check Fish's status page.
 
 ### `asr done ... lang=fi` (or `tl`) on English speech
 
