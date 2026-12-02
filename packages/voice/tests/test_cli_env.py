@@ -389,6 +389,8 @@ def test_asr_model_env_accepts_only_native_ids(monkeypatch: pytest.MonkeyPatch) 
     assert load_config().asr_model == "transcribe-1-pro"
     monkeypatch.setenv("FISH_ASR_MODEL", " Transcribe-1 ")
     assert load_config().asr_model == "transcribe-1"
+    monkeypatch.setenv("FISH_ASR_MODEL", "transcribe-2-pro")
+    assert load_config().asr_model == "transcribe-2-pro"
     monkeypatch.setenv("FISH_ASR_MODEL", "whisper-1")
     assert load_config().asr_model == "transcribe-1-pro"
 
