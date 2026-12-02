@@ -105,6 +105,8 @@ How Fish's S2 models read cues, from Fish's guides: a cue is square brackets aro
 
 `drama-3` is directed differently: long plain-language directions (`[barely holding it together, forcing a smile]`), sounds where they occur (`[shaky breath]`), and paired tags around words (`<emphasis>`, `<soft>`, `<fast>`, `<slow>`, `<stress>`, `<forceful>`, `<whisper>`). With `FISH_TTS_MODEL=drama-3` the app sends all of that as written: `FISH_TTS_CUES` is ignored, the paired tags are kept, and no mood is carried from one sentence to the next. The default prompt follows the model. With `drama-3` its cue rules ask for a short plain-language direction at the start of every sentence, worded fresh each time, sounds written in brackets alone, and the paired tags used rarely, in place of the S models' fixed list of mood words. A character file gets the same rules after it. `FISH_TTS_MOOD_LEAD` does nothing with `drama-3`, and a mood word written without brackets stays a word. Its experimental language tags (`<french>`) are removed like any other markup. This follows Fish's guide and has not been tuned by ear here. The proxy does the same when a request resolves to `drama-3`.
 
+`s3-pro` (and `s3-pro-free`) reads the S2 cues and the same paired tags. With it the app shapes cues as for an S model (`FISH_TTS_CUES` applies and the mood carries over) and keeps the paired tags, and the default prompt adds a line offering them for a few words at a time. Older S models get `<whisper>…</whisper>` as a `[whispering]` cue and lose the other tags.
+
 Free-form cues are risky on some voices: a description of a face or a voice (`[smiling]`, `[soft chuckle]`, `[echoing voice]`) can be acted out as a hum or a small sound, which sounds like an "mhm" between sentences. The default prompt therefore asks for one word from Fish's own list of 49 emotions, and tells the model to use the whole list rather than the same few, and `FISH_TTS_CUES=official` (the default) is the safety net: any cue Fish does not list becomes the nearest official one (`smiling` to `happy`, `gentle` to `calm`, `soft chuckle` to `chuckling`) or is removed (`in a storytelling voice`). `FISH_TTS_CUES=free` sends cues as written. With an S model, in either mode, a sentence the model wrote without a cue is sent with the mood the last sentence had, because each piece goes to Fish on its own and a sentence with no cue starts cold; a piece that only continues a sentence is left alone.
 
 ### Characters and system prompts
@@ -116,7 +118,7 @@ Put a character or scene in a file and point the session at it:
 ```
 
 The file is UTF-8 text, up to 64 KiB. Its text comes first, then a blank line, then the default voice
-rules for `FISH_TTS_MODEL` (spoken replies, then cues: plain directions for `drama-3`, Fish's listed cue words otherwise). So a file only has to describe who is talking. If the file is missing, empty, too large or not UTF-8, fish-voice warns.
+rules for `FISH_TTS_MODEL` (spoken replies, then cues: plain directions for `drama-3`, Fish's listed cue words otherwise, plus the paired tags for `s3-pro`). So a file only has to describe who is talking. If the file is missing, empty, too large or not UTF-8, fish-voice warns.
 From `FISH_VOICE_SYSTEM_PROMPT_FILE` it then uses the default prompt, and from `--prompt-file` it exits 2.
 The flag beats the variable, and the file beats `FISH_VOICE_SYSTEM_PROMPT`.
 
