@@ -636,7 +636,7 @@ class SttTune:
         ``"fish"`` sends one clip to Fish ASR when the user stops speaking. ``"deepgram"``
         streams the speech to Deepgram's Flux while the user talks, which decides for itself
         when the turn is over. ``"fish-realtime"`` does the same with Fish's realtime speech
-        to text (``transcribe-stream-1``, in preview), on the Fish key.
+        to text (``transcribe-stream-2``), on the Fish key.
     deepgram : DeepgramTune
         Deepgram's key, model, region and end-of-turn threshold.
     eager_eot_threshold : float
