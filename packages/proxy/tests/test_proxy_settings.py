@@ -714,3 +714,13 @@ def test_a_request_for_drama_3_keeps_its_directions_and_paired_tags(
     )
     _, captured = post_speech(monkeypatch, {"input": text, "model": "s2.1-pro"})
     assert captured["json"]["text"] == "[barely holding it together] It is mine, now."
+
+
+def test_a_request_for_s3_pro_keeps_its_paired_tags(monkeypatch: pytest.MonkeyPatch) -> None:
+    fresh_app_env(monkeypatch)
+    text = "[Smiling] Come <whisper>closer</whisper>, it is <emphasis>mine</emphasis>, <b>now</b>."
+    _, captured = post_speech(monkeypatch, {"input": text, "model": "s3-pro"})
+    assert captured["headers"]["model"] == "s3-pro"
+    assert captured["json"]["text"] == (
+        "[smiling] Come <whisper>closer</whisper>, it is <emphasis>mine</emphasis>, now."
+    )
