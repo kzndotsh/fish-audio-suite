@@ -159,11 +159,8 @@ def test_a_gap_before_the_start_still_counts_as_voice(monkeypatch: pytest.Monkey
     assert record_utterance(ScriptedMic(frames), tune=tune) is not None
 
 
-def test_a_dip_after_the_length_cap_does_not_end_the_utterance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    install_detector(monkeypatch, any)
-    tune = ListenTune(
+def _long_tune() -> ListenTune:
+    return ListenTune(
         vad_aggressiveness=1,
         end_silence_frames=40,
         start_speech_frames=1,
@@ -171,12 +168,42 @@ def test_a_dip_after_the_length_cap_does_not_end_the_utterance(
         pre_pad_frames=4,
         min_voiced_frames=12,
     )
-    frames = [level_frame(500)] * MAX_UTTERANCE_FRAMES + [level_frame(0)] * tune.end_silence_frames
-    _kept, ended, pulled = _stream(frames, tune)
-    assert ended
+
+
+def test_a_dip_after_the_length_cap_does_not_end_the_clip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_detector(monkeypatch, any)
+    tune = _long_tune()
+    loud, quiet = level_frame(500), level_frame(0)
+    pulled = 0
+
+    def script(stop: StopFlag | None) -> collections.abc.Iterator[bytes]:
+        del stop
+        nonlocal pulled
+        for frame in [loud] * MAX_UTTERANCE_FRAMES + [quiet] * tune.end_silence_frames:
+            pulled += 1
+            yield frame
+
+    assert record_utterance(ScriptedMic(script), tune=tune) is not None
     quiet_read = pulled - MAX_UTTERANCE_FRAMES
-    # At the cap a short quiet run ends the turn, but not a single dip inside a word.
+    # At the cap a short quiet run ends the clip, but not a single dip inside a word.
     assert 1 < quiet_read < tune.end_silence_frames
+
+
+def test_a_breath_after_the_length_cap_does_not_end_a_streamed_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The recogniser has every frame and ends the turn itself. Ending at the cap cut off
+    # anyone who talked past it, at their next breath.
+    install_detector(monkeypatch, any)
+    tune = _long_tune()
+    loud, quiet = level_frame(500), level_frame(0)
+    talk = [loud] * MAX_UTTERANCE_FRAMES + [quiet] * 10 + [loud] * 50
+    kept, ended, pulled = _stream(talk + [quiet] * tune.end_silence_frames, tune)
+    assert ended
+    assert pulled == len(talk) + tune.end_silence_frames
+    assert len(kept) == pulled
 
 
 def test_a_long_utterance_keeps_only_the_recent_frames(monkeypatch: pytest.MonkeyPatch) -> None:

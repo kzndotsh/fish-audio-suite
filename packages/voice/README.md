@@ -582,7 +582,7 @@ Listen and interrupt. Times are approximate at 30 ms frames.
 | `FISH_VOICE_SPEECH_FRAMES` | `4` | About 120 ms of voiced frames before speech counts. At least 1 |
 | `FISH_VOICE_PRE_PAD_FRAMES` | `20` | Frames kept before the start. Raised to at least `FISH_VOICE_SPEECH_FRAMES` plus 6 |
 | `FISH_VOICE_MIN_RMS` | `200` | Listen floor seed, above 0. It can rise in a loud room |
-| `FISH_VOICE_MIN_VOICED_FRAMES` | `12` | About 360 ms of voice before a clip is sent to speech recognition. Drops a cough. 1 to 500 |
+| `FISH_VOICE_MIN_VOICED_FRAMES` | `12` | About 360 ms of voice before a clip is sent to speech recognition. Drops a cough. 1 to 2000 |
 | `FISH_VOICE_SILENCE_FRAMES` | `40` | About 1.2 s of quiet ends the turn. At least 1 |
 | `FISH_VOICE_VAD` | `1` | Voice detector strictness, 0 to 3. Higher is pickier. Listening and barge-in both use it |
 | `FISH_VOICE_VAD_ENGINE` | `webrtc` | The voice detector: `webrtc`, `silero` (the `silero` extra) or a plugin as `package.module:factory`. See [Voice detectors](#voice-detectors) |

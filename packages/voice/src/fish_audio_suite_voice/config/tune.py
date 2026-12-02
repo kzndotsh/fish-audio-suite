@@ -113,7 +113,7 @@ DEFAULT_START_SPEECH_FRAMES: Final = 4
 DEFAULT_MIN_SPEECH_RMS: Final = 200.0
 DEFAULT_PRE_PAD_FRAMES: Final = 20
 DEFAULT_MIN_VOICED_FRAMES: Final = 12
-MAX_UTTERANCE_FRAMES: Final = 500
+MAX_UTTERANCE_FRAMES: Final = 2000  # 60 s of 30 ms frames
 # A peak this many times the floor is a bang (a door, a desk knock) until proven otherwise.
 # Such a clip is dropped unless it holds ``IMPULSE_EXTRA_VOICED`` voiced frames beyond the
 # minimum, it cannot start while the current frame is under ``IMPULSE_NOW_RATIO`` of the
