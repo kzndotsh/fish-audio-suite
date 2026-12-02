@@ -76,9 +76,11 @@ __all__ = [
 _EXTRA: Final = "fish-realtime"
 _MODEL: Final = "transcribe-stream-2"
 _PATH: Final = "/v1/asr/realtime"
-# Fish ends a turn about 1.3 s after the speech does, and about 2 s after a speaker who stopped
-# mid-sentence. The local silence limit has to outlast both, or it ends every turn first and
-# Fish's own judgment is never used. Measured on the live API, 2026-11-11.
+# Fish ends a finished sentence 0.8 to 1.1 s after the speech does, and about 2.2 s after a
+# speaker who trails off mid-sentence. The local silence limit has to outlast both, or it ends
+# every turn first and Fish's own judgment is never used. A turn starts as soon as Fish ends
+# one, so the limit costs nothing when Fish ends it first. Measured on transcribe-stream-2,
+# 2026-12-02.
 _SILENCE_FLOOR_S: Final = 3
 # Fish's ``reason`` on a committed turn, as the trigger names the session logs.
 _TRIGGERS: Final = {"finalize": "manual", "audio_done": "manual", "silence_timeout": "timeout"}
