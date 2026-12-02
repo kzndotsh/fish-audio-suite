@@ -661,8 +661,8 @@ def normalize_cues(
     '[happy] Hi there. [calm] Take it slow.'
     >>> normalize_cues("[Barely holding it together] <whisper>fine</whisper>", directed=True)
     '[barely holding it together] <whisper>fine</whisper>'
-    >>> normalize_cues("[Calm] Come <whisper>closer</whisper>.", paired_tags=True)
-    '[calm] Come <whisper>closer</whisper>.'
+    >>> normalize_cues("[Calm] The train is <whisper>late</whisper>.", paired_tags=True)
+    '[calm] The train is <whisper>late</whisper>.'
     """
     if not text:
         return text

@@ -97,7 +97,7 @@ def test_next_tts_cut_forty_chars() -> None:
     assert buf[cut:]
     assert next_tts_cut("short") == -1
     assert next_tts_cut("x" * 50) == 40
-    glued = "x" * 36 + "[whispering] come closer today friend please"
+    glued = "x" * 36 + "[whispering] keep it low today friend please"
     cue_cut = next_tts_cut(glued, partial_chars=40)
     assert glued[:cue_cut] == "x" * 36
     assert glued[cue_cut:].startswith("[whispering]")

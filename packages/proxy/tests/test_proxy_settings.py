@@ -714,21 +714,21 @@ def test_a_request_for_drama_3_keeps_its_directions_and_paired_tags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fresh_app_env(monkeypatch)
-    text = "[Barely holding it together] It is <emphasis>mine</emphasis>, <b>now</b>."
+    text = "[Barely holding it together] The bus is <emphasis>late</emphasis>, <b>again</b>."
     _, captured = post_speech(monkeypatch, {"input": text, "model": "fish-audio/drama-3"})
     assert captured["headers"]["model"] == "drama-3"
     assert captured["json"]["text"] == (
-        "[barely holding it together] It is <emphasis>mine</emphasis>, now."
+        "[barely holding it together] The bus is <emphasis>late</emphasis>, again."
     )
     _, captured = post_speech(monkeypatch, {"input": text, "model": "s2.1-pro"})
-    assert captured["json"]["text"] == "[barely holding it together] It is mine, now."
+    assert captured["json"]["text"] == "[barely holding it together] The bus is late, again."
 
 
 def test_a_request_for_s3_pro_keeps_its_paired_tags(monkeypatch: pytest.MonkeyPatch) -> None:
     fresh_app_env(monkeypatch)
-    text = "[Smiling] Come <whisper>closer</whisper>, it is <emphasis>mine</emphasis>, <b>now</b>."
+    text = "[Smiling] The train is <whisper>late</whisper>, the bus is <emphasis>early</emphasis>, <b>again</b>."
     _, captured = post_speech(monkeypatch, {"input": text, "model": "s3-pro"})
     assert captured["headers"]["model"] == "s3-pro"
     assert captured["json"]["text"] == (
-        "[smiling] Come <whisper>closer</whisper>, it is <emphasis>mine</emphasis>, now."
+        "[smiling] The train is <whisper>late</whisper>, the bus is <emphasis>early</emphasis>, again."
     )
