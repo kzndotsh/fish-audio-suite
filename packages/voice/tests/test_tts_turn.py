@@ -6,9 +6,11 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
 
+import httpx
 import pytest
 from fishaudio import AsyncFishAudio
 from fishaudio.exceptions import AuthenticationError, RateLimitError, WebSocketError
+from httpx_ws import WebSocketUpgradeError
 from wire_helpers import (
     RecordingSink,
     ScriptedSocket,
@@ -486,3 +488,40 @@ def test_sdk_socket_accepts_audio_messages_of_a_megabyte(
         asyncio.run(first_chunk())
     asyncio.run(socket.close())
     assert opened["max_message_size_bytes"] >= 4 * 1024 * 1024
+
+
+def _refused(status: int, headers: dict[str, str] | None = None) -> WebSocketUpgradeError:
+    """What the SDK lets up when Fish refuses the speech socket: httpx-ws's error, not its own."""
+    return WebSocketUpgradeError(httpx.Response(status, headers=headers))
+
+
+def test_a_refused_socket_with_a_bad_key_is_a_key_failure_and_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # It came back with no status, so a wrong key looked like a passing glitch.
+    socket, refused = _fail_every_attempt(monkeypatch, _refused(401))
+    assert socket.streams == 1
+    assert refused.error_status == 401
+    assert isinstance(refused.error, FishAuthError)
+    assert refused.fatal
+
+
+def test_a_refused_socket_rate_limited_waits_what_fish_asked_and_tries_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr("fish_audio_suite_voice.session.pause.asyncio.sleep", fake_sleep)
+    socket = ScriptedSocket([_refused(429, {"Retry-After": "4"})], [b"abcd"])
+    run, sink = make_run()
+    result = asyncio.run(
+        run_turn(
+            run.spec, WholeText("hello", 40, CueStyle()), sink, threading.Event(), socket=socket
+        )
+    )
+    assert socket.streams == 2
+    assert sum(slept) >= 4.0  # waited in short slices, so a cancel can cut in
+    assert result.got_audio is True

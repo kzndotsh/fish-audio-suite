@@ -71,8 +71,7 @@ class Retry[T]:
         reports.
     retry_after : float or None
         The wait the reply asked for in ``Retry-After``, which the backoff honours. None
-        when there was no header: a TTS failure never has one, because the SDK's
-        ``APIError`` carries no headers.
+        when there was no header.
     on_retry : Callable or None
         Called when another attempt will follow, before the wait, such as to log it.
     """

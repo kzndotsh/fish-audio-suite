@@ -18,11 +18,13 @@ import httpx
 from fishaudio import AsyncFishAudio, WebSocketOptions
 from fishaudio.exceptions import APIError, AuthenticationError, ValidationError, WebSocketError
 from fishaudio.types import Model
+from httpx_ws import WebSocketUpgradeError
 
 from fish_audio_suite_kit import (
     FISH_RETRY_ATTEMPTS,
     ensure_trace_headers,
     is_header_safe,
+    retry_after_s,
     should_retry_fish_status,
 )
 from fish_audio_suite_voice.cli.wording import transport_failure
@@ -173,9 +175,9 @@ async def _one_attempt(turn: _Turn, attempt: int) -> Retry[None] | None:
         )
         await turn.socket.close()
         if fate.retry:
-            # The SDK's APIError carries no headers, so a 429's Retry-After cannot be read.
             return Retry(
                 lambda: _record(run, fate.give_up()),
+                retry_after=fate.retry_after,
                 on_retry=lambda: warn(
                     f"[tts] retry status={fate.error_status} "
                     f"attempt={attempt + 1}/{FISH_RETRY_ATTEMPTS}"
@@ -328,11 +330,14 @@ class TtsFailure:
         Fish HTTP status, when the failure had one.
     error_message : str or None
         Text to report. None when the failure was a barge-in.
+    retry_after : float or None
+        The wait Fish asked for in ``Retry-After``, in seconds, when it sent one.
     """
 
     retry: bool
     error_status: int | None = None
     error_message: str | None = None
+    retry_after: float | None = None
 
     def give_up(self) -> TtsFailure:
         """Report a failure that is not tried again, and return it as final.
@@ -377,7 +382,7 @@ def turn_failure(
         ``fish_retries``'s call: it gives up (``TtsFailure.give_up``) after the last.
     """
     root = first_real_error(exc)
-    retry, status, message = _classify_fish_exc(root)
+    retry, status, message, retry_after = _classify_fish_exc(root)
     if cancel.is_set() or (is_cancel_noise(root) and not got_audio):
         return TtsFailure(retry=False)
     # The socket died after audio started, and the turn was not cancelled.
@@ -386,22 +391,36 @@ def turn_failure(
         error_message = str(root)
         warn(f"[tts] {error_message}")
         return TtsFailure(retry=False, error_message=error_message)
-    fate = TtsFailure(retry=True, error_status=status, error_message=message or str(root))
+    fate = TtsFailure(
+        retry=True,
+        error_status=status,
+        error_message=message or str(root),
+        retry_after=retry_after,
+    )
     if retry and sent_text and not got_audio:
         return fate
     return fate.give_up()
 
 
-def _classify_fish_exc(exc: BaseException) -> tuple[bool, int | None, str]:
+def _classify_fish_exc(exc: BaseException) -> tuple[bool, int | None, str, float | None]:
+    """Return whether to retry, the status, the message and the ``Retry-After`` wait."""
     if is_cancel_noise(exc):
-        return False, None, ""
+        return False, None, "", None
+    if isinstance(exc, WebSocketUpgradeError):
+        # Fish refused the socket (401, 402, 429, 5xx). The SDK lets httpx-ws's error up
+        # for speech, unmapped, and its body is already closed.
+        status = exc.response.status_code
+        reason = httpx.codes.get_reason_phrase(status) or "connection refused"
+        retry_after = retry_after_s(exc.response.headers)
+        return should_retry_fish_status(status), status, reason, retry_after
     if isinstance(exc, APIError):
-        return should_retry_fish_status(exc.status), exc.status, exc.message
+        retry_after = retry_after_s(exc.headers)
+        return should_retry_fish_status(exc.status), exc.status, exc.message, retry_after
     if isinstance(exc, ValidationError):
-        return False, 400, str(exc)
+        return False, 400, str(exc), None
     if isinstance(exc, WebSocketError):
-        return True, None, str(exc)
+        return True, None, str(exc), None
     if isinstance(exc, httpx.RequestError):
         failure = transport_failure(exc)
-        return True, failure.status, failure.message
-    return False, None, str(exc)
+        return True, failure.status, failure.message, None
+    return False, None, str(exc), None
