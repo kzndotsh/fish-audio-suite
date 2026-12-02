@@ -5,15 +5,15 @@
       "source": "docs.fish.audio",
       "sourceUrl": "https://docs.fish.audio",
       "sourceType": "well-known",
-      "computedHash": "d9a22cbe4891d18caf5c1556be0627743bc271a30813746f4e0ae0ff5cccbe16",
-      "wellKnownDigest": "sha256:ae871b04b28045d716b57d3d903500a4958b96d4747155dbc95481caacdf6027"
+      "computedHash": "862439e4b07876b353011a6b41164e699985c3c0ae096f5bab1bf95f9a669848",
+      "wellKnownDigest": "sha256:9f48584b791b0ea41dfefc9938e1c4069adb38001f0e22c5669271ecea1fec69"
     },
     "fish-audio-sdk": {
       "source": "docs.fish.audio",
       "sourceUrl": "https://docs.fish.audio",
       "sourceType": "well-known",
-      "computedHash": "d75898d754fbc7e3e0ed8c3cf69c92b8f2af7bdc600c0aea33d7443ce6cf9a9e",
-      "wellKnownDigest": "sha256:a4f19c9ff2684c38995f340619fcaa89f019bf18326106489096d38fb4ae0b65"
+      "computedHash": "00dee6735c11512df2e5ad7181d1c34f4e3e93359adc4d9b790808d32bcb8692",
+      "wellKnownDigest": "sha256:c99670479f8413822c2b1b018b8bbf890cb4c3d3fa0cb8c9accbc02ee78af930"
     }
   }
 }
