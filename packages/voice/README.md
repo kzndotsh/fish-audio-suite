@@ -308,8 +308,7 @@ While it runs, the app asks the sound card for a bigger playback buffer (`FISH_V
 ### Streaming speech recognition (Fish realtime)
 
 `FISH_VOICE_STT=fish-realtime` streams your speech to Fish's own realtime speech to text
-(`transcribe-stream-1`) on your Fish key, with no second account. Fish marks the model as a
-preview, so its behavior may change.
+(`transcribe-stream-2`) on your Fish key, with no second account.
 
 ```bash
 uv sync --extra fish-realtime     # or pip install 'fish-audio-suite-voice[fish-realtime]'
@@ -322,7 +321,8 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
 - Fish ends the turn from what you said and how you said it. There is no threshold to set, so
   `FISH_VOICE_EOT_THRESHOLD` does nothing here, and any `FISH_VOICE_EAGER_EOT_THRESHOLD` above
   0 turns Fish's early end of turn on.
-- A turn Fish judges not to be yours (noise, another voice) is dropped without an answer.
+- Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it
+  judges not to be yours (noise, another voice) is dropped without an answer.
 - `FISH_VOICE_SILENCE_FRAMES` is raised to at least 3 s on this path. Fish ends a turn about 1.3 s after you stop, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
 - One connection serves the whole conversation. It opens when you first speak and stays open
   between turns, so later turns skip the connect. Only your speech is sent as audio; between
@@ -331,7 +331,8 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   and each reply you heard is added as it goes, so it hears names and follow-ups better. After
   an edit, a delete or a chat switch, the next turn opens a new connection told the
   conversation again. `FISH_VOICE_STT_TERMS` adds words to listen out for, such as names.
-- Fish bills an open connection by the second at the batch price, silence included, and each
+- Fish bills an open connection by the second, silence included ($0.12 an hour through
+  December 31, 2026, then $0.26), and each
   counts toward your account's concurrency limit. The app closes it after
   `FISH_VOICE_STT_IDLE` seconds (120) with no turn, and the next turn opens a new one. `0`
   closes it after every turn. A turn that ends before Fish commits it (a typed line, a knock)
@@ -550,7 +551,7 @@ Speech recognition. See [Streaming speech recognition](#streaming-speech-recogni
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `deepgram` streams your speech to Deepgram Flux. `fish-realtime` streams it to Fish's realtime speech to text (preview) |
+| `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `deepgram` streams your speech to Deepgram Flux. `fish-realtime` streams it to Fish's realtime speech to text |
 | `DEEPGRAM_API_KEY` | none | Your Deepgram key. Required when `FISH_VOICE_STT=deepgram` |
 | `FISH_VOICE_DEEPGRAM_MODEL` | `flux-general-en` | `flux-general-multi` for ten languages. Only Flux models stream turns, so any other name uses the default |
 | `FISH_VOICE_DEEPGRAM_REGION` | `global` | `eu`, `au` or `in` to have Deepgram process the audio inside the European Union, Australia or India. A regional request fails instead of going elsewhere |

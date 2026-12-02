@@ -79,7 +79,12 @@ def test_the_settings_ask_fish_to_end_turns_and_send_drafts_of_plain_text() -> N
         "type": "config",
         "audio": {"format": "pcm_s16le", "sample_rate": 16000, "channels": 1},
         "turn_detection": {"mode": "auto", "eager": False},
-        "results": {"drafts": True, "diarize": False, "tag_audio_events": False},
+        "results": {
+            "drafts": True,
+            "diarize": False,
+            "tag_audio_events": False,
+            "primary_speaker": True,
+        },
     }
     eager = realtime_config(sample_rate=16000, eager=True)
     assert eager["turn_detection"] == {"mode": "auto", "eager": True}
@@ -250,7 +255,7 @@ def test_the_key_and_the_model_go_in_headers_and_a_refusal_names_fish(
     assert seen["url"] == "wss://x/v1/asr/realtime"  # the key is never in the address
     assert seen["additional_headers"] == {
         "Authorization": "Bearer sekrit",
-        "model": "transcribe-stream-1",
+        "model": "transcribe-stream-2",
     }
 
     def refuse(status: int) -> Any:

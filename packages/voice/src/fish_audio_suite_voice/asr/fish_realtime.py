@@ -1,6 +1,6 @@
 """Fish Audio's realtime speech to text: it streams, and decides when a turn is over.
 
-``transcribe-stream-1`` (in preview) takes raw audio as it is spoken and sends back drafts of
+``transcribe-stream-2`` takes raw audio as it is spoken and sends back drafts of
 the words so far, then one ``committed`` message when it judges the speaker has finished. It
 is the same shape as Deepgram Flux, on the Fish key. This module is the protocol and the
 connection; it knows nothing about the microphone or the session, so it is tested against a
@@ -74,7 +74,7 @@ __all__ = [
 ]
 
 _EXTRA: Final = "fish-realtime"
-_MODEL: Final = "transcribe-stream-1"
+_MODEL: Final = "transcribe-stream-2"
 _PATH: Final = "/v1/asr/realtime"
 # Fish ends a turn about 1.3 s after the speech does, and about 2 s after a speaker who stopped
 # mid-sentence. The local silence limit has to outlast both, or it ends every turn first and
@@ -155,6 +155,8 @@ def realtime_config(
     dict
         The ``config`` message. Fish ends the turn itself (``auto``), sends drafts, and leaves
         out speaker labels and sound tags, which one person talking to the app does not need.
+        It transcribes only that person (``primary_speaker``), leaving out a TV or another
+        voice in the room. ``transcribe-stream-1`` refuses that field.
         ``context`` is there only when there is history or terms. Fish closes the session on
         any field it does not know, so nothing else is sent.
     """
@@ -162,7 +164,12 @@ def realtime_config(
         "type": "config",
         "audio": {"format": "pcm_s16le", "sample_rate": sample_rate, "channels": 1},
         "turn_detection": {"mode": "auto", "eager": eager},
-        "results": {"drafts": True, "diarize": False, "tag_audio_events": False},
+        "results": {
+            "drafts": True,
+            "diarize": False,
+            "tag_audio_events": False,
+            "primary_speaker": True,
+        },
     }
     context: dict[str, object] = {}
     if history:

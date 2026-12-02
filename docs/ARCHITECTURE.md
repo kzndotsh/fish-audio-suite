@@ -159,7 +159,7 @@ flowchart LR
 | `asr.transcribe` | Sends the WAV clip to Fish ASR (`fish_asr`, which returns the cleaned text and, with `FISH_VOICE_HEAR_TONE`, the tone marks Fish heard as an `AsrResult`). `transcribe_clip` is the batch recogniser: it times the request, gives it the trace id the reply shares, and turns each failure into a `NoTurn` |
 | `asr.turn_stream` | What a streaming recogniser declares (`Recogniser`: its settings name, log label, extra, key, how it opens, the least local silence it needs and its `problem` check), what it says about a turn (`TurnStarted`, `TurnUpdate`, `TurnEnded`, `EagerTurnEnd`, `TurnResumed`, `TurnDropped`), the `TurnStream` interface and the socket reading and closing they share (`SocketStream`) |
 | `asr.deepgram` | Deepgram Flux's adapter: the address, the turn messages, a connection a test can fake, and its `Recogniser` (`DEEPGRAM`) |
-| `asr.fish_realtime` | Fish's realtime speech to text (`transcribe-stream-1`): MessagePack frames in both directions, read into the same turn messages; `FishRealtimeSession`, the one connection a session keeps across turns and tells the conversation; and its `Recogniser` (`FISH_REALTIME`) |
+| `asr.fish_realtime` | Fish's realtime speech to text (`transcribe-stream-2`): MessagePack frames in both directions, read into the same turn messages; `FishRealtimeSession`, the one connection a session keeps across turns and tells the conversation; and its `Recogniser` (`FISH_REALTIME`) |
 | `asr.backends` | The registry: each streaming recogniser by its `FISH_VOICE_STT` name |
 | `asr.streaming` | One turn streamed to the recogniser the registry names: the mic gate feeds frames to the connection, and the recogniser says when the turn is over |
 | `llm.speculate` | A reply written ahead of time for a turn the recogniser thinks is probably over: held back, then used if the same words are confirmed (kit's `is_same_utterance`), or thrown away |
@@ -266,7 +266,7 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 | Service | Purpose | Method |
 | --- | --- | --- |
 | Fish Audio TTS | Speech for both programs | Proxy: REST `POST /v1/tts` (JSON, or msgpack with reference audio). Voice: the live websocket `/v1/tts/live` through `fish-audio-sdk` |
-| Fish Audio ASR | Speech-to-text | REST `POST /v1/asr`, multipart. Voice can instead stream to the websocket `/v1/asr/realtime` (`transcribe-stream-1`, preview). Model `transcribe-1-pro` or `transcribe-2-pro` (`transcribe-1` retires on December 31, 2026) |
+| Fish Audio ASR | Speech-to-text | REST `POST /v1/asr`, multipart. Voice can instead stream to the websocket `/v1/asr/realtime` (`transcribe-stream-2`). Model `transcribe-1-pro` or `transcribe-2-pro` (`transcribe-1` retires on December 31, 2026) |
 | OpenRouter | Default LLM for `fish-voice` | The `openrouter` SDK, streamed; sends `provider.sort` (latency by default) and attribution headers |
 | Any OpenAI-compatible server | Alternative LLM (Experiential, a self-hosted server, Ollama) | httpx Server-Sent Events against `/chat/completions` |
 
