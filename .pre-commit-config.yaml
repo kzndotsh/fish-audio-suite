@@ -13,7 +13,7 @@ repos:
       - id: trailing-whitespace
         exclude: \.md$
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 2eeb5678de71a00c0902cbda7105d328432f72cb # frozen: v0.16.8
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
     hooks:
       # Only `packages` here, to keep commits fast. CI and `just lint` also cover scripts/, .github/scripts/ and tests/.
       - id: ruff-check
@@ -21,7 +21,7 @@ repos:
       - id: ruff-format
         files: ^packages/
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0f4b65a503cc866b9b5e62dda2020f7943b01a65 # frozen: 0.12.22
+    rev: 0948b7db0bf782a0cf57e1f3ddf12a9a05ef6d40 # frozen: 0.13.12
     hooks:
       # Fails when a pyproject changed and uv.lock was not regenerated.
       - id: uv-lock

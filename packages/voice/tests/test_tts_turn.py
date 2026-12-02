@@ -455,3 +455,34 @@ def test_the_turns_own_cancel_ends_a_hanging_stream_quietly() -> None:
     assert result.error_message is None
     assert sink.chunks == [b"\x01\x02"]
     assert closed >= 1
+
+
+def test_sdk_socket_accepts_audio_messages_of_a_megabyte(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # httpx-ws closes the socket on a larger message, and Fish sent about 1 MB of
+    # audio in one message for a long sentence: every reply failed before it played.
+    opened: dict[str, Any] = {}
+
+    class _OpenedError(Exception):
+        pass
+
+    def fake_connect(url: str, client: Any, **kwargs: Any) -> Any:
+        del url, client
+        opened.update(kwargs)
+        raise _OpenedError
+
+    monkeypatch.setattr("fishaudio.resources.tts.aconnect_ws", fake_connect)
+    run, _sink = make_run()
+    socket = SdkSocket({})
+
+    async def first_chunk() -> None:
+        async for _chunk in socket.stream(
+            text_events("hello", threading.Event(), 40, style=CueStyle()), run.spec
+        ):
+            break
+
+    with pytest.raises(_OpenedError):
+        asyncio.run(first_chunk())
+    asyncio.run(socket.close())
+    assert opened["max_message_size_bytes"] >= 4 * 1024 * 1024
