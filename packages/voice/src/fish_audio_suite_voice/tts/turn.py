@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 
 import httpx
-from fishaudio import AsyncFishAudio
+from fishaudio import AsyncFishAudio, WebSocketOptions
 from fishaudio.exceptions import APIError, AuthenticationError, ValidationError, WebSocketError
 from fishaudio.types import Model
 
@@ -49,6 +49,9 @@ from fish_audio_suite_voice.tts.websocket import (
 )
 
 _WS_TIMEOUT_S: Final = 240.0
+# httpx-ws 0.10 closes the socket on any message over its 64 KiB default, and one
+# Fish audio message of a long sentence is larger, so every reply would fail.
+_WS_MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
 
 __all__ = [
     "SdkSocket",
@@ -117,6 +120,7 @@ class SdkSocket:
             reference_id=spec.voice_id,
             config=spec.config,
             model=cast(Model, spec.model),
+            ws_options=WebSocketOptions(max_message_size_bytes=_WS_MAX_MESSAGE_BYTES),
         )
 
     async def close(self) -> None:
