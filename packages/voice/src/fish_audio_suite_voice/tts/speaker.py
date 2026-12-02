@@ -46,20 +46,10 @@ def _warn_coerced(kind: str, given: str, used: str) -> None:
 
 
 def _sdk_latency(latency: str) -> LatencyMode:
-    """Map a Fish latency mode onto one the installed SDK accepts.
-
-    ``low`` becomes ``balanced`` with a one-time warning only because
-    fish-audio-sdk 1.4.0's ``LatencyMode`` lacks ``"low"``, and building the
-    config with it raises before any audio is sent. The Fish docs list ``low``
-    as a valid mode, so keep it in the kit's ``FishLatency`` and drop this
-    coercion once the SDK accepts it. Any other unknown value becomes ``normal``.
-    """
+    """Read a Fish latency mode, case and spaces aside. An unknown value becomes ``normal``."""
     key = latency.strip().lower()
-    if key == "low":
-        _warn_coerced("latency", key, "balanced")
-        return "balanced"
-    if key == "balanced":
-        return "balanced"
+    if key in ("low", "balanced"):
+        return key
     if key != "normal":
         _warn_coerced("latency", key, "normal")
     return "normal"

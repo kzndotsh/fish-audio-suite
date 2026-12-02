@@ -128,12 +128,12 @@ def test_sdk_limits_are_applied_before_the_socket(spec_of: Callable[..., TurnSpe
         ),
     )
     spec = spec_of(tts)
-    assert spec.latency == "balanced"
+    assert spec.latency == "low"
     # Out-of-contract spellings that a caller reading an env var could pass.
     loud = spec_of(
         FishSpeaker(api_key="k", voice_id="v", tune=TtsTune(latency=cast(FishLatency, " LOW ")))
     )
-    assert loud.latency == "balanced"
+    assert loud.latency == "low"
     spaced = spec_of(
         FishSpeaker(
             api_key="k", voice_id="v", tune=TtsTune(latency=cast(FishLatency, " balanced "))
@@ -346,7 +346,7 @@ def test_spoken_estimate_uses_speed_and_the_sinks_output_latency() -> None:
     assert tts_result(run).spoken_so_far == ""
 
 
-def test_tts_spec_warns_once_when_it_swaps_a_latency(
+def test_tts_spec_warns_once_for_an_unknown_latency_and_never_for_low(
     spec_of: Callable[..., TurnSpec], capsys: pytest.CaptureFixture[str]
 ) -> None:
     spec_of(
@@ -358,7 +358,7 @@ def test_tts_spec_warns_once_when_it_swaps_a_latency(
     spec_of(FishSpeaker(api_key="k", voice_id="v", tune=TtsTune(latency="low")))
     err = capsys.readouterr().err
     assert err.count("'turbo'") == 1
-    assert "'low'" in err
+    assert "'low'" not in err
 
 
 def test_pump_does_not_let_the_reader_run_far_ahead_of_playback() -> None:
