@@ -42,6 +42,7 @@ def test_tts_and_asr_model_aliases() -> None:
     assert resolve_asr_model("fish-audio/transcribe-1", "transcribe-1-pro") == "transcribe-1"
     assert resolve_asr_model("gpt-4o-transcribe", "transcribe-1") == "transcribe-1"
     assert resolve_asr_model("fish-audio/transcribe-1-pro", "transcribe-1") == "transcribe-1-pro"
+    assert resolve_asr_model("Transcribe-2-Pro", "transcribe-1-pro") == "transcribe-2-pro"
 
 
 def test_catalog_includes_fish_audio_slugs() -> None:
