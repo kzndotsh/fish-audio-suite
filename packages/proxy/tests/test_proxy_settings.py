@@ -128,9 +128,17 @@ def test_pronunciation_dictionary_must_be_a_bounded_list(monkeypatch: pytest.Mon
     assert bad.status_code == 400
     too_many, _ = post_speech(
         monkeypatch,
-        {"input": "Hello there friend", "pronunciation_dictionary": [{}] * 600},
+        {"input": "Hello there friend", "pronunciation_dictionary": [{}] * 4},
     )
     assert too_many.status_code == 400
+    three, _ = post_speech(
+        monkeypatch,
+        {
+            "input": "Hello there friend",
+            "pronunciation_dictionary": [{"id": "d", "version": "v"}] * 3,
+        },
+    )
+    assert three.status_code == 200
     # An empty object is still not a list, so it is refused too, not ignored.
     empty_object, _ = post_speech(
         monkeypatch, {"input": "Hello there friend", "pronunciation_dictionary": {}}

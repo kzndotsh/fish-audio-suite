@@ -46,7 +46,8 @@ __all__ = ["read_speech"]
 log: Final[logging.Logger] = logging.getLogger("fish-audio-suite-proxy")
 _PREVIEW_CHARS = 160
 _PHONEME_MARK_RE = re.compile(r"<\|phoneme_(?:start|end)\|>")
-_MAX_PRONUNCIATION_ENTRIES = 512
+# Fish takes up to three dictionaries a request, each inline or as an {id, version} reference.
+_MAX_PRONUNCIATION_DICTIONARIES = 3
 # ormsgpack rejects integers outside this range. A bigger seed would 500
 # the speech route when a reference clip forces MessagePack. The same range
 # bounds a sample rate or bitrate, which the encoder would also refuse.
@@ -364,10 +365,11 @@ def _optional_tts(payload: dict[str, Any], body: dict[str, Any], settings: Proxy
         payload["language"] = tag
     pd = body.get("pronunciation_dictionary")
     if pd is not None:
-        if not isinstance(pd, list) or len(pd) > _MAX_PRONUNCIATION_ENTRIES:
+        if not isinstance(pd, list) or len(pd) > _MAX_PRONUNCIATION_DICTIONARIES:
             raise ProxyError(
                 400,
-                f"pronunciation_dictionary must be a list of at most {_MAX_PRONUNCIATION_ENTRIES} entries",
+                "pronunciation_dictionary must be a list of at most "
+                f"{_MAX_PRONUNCIATION_DICTIONARIES} dictionaries",
             )
         if pd:
             payload["pronunciation_dictionary"] = _scrub_pronunciation_dictionary(pd)
@@ -537,7 +539,7 @@ class SpeechRequest:
         ------
         ProxyError
             400 when a reference clip cannot be read, ``language`` is not a tag,
-            ``pronunciation_dictionary`` is not a list of at most 512 entries, or
+            ``pronunciation_dictionary`` is not a list of at most 3 dictionaries, or
             a number cannot be MessagePacked with a clip.
 
         Notes
