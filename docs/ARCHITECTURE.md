@@ -266,7 +266,7 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 | Service | Purpose | Method |
 | --- | --- | --- |
 | Fish Audio TTS | Speech for both programs | Proxy: REST `POST /v1/tts` (JSON, or msgpack with reference audio). Voice: the live websocket `/v1/tts/live` through `fish-audio-sdk` |
-| Fish Audio ASR | Speech-to-text | REST `POST /v1/asr`, multipart. Voice can instead stream to the websocket `/v1/asr/realtime` (`transcribe-stream-2`). Model `transcribe-1-pro` or `transcribe-2-pro` (`transcribe-1` retires on December 31, 2026) |
+| Fish Audio ASR | Speech-to-text | REST `POST /v1/asr`, multipart. Voice can instead stream to the websocket `/v1/asr/realtime` (`transcribe-stream-2`). Model `transcribe-2-pro` or `transcribe-1-pro` (`transcribe-1` retires on December 31, 2026) |
 | OpenRouter | Default LLM for `fish-voice` | The `openrouter` SDK, streamed; sends `provider.sort` (latency by default) and attribution headers |
 | Any OpenAI-compatible server | Alternative LLM (Experiential, a self-hosted server, Ollama) | httpx Server-Sent Events against `/chat/completions` |
 

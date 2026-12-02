@@ -431,7 +431,7 @@ def test_default_model_is_pro_and_its_markers_never_reach_the_llm(
         "fish_audio_suite_voice.asr.transcribe.httpx.AsyncClient", lambda **_kwargs: client
     )
     heard = asyncio.run(fish_asr(b"wav", "key", base="https://api.fish.audio"))
-    assert seen["headers"]["model"] == "transcribe-1-pro"
+    assert seen["headers"]["model"] == "transcribe-2-pro"
     # What fish_asr returns is the user line the LLM gets: no speaker marker, no cue.
     assert heard == "你好。 很开心认识你。 我也是。"
     assert "<|" not in heard

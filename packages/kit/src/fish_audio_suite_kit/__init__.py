@@ -99,9 +99,9 @@ from fish_audio_suite_kit.tts.prompt import (
 from fish_audio_suite_kit.tts.scrub_tts import scrub_tts
 from fish_audio_suite_kit.tts.stream_holds import tts_hold_at
 from fish_audio_suite_kit.types.catalog import (
+    DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
     FISH_TTS_MODEL_IDS,
-    PRO_ASR_MODEL,
     PRO_ASR_MODEL_IDS,
     TTS_RANGES,
     TtsRanges,
@@ -134,6 +134,7 @@ __version__ = read_version()
 
 __all__ = [
     "CLEAR_CUE",
+    "DEFAULT_ASR_MODEL",
     "DEFAULT_BACKCHANNELS",
     "DEFAULT_QUIT_PHRASES",
     "DEFAULT_SHORT_WORDS",
@@ -146,7 +147,6 @@ __all__ = [
     "FISH_TTS_MODEL_IDS",
     "FISH_TTS_PATH",
     "MS_PER_S",
-    "PRO_ASR_MODEL",
     "PRO_ASR_MODEL_IDS",
     "SENTENCE_AND_CLAUSE_MARKS",
     "SENTENCE_CLOSERS",

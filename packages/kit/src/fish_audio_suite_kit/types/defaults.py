@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fish_audio_suite_kit.tts.cuts import PARTIAL_CHARS
-from fish_audio_suite_kit.types.catalog import DEFAULT_TTS_MODEL, OPUS_AUTO, PRO_ASR_MODEL
+from fish_audio_suite_kit.types.catalog import DEFAULT_ASR_MODEL, DEFAULT_TTS_MODEL, OPUS_AUTO
 from fish_audio_suite_kit.types.literals import AudioFormat, FishLatency
 
 __all__ = [
@@ -27,7 +27,7 @@ class SuiteDefaults:
     """
 
     tts_model: str = DEFAULT_TTS_MODEL
-    asr_model: str = PRO_ASR_MODEL
+    asr_model: str = DEFAULT_ASR_MODEL
     asr_language: str = ""
     latency: FishLatency = "normal"
     chunk_length: int = 200

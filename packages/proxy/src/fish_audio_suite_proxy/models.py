@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from typing import Final
 
 from fish_audio_suite_kit import (
+    DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
     FISH_TTS_MODEL_IDS,
-    PRO_ASR_MODEL,
     is_header_safe,
     normalize_tts_model,
 )
@@ -137,7 +137,7 @@ def resolve_asr_model(model: object, default: str) -> str:
         The client's native id, lowercased. Otherwise the default: lowercased
         when native, or as written when it is a single header token, so a
         custom ASR model set in the environment still reaches Fish. A blank or
-        illegal default becomes ``PRO_ASR_MODEL``.
+        illegal default becomes ``DEFAULT_ASR_MODEL``.
     """
     chosen = _header_model(_native_model_id(_model_name(model, default))).lower()
     if chosen in FISH_ASR_MODEL_IDS:
@@ -148,7 +148,7 @@ def resolve_asr_model(model: object, default: str) -> str:
     custom = _header_model(default)
     if custom:
         return custom
-    return PRO_ASR_MODEL
+    return DEFAULT_ASR_MODEL
 
 
 def catalog_ids(aliases: Mapping[str, str]) -> list[str]:

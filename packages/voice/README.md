@@ -520,7 +520,7 @@ Speech:
 | `FISH_MIN_CHUNK_LENGTH` | `50`. 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` |
 | `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language |
-| `FISH_ASR_MODEL` | `transcribe-1-pro`, or `transcribe-2-pro`. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on. Any other id uses the default |
+| `FISH_ASR_MODEL` | `transcribe-2-pro`, or `transcribe-1-pro`. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on. Any other id uses the default |
 | `FISH_VOICE_PLAYBACK` | `sounddevice`, or `file`, `stdout`, `mpv`. Duplex exits 2 on `file`, an unknown name, or `mpv` when it is not on `PATH` |
 | `FISH_VOICE_DEVICE` | host default. A PortAudio index or name, used for both the mic and the speaker |
 | `FISH_VOICE_OUTPUT_LATENCY` | `auto`, or `low` / `high`. A bigger playback buffer (`high`) stops clicks when the machine is busy, and starts the sound a little later. `auto` is `high` in `--tui` and `low` otherwise |
