@@ -485,7 +485,7 @@ def test_s3_pro_keeps_its_paired_tags_and_still_shapes_cues_like_an_s_model() ->
 def test_only_drama_3_takes_directions() -> None:
     assert takes_directions("drama-3")
     assert takes_directions(" Drama-3 ")
-    for model in ("s3-pro", "s2.1-pro", "s2.1-pro-free", "s2-pro", "s1", "drama-3-preview", ""):
+    for model in ("s3-pro", "s2.1-pro", "s2-pro", "drama-3-preview", ""):
         assert not takes_directions(model)
 
 

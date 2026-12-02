@@ -189,8 +189,8 @@ def test_format_env_uses_the_request_alias(monkeypatch: pytest.MonkeyPatch) -> N
     settings = load_settings()
     assert settings.tts_format == "pcm16"
     assert read_speech({"input": "Hello there friend"}, settings).controls.fmt == "pcm16"
-    monkeypatch.setenv("FISH_ASR_MODEL", " fish-audio/Transcribe-1 ")
-    assert load_settings().defaults.asr_model == "transcribe-1"
+    monkeypatch.setenv("FISH_ASR_MODEL", " fish-audio/Transcribe-1-Pro ")
+    assert load_settings().defaults.asr_model == "transcribe-1-pro"
     monkeypatch.delenv("FISH_ASR_MODEL")
     assert load_settings().defaults.asr_model == "transcribe-2-pro"
 

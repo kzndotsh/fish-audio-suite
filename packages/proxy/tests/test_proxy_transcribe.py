@@ -324,7 +324,7 @@ def test_json_transcription(monkeypatch: pytest.MonkeyPatch) -> None:
         r = client.post(
             "/v1/audio/transcriptions",
             json={
-                "model": "fish-audio/transcribe-1",
+                "model": "fish-audio/transcribe-1-pro",
                 "input_audio": {"data": audio, "format": "wav"},
             },
         )
@@ -530,12 +530,13 @@ def test_pro_fields_are_forwarded_to_transcribe_2_pro(monkeypatch: pytest.Monkey
     assert (captured["data"]["diarize"], captured["data"]["num_speakers"]) == ("auto", "2")
 
 
-def test_pro_fields_are_not_sent_to_transcribe_1(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pro_fields_are_not_sent_to_a_custom_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FISH_ASR_MODEL", "custom-asr")
     reply, captured = _post_pro(
-        monkeypatch, {"diarize": "auto", "num_speakers": "2"}, model="transcribe-1"
+        monkeypatch, {"diarize": "auto", "num_speakers": "2"}, model="whisper-1"
     )
     assert reply.status_code == 200
-    assert captured["headers"]["model"] == "transcribe-1"
+    assert captured["headers"]["model"] == "custom-asr"
     assert not {"diarize", "num_speakers", "tag_audio_events"} & set(captured["data"])
 
 
