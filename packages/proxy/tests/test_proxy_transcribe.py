@@ -521,6 +521,15 @@ def test_pro_fields_are_forwarded_to_transcribe_1_pro(monkeypatch: pytest.Monkey
     assert "num_speakers" not in form
 
 
+def test_pro_fields_are_forwarded_to_transcribe_2_pro(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply, captured = _post_pro(
+        monkeypatch, {"diarize": "auto", "num_speakers": "2"}, model="transcribe-2-pro"
+    )
+    assert reply.status_code == 200
+    assert captured["headers"]["model"] == "transcribe-2-pro"
+    assert (captured["data"]["diarize"], captured["data"]["num_speakers"]) == ("auto", "2")
+
+
 def test_pro_fields_are_not_sent_to_transcribe_1(monkeypatch: pytest.MonkeyPatch) -> None:
     reply, captured = _post_pro(
         monkeypatch, {"diarize": "auto", "num_speakers": "2"}, model="transcribe-1"

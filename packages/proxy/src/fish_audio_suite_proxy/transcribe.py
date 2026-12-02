@@ -14,7 +14,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException
 
 from fish_audio_suite_kit import (
-    PRO_ASR_MODEL,
+    PRO_ASR_MODEL_IDS,
     AsrBody,
     AsrFormat,
     CaptionCue,
@@ -57,7 +57,7 @@ type FieldReader = Callable[[str], object]
 
 @dataclass(frozen=True, slots=True)
 class ProAsrOptions:
-    """Fields only ``transcribe-1-pro`` accepts, after validation.
+    """Fields only the pro models (``PRO_ASR_MODEL_IDS``) accept, after validation.
 
     Attributes
     ----------
@@ -124,8 +124,8 @@ class InboundAsr:
     granularities : tuple of str
         ``timestamp_granularities`` values.
     pro : ProAsrOptions
-        Validated ``transcribe-1-pro`` fields. Sent to Fish only when the
-        resolved model is ``transcribe-1-pro``.
+        Validated pro-model fields. Sent to Fish only when the resolved model
+        is one of ``PRO_ASR_MODEL_IDS``.
     """
 
     audio: bytes
@@ -313,7 +313,7 @@ async def read_asr_request(request: Request) -> InboundAsr:
     ------
     ProxyError
         400 for a body that is not JSON or a form, empty or undecodable audio, a
-        ``transcribe-1-pro`` field Fish would refuse (a ``diarize`` other than
+        pro-model field Fish would refuse (a ``diarize`` other than
         auto, true or false, a speaker count below 1 or in a contradicting
         combination, a ``tag_audio_events`` that is not a boolean), or a
         ``response_format`` not in ``ASR_FORMATS``. The form parser's own status
@@ -383,8 +383,8 @@ def fish_asr_request(
         ``srt`` or ``vtt``, or any granularity is set. The language is reduced
         to its ISO 639-1 code (``en-US`` becomes ``en``) and left out when
         neither the client nor ``FISH_ASR_LANGUAGE`` gives one Fish accepts, such
-        as ``English``; Fish then detects it. The ``transcribe-1-pro`` fields are
-        sent only to that model, and dropping them for another model is logged.
+        as ``English``; Fish then detects it. The pro-model fields are sent only to
+        ``PRO_ASR_MODEL_IDS``, and dropping them for another model is logged.
 
     Notes
     -----
@@ -401,7 +401,7 @@ def fish_asr_request(
     if lang:
         form["language"] = lang
     pro_fields = inbound.pro.form_fields()
-    if model == PRO_ASR_MODEL:
+    if model in PRO_ASR_MODEL_IDS:
         form.update(pro_fields)
     elif pro_fields:
         log.info("asr pro-only fields not sent to model=%s", model)
