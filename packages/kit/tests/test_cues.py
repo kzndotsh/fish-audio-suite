@@ -471,7 +471,7 @@ def test_a_directed_model_gets_every_direction_in_lowercase_and_whisper_tags_as_
 def test_only_drama_3_takes_directions() -> None:
     assert takes_directions("drama-3")
     assert takes_directions(" Drama-3 ")
-    for model in ("s2.1-pro", "s2.1-pro-free", "s2-pro", "s1", "drama-3-preview", ""):
+    for model in ("s3-pro", "s2.1-pro", "s2.1-pro-free", "s2-pro", "s1", "drama-3-preview", ""):
         assert not takes_directions(model)
 
 
