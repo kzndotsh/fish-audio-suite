@@ -161,7 +161,7 @@ def test_proxy_and_voice_import_kit_only_through_its_root() -> None:
 
 
 _CUE_FLAG_CALLS = frozenset({"scrub_tts", "normalize_cues", "tts_hold_at"})
-_CUE_FLAGS = frozenset({"lead", "official", "directed"})
+_CUE_FLAGS = frozenset({"lead", "official", "directed", "paired_tags"})
 
 
 def _called_name(call: ast.Call) -> str:
@@ -179,8 +179,8 @@ def _loose_cue_flags(path: Path) -> list[str]:
         if not isinstance(node, ast.Call):
             continue
         name = _called_name(node)
-        if name == "takes_directions":
-            found.append(f"{node.lineno} calls takes_directions")
+        if name in {"takes_directions", "takes_paired_tags"}:
+            found.append(f"{node.lineno} calls {name}")
         elif name in _CUE_FLAG_CALLS:
             flags = sorted(k.arg for k in node.keywords if k.arg in _CUE_FLAGS)
             if flags:

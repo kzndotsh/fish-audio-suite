@@ -52,4 +52,4 @@ def test_the_session_speaker_takes_its_voice_model_base_and_tune_from_the_settin
     assert speaker.base_url == "https://fish.example"
     assert speaker.model == "drama-3"
     assert speaker.tune.speed == 1.5
-    assert speaker.cue_style == config.cue_style == CueStyle("directed")
+    assert speaker.cue_style == config.cue_style == CueStyle("directed", paired_tags=True)

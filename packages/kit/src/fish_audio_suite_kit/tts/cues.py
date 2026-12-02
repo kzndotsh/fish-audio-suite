@@ -11,7 +11,7 @@ import re
 from typing import Final
 
 from fish_audio_suite_kit.tts.cuts import ABBREVIATION_LOOKBACK, ends_sentence, sentence_cuts
-from fish_audio_suite_kit.types.catalog import DIRECTED_PAIRED_TAGS
+from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
     "CLEAR_CUE",
@@ -205,7 +205,7 @@ _KNOWN_CUE_TAG_RE: Final = re.compile(
 
 
 # A directed model's paired tag, opening or closing, such as <whisper> or </emphasis>.
-_PAIRED_TAG_SOURCE: Final = r"<\s{0,8}/?\s{0,8}(?:" + "|".join(DIRECTED_PAIRED_TAGS) + r")\s{0,8}>"
+_PAIRED_TAG_SOURCE: Final = r"<\s{0,8}/?\s{0,8}(?:" + "|".join(PAIRED_TAGS) + r")\s{0,8}>"
 # What a display shows as a cue: a [cue], or a paired tag Fish performs and does not speak.
 _SHOWN_CUE_RE: Final = re.compile(
     rf"{cue_pattern(_MAX_CUE_CHARS, capture=False)}|{_PAIRED_TAG_SOURCE}", re.IGNORECASE
@@ -257,9 +257,7 @@ def split_cues(text: str) -> list[tuple[str, bool]]:
     return pieces
 
 
-_PAIRED_TAG_FORMS: Final = tuple(
-    form for tag in DIRECTED_PAIRED_TAGS for form in (f"<{tag}>", f"</{tag}>")
-)
+_PAIRED_TAG_FORMS: Final = tuple(form for tag in PAIRED_TAGS for form in (f"<{tag}>", f"</{tag}>"))
 
 
 def unclosed_cue_start(text: str) -> int:
@@ -594,6 +592,7 @@ def normalize_cues(
     before: str = "",
     official: bool = False,
     directed: bool = False,
+    paired_tags: bool = False,
 ) -> str:
     """Rewrite third-party mood markup into Fish ``[cue]`` tags.
 
@@ -628,6 +627,10 @@ def normalize_cues(
         ``lead`` are ignored, a mood word written without brackets stays a word, and
         ``<whisper>…</whisper>`` stays a paired tag. Only an S1 ``(happy)`` tag is still
         bracketed, since the scrubber would otherwise drop it. Default False.
+    paired_tags : bool, optional
+        True for a model that reads paired tags (``takes_paired_tags``), such as ``s3-pro``.
+        ``<whisper>…</whisper>`` then stays a paired tag instead of becoming a
+        ``[whispering]`` cue. Default False.
 
     Returns
     -------
@@ -658,13 +661,16 @@ def normalize_cues(
     '[happy] Hi there. [calm] Take it slow.'
     >>> normalize_cues("[Barely holding it together] <whisper>fine</whisper>", directed=True)
     '[barely holding it together] <whisper>fine</whisper>'
+    >>> normalize_cues("[Calm] Come <whisper>closer</whisper>.", paired_tags=True)
+    '[calm] Come <whisper>closer</whisper>.'
     """
     if not text:
         return text
     if directed:
         return _CUE_RE.sub(lambda m: m.group(0).lower(), rewrite_s1_parens(text))
     text = _bracket_bare_leads(text, continued=continued)
-    text = _WHISPER_XML_RE.sub(lambda m: f"[whispering] {m.group(1).strip()}", text)
+    if not paired_tags:
+        text = _WHISPER_XML_RE.sub(lambda m: f"[whispering] {m.group(1).strip()}", text)
     text = rewrite_s1_parens(text)
     if official:
         text = _CUE_RE.sub(lambda m: _official_bracket(m.group(1)), text)

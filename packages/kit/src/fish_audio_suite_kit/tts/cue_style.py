@@ -14,7 +14,7 @@ from fish_audio_suite_kit.tts.cues import normalize_cues
 from fish_audio_suite_kit.tts.dialogue import extract_quoted_speech
 from fish_audio_suite_kit.tts.scrub_tts import scrub_tts
 from fish_audio_suite_kit.tts.stream_holds import tts_hold_at
-from fish_audio_suite_kit.types.catalog import takes_directions
+from fish_audio_suite_kit.types.catalog import takes_directions, takes_paired_tags
 
 __all__ = [
     "CueMode",
@@ -40,6 +40,9 @@ class CueStyle:
         Rewrite a sentence-leading mood word (``Excited, hello``) into a cue. Default
         False, because the word also opens ordinary sentences (``Curious, isn't it?``).
         Always False for a directed model, whose reply is never rewritten.
+    paired_tags : bool
+        Keep tags such as ``<whisper>`` that the model reads around the words they change
+        (``s3-pro``). A directed style keeps them whatever this says. Default False.
 
     Examples
     --------
@@ -52,6 +55,7 @@ class CueStyle:
 
     mode: CueMode = "free"
     lead: bool = False
+    paired_tags: bool = False
 
     @classmethod
     def for_model(cls, model: str, *, official: bool, lead: bool) -> CueStyle:
@@ -70,11 +74,12 @@ class CueStyle:
         -------
         CueStyle
             ``directed`` when the model takes plain-language directions, otherwise
-            ``official`` or ``free``.
+            ``official`` or ``free``, with ``paired_tags`` on for a model that reads them.
         """
         if takes_directions(model):
-            return cls("directed")
-        return cls("official" if official else "free", lead=lead)
+            return cls("directed", paired_tags=True)
+        mode = "official" if official else "free"
+        return cls(mode, lead=lead, paired_tags=takes_paired_tags(model))
 
     @property
     def carries_mood(self) -> bool:
@@ -125,13 +130,14 @@ class CueStyle:
             for a neighbour is still there.
         """
         directed = self.mode == "directed"
+        paired_tags = directed or self.paired_tags
         cleaned = scrub_tts(
             text,
             line_start=line_start,
             continued=continued,
             before=before,
             after=after,
-            directed=directed,
+            paired_tags=paired_tags,
         )
         if dialogue_only:
             cleaned = extract_quoted_speech(cleaned)
@@ -142,6 +148,7 @@ class CueStyle:
             before=before,
             official=self.mode == "official",
             directed=directed,
+            paired_tags=paired_tags,
         )
         # Scrub keeps the gap a neighbour needs (a space, even one it decoded from
         # ``&#160;``, or the tab after a removed "*"), and cue shaping strips it. At the

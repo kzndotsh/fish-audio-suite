@@ -778,7 +778,7 @@ def test_a_directed_model_keeps_its_paired_tags_and_still_loses_other_markup() -
         "<stress>please</stress> <forceful>out</forceful> <whisper>shh</whisper> "
         "<b>bold</b> <french>bonjour</french> <span class='x'>span</span>"
     )
-    assert scrub_tts(text, directed=True) == (
+    assert scrub_tts(text, paired_tags=True) == (
         "<emphasis>Mine</emphasis>, <soft>not yours</soft>. <fast>Go</fast> <slow>now</slow> "
         "<stress>please</stress> <forceful>out</forceful> <whisper>shh</whisper> "
         "bold bonjour span"
@@ -788,8 +788,8 @@ def test_a_directed_model_keeps_its_paired_tags_and_still_loses_other_markup() -
         "Mine <whisper>shh</whisper>"
     )
     # A tag with attributes is not one of Fish's, so it goes.
-    assert scrub_tts("<emphasis level='2'>Mine</emphasis>", directed=True) == "Mine</emphasis>"
+    assert scrub_tts("<emphasis level='2'>Mine</emphasis>", paired_tags=True) == "Mine</emphasis>"
 
 
 def test_directed_scrubbing_stays_linear_on_hostile_tags() -> None:
-    assert_linear_time(lambda text: scrub_tts(text, directed=True), "<emphasis " * 20000)
+    assert_linear_time(lambda text: scrub_tts(text, paired_tags=True), "<emphasis " * 20000)
