@@ -171,6 +171,9 @@ def _encode_wav(pcm: bytes) -> bytes:
 
 
 class _Listen:
+    # The clip is the whole turn here, so a turn past the cap ends at its next pause.
+    ends_at_cap: bool = True
+
     def __init__(self, tune: ListenTune, vad: Vad, held: Callable[[], bool] = never) -> None:
         self.tune: ListenTune = tune
         # While it says yes (the user is typing), no speech can start: key clicks pass
@@ -218,7 +221,7 @@ class _Listen:
         self.clip_frames.append(frame)
         self.speech_flags.append(hit)
         # A talker who never pauses would grow the clip without bound. Keep the
-        # last 15 seconds, and count hits over only those frames.
+        # last 60 seconds, and count hits over only those frames.
         extra = len(self.clip_frames) - MAX_UTTERANCE_FRAMES
         if extra > 0:
             del self.clip_frames[:extra]
@@ -237,7 +240,11 @@ class _Listen:
         self.silence += 1
         if self.silence >= self.tune.end_silence_frames:
             return True
-        return len(self.clip_frames) >= MAX_UTTERANCE_FRAMES and self.silence >= _CAP_QUIET_FRAMES
+        return (
+            self.ends_at_cap
+            and len(self.clip_frames) >= MAX_UTTERANCE_FRAMES
+            and self.silence >= _CAP_QUIET_FRAMES
+        )
 
     def _heartbeat(self, idle_frames: int, rms: float, vad_speech: bool) -> None:
         if not heartbeat_due(idle_frames, LISTEN_HEARTBEAT_FRAMES):
@@ -480,6 +487,10 @@ def record_utterance(
 
 class _StreamListen(_Listen):
     """A listen that hands each frame of the utterance to ``sink`` as it is kept."""
+
+    # Every frame has gone to the recogniser, which ends the turn. Ending at the cap
+    # cut off anyone who talked past it at their next breath.
+    ends_at_cap = False
 
     def __init__(
         self,
