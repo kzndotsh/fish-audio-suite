@@ -51,7 +51,7 @@ check: lint docstrings types types-public layers cov
 
 # Lint the GitHub workflows. Set GH_TOKEN to include the online checks.
 workflows:
-    uvx zizmor==1.30.1 --no-progress .github
+    uvx zizmor==1.33.1 --no-progress .github
 
 # Check the locked dependencies for known vulnerabilities.
 audit:
