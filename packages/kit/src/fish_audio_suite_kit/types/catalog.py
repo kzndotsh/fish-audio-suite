@@ -17,6 +17,7 @@ __all__ = [
     "FISH_ASR_MODEL_IDS",
     "FISH_TTS_MODEL_IDS",
     "PRO_ASR_MODEL",
+    "PRO_ASR_MODEL_IDS",
     "TTS_RANGES",
     "TtsRanges",
     "chunk_length_hi",
@@ -69,7 +70,9 @@ DEFAULT_TTS_MODEL: Final[TtsModel] = "s2.1-pro"
 
 FISH_ASR_MODEL_IDS: Final[tuple[AsrModel, ...]] = get_args(AsrModel)
 PRO_ASR_MODEL: Final[AsrModel] = "transcribe-1-pro"
-"""The default ASR model, and the only one that takes the speaker and audio-event fields."""
+"""The default ASR model."""
+PRO_ASR_MODEL_IDS: Final[tuple[AsrModel, ...]] = ("transcribe-1-pro", "transcribe-2-pro")
+"""The ASR models that take the speaker and audio-event fields. ``transcribe-1`` drops them."""
 
 
 @dataclass(frozen=True, slots=True)
