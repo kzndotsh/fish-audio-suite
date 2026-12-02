@@ -28,7 +28,7 @@ from fish_audio_suite_kit import (
     parse_number,
 )
 from fish_audio_suite_kit.tts.cues import FISH_BREAKS, FISH_EMOTIONS, FISH_SOUNDS
-from fish_audio_suite_kit.types.catalog import DIRECTED_PAIRED_TAGS
+from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 
 def test_bitrate_snaps_to_documented_values() -> None:
@@ -135,11 +135,18 @@ def test_a_directed_model_gets_the_directed_prompt_and_an_s_model_the_listed_one
 
 
 def test_the_directed_prompt_offers_its_paired_tags_and_no_fixed_cue_list() -> None:
-    for tag in DIRECTED_PAIRED_TAGS:
+    for tag in PAIRED_TAGS:
         assert f"<{tag}>" in DIRECTED_SYSTEM_PROMPT
     # Free directions in place of the S models' word list, sounds included.
     assert "[" not in DIRECTED_SYSTEM_PROMPT
     assert not any(f"[{name}]" in DIRECTED_SYSTEM_PROMPT for name in FISH_EMOTIONS)
+
+
+def test_s3_pro_gets_the_listed_cues_and_is_offered_the_paired_tags() -> None:
+    prompt = default_system_prompt("s3-pro")
+    assert prompt.startswith(DEFAULT_SYSTEM_PROMPT)
+    assert all(f"<{tag}>" in prompt for tag in PAIRED_TAGS)
+    assert "<whisper>" not in DEFAULT_SYSTEM_PROMPT
 
 
 def test_both_prompts_share_the_voice_rules() -> None:

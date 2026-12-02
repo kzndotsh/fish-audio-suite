@@ -468,6 +468,20 @@ def test_a_directed_model_gets_every_direction_in_lowercase_and_whisper_tags_as_
     assert normalize_cues("[Smiling] hi", official=True) == "[happy] hi"
 
 
+def test_s3_pro_keeps_its_paired_tags_and_still_shapes_cues_like_an_s_model() -> None:
+    text = (
+        "[Smiling] I have a <whisper>secret</whisper>, it is <emphasis>big</emphasis>, <b>ok</b>."
+    )
+    for model in ("s3-pro", "s3-pro-free"):
+        style = CueStyle.for_model(model, official=True, lead=False)
+        assert (style.mode, style.paired_tags, style.carries_mood) == ("official", True, True)
+        assert style.shape(text) == (
+            "[happy] I have a <whisper>secret</whisper>, it is <emphasis>big</emphasis>, ok."
+        )
+    older = CueStyle.for_model("s2.1-pro", official=True, lead=False)
+    assert older.shape(text) == "[happy] I have a [whispering] secret, it is big, ok."
+
+
 def test_only_drama_3_takes_directions() -> None:
     assert takes_directions("drama-3")
     assert takes_directions(" Drama-3 ")

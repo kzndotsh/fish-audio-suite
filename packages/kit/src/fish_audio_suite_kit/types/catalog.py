@@ -26,6 +26,7 @@ __all__ = [
     "known_opus_bitrate",
     "normalize_tts_model",
     "takes_directions",
+    "takes_paired_tags",
 ]
 
 
@@ -83,16 +84,16 @@ class _ModelTraits:
     paired_tags: tuple[str, ...] = ()
 
 
+_FISH_PAIRED_TAGS: Final = ("whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful")
 # One row per catalog model. A model with no entry of its own takes the plain S-model traits.
 _TRAITS: Final[dict[str, _ModelTraits]] = {
     **{model: _ModelTraits() for model in FISH_TTS_MODEL_IDS},
-    "drama-3": _ModelTraits(
-        takes_directions=True,
-        paired_tags=("whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful"),
-    ),
+    "s3-pro": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS),
+    "s3-pro-free": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS),
+    "drama-3": _ModelTraits(takes_directions=True, paired_tags=_FISH_PAIRED_TAGS),
 }
-# Every tag a directed model reads in pairs, which the scrubber keeps for it.
-DIRECTED_PAIRED_TAGS: Final = tuple(
+# Every tag a model reads in pairs, which the scrubber keeps for a model that takes them.
+PAIRED_TAGS: Final = tuple(
     dict.fromkeys(tag for traits in _TRAITS.values() for tag in traits.paired_tags)
 )
 
@@ -166,6 +167,29 @@ def takes_directions(model: str) -> bool:
     """
     traits = _TRAITS.get(model.strip().lower())
     return traits is not None and traits.takes_directions
+
+
+def takes_paired_tags(model: str) -> bool:
+    """Say whether a TTS model reads tags such as ``<whisper>`` around the words they change.
+
+    Parameters
+    ----------
+    model : str
+        A model id. Compared after strip and lowercase.
+
+    Returns
+    -------
+    bool
+        True for ``s3-pro``, ``s3-pro-free`` and ``drama-3``. False for the older S models,
+        and for a model the catalog does not list.
+
+    Examples
+    --------
+    >>> takes_paired_tags(" S3-Pro "), takes_paired_tags("drama-3"), takes_paired_tags("s2.1-pro")
+    (True, True, False)
+    """
+    traits = _TRAITS.get(model.strip().lower())
+    return traits is not None and bool(traits.paired_tags)
 
 
 def known_latency(name: str, default: FishLatency) -> FishLatency:

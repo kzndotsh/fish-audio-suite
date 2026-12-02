@@ -120,7 +120,7 @@
     "CaptionCue": "class(start: float, end: float, text: str)",
     "ChatMessage": "class(...)",
     "CleanTranscript": "class(text: str, scrubbed: str, source: TranscriptSource) -> None fields=['text', 'scrubbed', 'source']",
-    "CueStyle": "class(mode: CueMode = free, lead: bool = False) -> None fields=['mode', 'lead']",
+    "CueStyle": "class(mode: CueMode = free, lead: bool = False, paired_tags: bool = False) -> None fields=['mode', 'lead', 'paired_tags']",
     "FISH_ASR_MODEL_IDS": "tuple[len=3]",
     "FISH_ASR_PATH": "str='/v1/asr'",
     "FISH_RETRY_ATTEMPTS": "int=5",

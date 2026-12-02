@@ -2,7 +2,8 @@
 
 Both share the voice rules. The listed-cue prompt (the S models) offers the cue words
 from the cue tables in ``cues``, so a cue added there reaches the prompt and the prompt
-never names a cue the normalizer drops. The directed prompt (``drama-3``) asks for short
+never names a cue the normalizer drops. A listed-cue model that reads paired tags
+(``s3-pro``) is also offered those tags. The directed prompt (``drama-3``) asks for short
 plain-language directions and offers the paired tags from the model catalog.
 """
 
@@ -11,7 +12,7 @@ from __future__ import annotations
 from typing import Final
 
 from fish_audio_suite_kit.tts.cues import FISH_BREAKS, FISH_EMOTIONS
-from fish_audio_suite_kit.types.catalog import DIRECTED_PAIRED_TAGS, takes_directions
+from fish_audio_suite_kit.types.catalog import PAIRED_TAGS, takes_directions, takes_paired_tags
 
 __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
@@ -83,10 +84,17 @@ _DIRECTED_CUES: Final = (
     "Sounds and vocalizations are also directions and go in brackets by themselves: soft breath, shaky breath, small laugh, sighing, gasping, voice catching, clear throat, and similar. "
     "Follow a sound with the words it colors when it helps. Use them when they make the moment more real; do not overuse them. "
     "To color only a few words, wrap them in one of these tags and close it after them: "
-    f"{_paired(DIRECTED_PAIRED_TAGS)}. "
+    f"{_paired(PAIRED_TAGS)}. "
     "Use tags sparingly and only for genuine emphasis or shift, never around an entire reply. "
     "A direction always comes before the words it colors, never after them. Never end a reply with a direction or tag. "
     "Directions and tags are silent; they are never spoken, never explained, and never treated as something the user requested. "
+)
+
+# For a listed-cue model that also reads paired tags, after the listed cues.
+_PAIRED_TAGS_NOTE: Final = (
+    "To color only a few words inside a sentence, wrap them in one of these tags and close it "
+    f"after them: {_paired(PAIRED_TAGS)}. Tags are silent like cues. Use one only for a real "
+    "shift or stress, at most once or twice in a reply, and never around a whole reply. "
 )
 
 DEFAULT_SYSTEM_PROMPT: Final = _VOICE_RULES + _LISTED_CUES
@@ -105,7 +113,8 @@ def default_system_prompt(tts_model: str) -> str:
     -------
     str
         ``DIRECTED_SYSTEM_PROMPT`` for a model directed in plain language
-        (``takes_directions``, such as ``drama-3``), otherwise ``DEFAULT_SYSTEM_PROMPT``.
+        (``takes_directions``, such as ``drama-3``), otherwise ``DEFAULT_SYSTEM_PROMPT``,
+        which also offers the paired tags to a model that reads them (``s3-pro``).
 
     Examples
     --------
@@ -113,5 +122,11 @@ def default_system_prompt(tts_model: str) -> str:
     True
     >>> default_system_prompt("s2.1-pro") == DEFAULT_SYSTEM_PROMPT
     True
+    >>> default_system_prompt("s3-pro").startswith(DEFAULT_SYSTEM_PROMPT)
+    True
     """
-    return DIRECTED_SYSTEM_PROMPT if takes_directions(tts_model) else DEFAULT_SYSTEM_PROMPT
+    if takes_directions(tts_model):
+        return DIRECTED_SYSTEM_PROMPT
+    if takes_paired_tags(tts_model):
+        return DEFAULT_SYSTEM_PROMPT + _PAIRED_TAGS_NOTE
+    return DEFAULT_SYSTEM_PROMPT

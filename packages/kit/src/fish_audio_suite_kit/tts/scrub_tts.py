@@ -24,7 +24,7 @@ from fish_audio_suite_kit.text._single_pass import (
     strip_space_before_newline,
 )
 from fish_audio_suite_kit.tts.cues import WHISPER_TAG, is_paren_cue, rewrite_s1_parens
-from fish_audio_suite_kit.types.catalog import DIRECTED_PAIRED_TAGS
+from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
     "scrub_tts",
@@ -178,9 +178,10 @@ _MD_BREAK_RE = re.compile(
     re.IGNORECASE,
 )
 _MD_HTML_RE = re.compile(rf"<(?!/?\s*{WHISPER_TAG}\b)/?[A-Za-z][^>\n]{{0,{_TAG}}}>", re.IGNORECASE)
-# A directed model (drama-3) reads these around the words they change, so they are kept for it.
-_MD_HTML_DIRECTED_RE = re.compile(
-    rf"<(?!/?\s*(?:{'|'.join(DIRECTED_PAIRED_TAGS)})\s*>)/?[A-Za-z][^>\n]{{0,{_TAG}}}>",
+# A model that takes paired tags (s3-pro, drama-3) reads these around the words they change,
+# so they are kept for it.
+_MD_HTML_PAIRED_RE = re.compile(
+    rf"<(?!/?\s*(?:{'|'.join(PAIRED_TAGS)})\s*>)/?[A-Za-z][^>\n]{{0,{_TAG}}}>",
     re.IGNORECASE,
 )
 HTML_ENTITY_RE = re.compile(r"&(#x[0-9A-Fa-f]+|#\d+|[A-Za-z]+);")
@@ -422,7 +423,7 @@ def _unwrap_edge_marks(text: str, *, line_start: bool, before: str, after: str) 
     return text
 
 
-def _strip_marks(text: str, *, line_start: bool, edge: _Edge, directed: bool) -> str:
+def _strip_marks(text: str, *, line_start: bool, edge: _Edge, paired_tags: bool) -> str:
     # Entities decode first, so "&lt;br&gt;" is handled as the tag it spells.
     stripped = HTML_ENTITY_RE.sub(html_char, text)
     stripped = blank_table_separators(stripped, line_start=line_start)
@@ -433,7 +434,7 @@ def _strip_marks(text: str, *, line_start: bool, edge: _Edge, directed: bool) ->
     stripped = _MD_REF_LINK_RE.sub(_spaced_ref, stripped)
     stripped = _line_sub(_MD_REF_DEF_RE, "", stripped, line_start=line_start)
     stripped = _MD_BREAK_RE.sub(" ", stripped)
-    stripped = (_MD_HTML_DIRECTED_RE if directed else _MD_HTML_RE).sub("", stripped)
+    stripped = (_MD_HTML_PAIRED_RE if paired_tags else _MD_HTML_RE).sub("", stripped)
     stripped = _line_sub(_MD_LIST_RE, "", stripped, line_start=line_start)
     stripped = _line_sub(_MD_TASK_RE, "", stripped, line_start=line_start)
     stripped = _line_sub(_MD_RULE_RE, "", stripped, line_start=line_start)
@@ -441,7 +442,7 @@ def _strip_marks(text: str, *, line_start: bool, edge: _Edge, directed: bool) ->
     return _unwrap_marks(stripped, edge)
 
 
-def _strip_markdownish(text: str, *, line_start: bool, edge: _Edge, directed: bool) -> str:
+def _strip_markdownish(text: str, *, line_start: bool, edge: _Edge, paired_tags: bool) -> str:
     cleaned = rewrite_s1_parens(text)
     cleaned = _line_sub(_MD_HEADING_RE, "", cleaned, line_start=line_start)
     cleaned = _replace(cleaned, _markdown_subs(edge))
@@ -455,14 +456,14 @@ def _strip_markdownish(text: str, *, line_start: bool, edge: _Edge, directed: bo
                 cleaned[last : m.start()],
                 line_start=line_start and last == 0,
                 edge=edge,
-                directed=directed,
+                paired_tags=paired_tags,
             )
         )
         parts.append(m.group(0))
         last = m.end()
     parts.append(
         _strip_marks(
-            cleaned[last:], line_start=line_start and last == 0, edge=edge, directed=directed
+            cleaned[last:], line_start=line_start and last == 0, edge=edge, paired_tags=paired_tags
         )
     )
     return "".join(parts)
@@ -579,7 +580,7 @@ def scrub_tts(
     continued: bool = False,
     before: str = "",
     after: str = "",
-    directed: bool = False,
+    paired_tags: bool = False,
 ) -> str:
     """Strip thoughts, markdown, and stage markup. Keep Fish cues.
 
@@ -600,8 +601,8 @@ def scrub_tts(
     after : str, optional
         Text still held after this chunk. Only its first character is read.
         Default empty.
-    directed : bool, optional
-        True for a model that takes paired tags around words (``takes_directions``).
+    paired_tags : bool, optional
+        True for a model that takes paired tags around words (``takes_paired_tags``).
         ``<emphasis>``, ``<soft>``, ``<fast>``, ``<slow>``, ``<stress>``, ``<forceful>`` and
         ``<whisper>`` are then kept. Default False, which removes them as markup.
 
@@ -621,7 +622,7 @@ def scrub_tts(
     --------
     >>> scrub_tts("**Hello** there!")
     'Hello there!'
-    >>> scrub_tts("It is <emphasis>mine</emphasis>, <b>now</b>.", directed=True)
+    >>> scrub_tts("It is <emphasis>mine</emphasis>, <b>now</b>.", paired_tags=True)
     'It is <emphasis>mine</emphasis>, now.'
     """
     if not text:
@@ -647,7 +648,7 @@ def scrub_tts(
     cleaned = _HTML_BLOCK_TAIL_RE.sub("", cleaned)
     cleaned = _erase_spans(cleaned, _HTML_COMMENT_OPEN_RE, lambda _opener: _HTML_COMMENT_CLOSE_RE)
     cleaned = _HTML_COMMENT_TAIL_RE.sub("", cleaned)
-    cleaned = _strip_markdownish(cleaned, line_start=line_start, edge=edge, directed=directed)
+    cleaned = _strip_markdownish(cleaned, line_start=line_start, edge=edge, paired_tags=paired_tags)
     cleaned = _drop_unclosed(cleaned, "(", ")", keep_digit=True, continued=continued)
     cleaned = _drop_unclosed(cleaned, "（", "）", keep_digit=True, continued=continued)
     cleaned = _drop_unclosed(cleaned, "[", "]", keep_digit=False, continued=continued)
