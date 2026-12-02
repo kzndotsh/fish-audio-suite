@@ -66,7 +66,7 @@ _CHUNK_LENGTH_SELF_HOSTED_HI: Final = 1000
 OPUS_AUTO: Final = -1000
 
 FISH_TTS_MODEL_IDS: Final[tuple[TtsModel, ...]] = get_args(TtsModel)
-DEFAULT_TTS_MODEL: Final[TtsModel] = "s2.1-pro"
+DEFAULT_TTS_MODEL: Final[TtsModel] = "s3-pro"
 
 FISH_ASR_MODEL_IDS: Final[tuple[AsrModel, ...]] = get_args(AsrModel)
 DEFAULT_ASR_MODEL: Final[AsrModel] = "transcribe-2-pro"

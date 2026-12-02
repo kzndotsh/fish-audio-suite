@@ -26,7 +26,7 @@ curl -s http://127.0.0.1:8849/health
 ```bash
 curl -s http://127.0.0.1:8849/v1/audio/speech \
   -H 'content-type: application/json' \
-  -d '{"model":"s2.1-pro","voice":"YOUR_REFERENCE_ID","input":"Hello there."}' \
+  -d '{"model":"s3-pro","voice":"YOUR_REFERENCE_ID","input":"Hello there."}' \
   --output hello.mp3
 ```
 
@@ -53,7 +53,7 @@ AUDIO_STT_MODEL=whisper-1
 AUDIO_TTS_ENGINE=openai
 AUDIO_TTS_OPENAI_API_BASE_URL=http://127.0.0.1:8849/v1
 AUDIO_TTS_OPENAI_API_KEY=sk-local
-AUDIO_TTS_MODEL=s2.1-pro
+AUDIO_TTS_MODEL=s3-pro
 AUDIO_TTS_VOICE=your-fish-reference-id
 ```
 
@@ -65,7 +65,7 @@ The same fields are under Admin, Settings, Audio.
 | --- | --- |
 | `model` `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` | The configured TTS model (`FISH_TTS_MODEL`). Add more with `FISH_PROXY_TTS_ALIASES` |
 | `model` `whisper-1`, `gpt-4o-transcribe`, other ASR names | Default ASR model |
-| `model` `fish-audio/s2.1-pro` | Prefix stripped |
+| `model` `fish-audio/s3-pro` | Prefix stripped |
 | `voice` or `reference_id` | Fish reference id. A list is S2 multi-speaker |
 | `response_format` `mp3`, `opus`, `wav`, `pcm`, `pcm16` | The same format. `pcm16` is PCM at 24 kHz unless `sample_rate` is set |
 | `response_format` `aac`, `flac`, or anything else | 400. Fish cannot produce it, and other bytes would break the client's decoder |
@@ -88,7 +88,7 @@ Errors use `{error: {code, message, type}}`. A Fish body is `type: provider_erro
 
 ### Request fields
 
-Beyond the OpenAI fields, a speech request may set `latency`, `chunk_length`, `min_chunk_length`, `format`, `temperature`, `top_p`, `repetition_penalty`, `max_new_tokens`, `early_stop_threshold`, `condition_on_previous_chunks`, `normalize`, `normalize_loudness`, `volume`, `sample_rate`, `mp3_bitrate`, `opus_bitrate`, `quality_guard` (or `features: ["quality-guard"]`), `pronunciation_dictionary` (at most 512 entries), `language` (a BCP-47 tag such as `en` or `zh-CN`, which Fish uses to read numbers and dates; it does not change the voice), and `dialogue_only`. `temperature`, `top_p` and `early_stop_threshold` are clamped to 0–1, and the chunk lengths to the ranges under [Settings](#settings).
+Beyond the OpenAI fields, a speech request may set `latency`, `chunk_length`, `min_chunk_length`, `format`, `temperature`, `top_p`, `repetition_penalty`, `max_new_tokens`, `early_stop_threshold`, `condition_on_previous_chunks`, `normalize`, `normalize_loudness`, `volume`, `sample_rate`, `mp3_bitrate`, `opus_bitrate`, `quality_guard` (or `features: ["quality-guard"]`), `pronunciation_dictionary` (at most 3 dictionaries, inline or as `{id, version}` references), `language` (a BCP-47 tag such as `en` or `zh-CN`, which Fish uses to read numbers and dates; it does not change the voice), and `dialogue_only`. `temperature`, `top_p` and `early_stop_threshold` are clamped to 0–1, and the chunk lengths to the ranges under [Settings](#settings).
 
 A transcription request may also set the pro-model fields, as form fields or JSON keys. They are sent to Fish only when the request resolves to `transcribe-2-pro` (the default model) or `transcribe-1-pro`, and are dropped for a custom model id set in `FISH_ASR_MODEL`. An invalid value is a 400.
 
@@ -130,13 +130,13 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | --- | --- | --- |
 | `FISH_API_KEY` | none | Speech and transcription return 503 until set |
 | `FISH_BASE` | `https://api.fish.audio` | Cloud or self-hosted |
-| `FISH_TTS_MODEL` | `s2.1-pro` | Also `s3-pro`, and `s3-pro-free` at no cost under fair use |
+| `FISH_TTS_MODEL` | `s3-pro` | Also `s3-pro-free` at no cost under fair use, `s2.1-pro`, `s2-pro` and `drama-3` |
 | `FISH_PROXY_TTS_ALIASES` | none | `alias=model,alias=model` on top of the OpenAI names |
 | `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
 | `FISH_ASR_LANGUAGE` | omitted | |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal` |
 | `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |
-| `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted |
+| `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | 0–100 |
 | `FISH_TTS_FORMAT` | `mp3` | Format when a request names none: `mp3`, `opus`, `wav`, `pcm` or `pcm16` (24 kHz PCM, sent to Fish as `pcm`). Anything else is `mp3` |
 | `FISH_MP3_BITRATE` | `128` | 64, 128, 192 |

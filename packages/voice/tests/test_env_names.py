@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from fish_audio_suite_kit import DEFAULT_SYSTEM_PROMPT
+from fish_audio_suite_kit import SuiteDefaults, default_system_prompt
 from fish_audio_suite_voice.config.settings import (
     DEFAULT_HISTORY_TURNS,
     VoiceCliConfig,
@@ -75,7 +75,7 @@ def test_unset_keeps_the_defaults() -> None:
     c = load_config()
     assert c.history_turns == DEFAULT_HISTORY_TURNS
     assert c.history_cue_turns is None  # every reply keeps its cues
-    assert c.prompt == DEFAULT_SYSTEM_PROMPT
+    assert c.prompt == default_system_prompt(SuiteDefaults().tts_model)
 
 
 @pytest.mark.parametrize("raw", ["-1", "two", "1.5"])

@@ -25,7 +25,7 @@ uv run --package fish-audio-suite-proxy fish-audio-suite-proxy   # http://127.0.
 | --- | --- |
 | Base URL | `http://127.0.0.1:8849/v1` |
 | API key | Any non-empty string, or one of your `FISH_PROXY_API_KEYS` if you set them |
-| TTS model | `tts-1` (mapped to `FISH_TTS_MODEL`), or a Fish id such as `s2.1-pro` |
+| TTS model | `tts-1` (mapped to `FISH_TTS_MODEL`), or a Fish id such as `s3-pro` |
 | Voice | Your Fish voice id |
 | Speech-to-text model | `whisper-1` (mapped to `FISH_ASR_MODEL`) |
 
@@ -52,7 +52,7 @@ AUDIO_STT_MODEL=whisper-1
 AUDIO_TTS_ENGINE=openai
 AUDIO_TTS_OPENAI_API_BASE_URL=http://127.0.0.1:8849/v1
 AUDIO_TTS_OPENAI_API_KEY=sk-local
-AUDIO_TTS_MODEL=s2.1-pro
+AUDIO_TTS_MODEL=s3-pro
 AUDIO_TTS_VOICE=your-fish-voice-id
 ```
 
@@ -67,7 +67,7 @@ Text to speech works through the TTS extension. Speech-to-text does not: the Spe
 
 1. Open **Extensions**, then **TTS**, and set **Select TTS Provider** to **OpenAI Compatible**. Tick **Enabled**.
 2. **Provider Endpoint:** the full endpoint, `http://127.0.0.1:8849/v1/audio/speech`.
-3. **Model:** `tts-1`, or a Fish id such as `s2.1-pro`.
+3. **Model:** `tts-1`, or a Fish id such as `s3-pro`.
 4. **Available Voices:** your Fish voice ids, separated by commas.
 5. **API Key:** leave it empty, or enter one of your `FISH_PROXY_API_KEYS`.
 6. In the voice map below, pick a voice for each character.
@@ -81,7 +81,7 @@ Text to speech is set per character. Speech-to-text has no custom URL; its only 
 1. Open the character's settings, then the **TTS** tab, and set **Provider** to **OpenAI**.
 2. Tick **Advanced (OpenAI-compatible endpoint)**.
 3. **Base URL:** `http://127.0.0.1:8849/v1`. RisuAI adds `/audio/speech` itself.
-4. **Model:** `tts-1`, or a Fish id such as `s2.1-pro`.
+4. **Model:** `tts-1`, or a Fish id such as `s3-pro`.
 5. **Voice:** with Advanced ticked this is a text box, so paste your Fish voice id.
 6. **Response Format:** leave it on `mp3`. RisuAI plays every response as MP3.
 7. **API Key:** leave it empty, or enter one of your `FISH_PROXY_API_KEYS`.
@@ -106,7 +106,7 @@ RisuAI never sends `speed`, so `FISH_SPEED` sets the pace. RisuAI also has a bui
 1. In **Settings**, then **Providers**, add the **OpenAI Compatible** speech provider:
    - **Base URL:** `http://127.0.0.1:8849/v1/`, with a trailing slash. AIRI rejects the URL without one.
    - **API Key:** any non-empty string, or one of your `FISH_PROXY_API_KEYS`.
-   - **Model:** type `tts-1` or `s2.1-pro`. AIRI only offers model ids that contain "tts", so a Fish id has to be typed.
+   - **Model:** type `tts-1` or `s3-pro`. AIRI only offers model ids that contain "tts", so a Fish id has to be typed.
 2. In **Settings**, then **Modules**, then **Speech**, pick that provider and enter your Fish voice id as the **Voice Name**.
 3. For speech-to-text, add the **OpenAI Compatible** transcription provider under **Providers** (same base URL and key, model `whisper-1`), then select it under **Modules**, then **Hearing**.
 

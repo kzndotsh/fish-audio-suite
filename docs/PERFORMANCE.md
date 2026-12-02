@@ -77,8 +77,9 @@ In normal use, scrubbing costs about 50 µs per token. Per-frame mic work stays 
 
 | Setting | Default | Faster | Trade-off |
 | --- | --- | --- | --- |
+| `FISH_TTS_MODEL` | `s3-pro` | | Already the fastest at the same price. On the voice app's socket the first audio came in about 0.9 s against 1.7 s for `s2.1-pro` at `normal`, and 0.52 s against 0.63 s at `balanced` (nine runs each, 2026-12-02) |
 | `FISH_LATENCY` | `normal` | `balanced` | Fish quotes about 300 ms against about 500 ms to the first audio; in practice it was 400 ms against 650 to 800 ms. The voice can sound a little less polished |
-| `FISH_CHUNK_LENGTH` | `200` | `100`–`150` | Smaller chunks start sooner. Fish allows 100 to 300 on the cloud. Prosody across long sentences can suffer |
+| `FISH_CHUNK_LENGTH` | `200` | `100`–`150` | Smaller chunks start sooner. Fish allows 100 to 300 on the cloud. Prosody across long sentences can suffer. No effect on `s3-pro`, which chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | lower | Allowed range 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` | `24000` | About 45% less audio over the wire. Fish documents no difference in time to first audio |
 
@@ -97,9 +98,9 @@ Fish's speech-to-text has no streaming mode; each clip is sent once after you st
 
 As Fish documents them in October 2026; check Fish's pricing page for today's numbers.
 
-- **Text to speech:** $15 per million UTF-8 bytes, so a 1,200-character reply costs about 2 cents. Cue tags count as text, and a CJK character is 3 bytes. `s3-pro` costs the same, and `FISH_TTS_MODEL=s3-pro-free` is that model at no cost for testing, under fair use and with no latency guarantee. Fish says `s3-pro-free` replaces `s2.1-pro-free`. `drama-3` costs $50 per million bytes.
+- **Text to speech:** $15 per million UTF-8 bytes, so a 1,200-character reply costs about 2 cents. Cue tags count as text, and a CJK character is 3 bytes. `s3-pro` costs the same, and `FISH_TTS_MODEL=s3-pro-free` is that model at no cost for testing, under fair use and with no latency guarantee. Fish says `s3-pro-free` replaces `s2.1-pro-free`. `drama-3` costs $50 per million bytes, or $10 through December 14, 2026.
 - **Speech to text:** $0.06 per audio hour on `transcribe-2-pro` through December 31, 2026, then $0.16, and $0.36 on `transcribe-1-pro`. The whole clip is billed, silence included, rounded up to the second. With `FISH_VOICE_STT=deepgram` Fish ASR is not used, and Deepgram bills separately. With `FISH_VOICE_STT=fish-realtime` Fish bills each connection by the second, silence included: $0.12 per hour through December 31, 2026, then $0.26. One connection stays open across turns, under half a cent a minute, and closes after `FISH_VOICE_STT_IDLE` seconds (120) without a turn. With `FISH_VOICE_BARGE_JUDGE=fish` it is also open through every reply.
-- **Concurrency:** 5 requests on the starter tier (under $100 paid), 15 from $100 and 50 from $1,000. The limit counts every request on the account, a text-to-speech socket holds its slot for the whole reply, and a 429 carries no `Retry-After` header. One chat is nowhere near it; several sessions or a busy proxy could be.
+- **Concurrency:** set by the plan: 5 requests on pay as you go, 10 on Starter, 15 on Growth and 50 on Scale. Topping up credit does not raise it. The limit counts every request on the account, a text-to-speech socket holds its slot for the whole reply, and a 429 carries no `Retry-After` header. One chat is nowhere near it; several sessions or a busy proxy could be.
 
 ### Turn-taking
 
@@ -111,7 +112,7 @@ As Fish documents them in October 2026; check Fish's pricing page for today's nu
 | `FISH_VOICE_MIN_VOICED_FRAMES` | `12` (360 ms) | `7` (210 ms) | A one-word answer is about 200 to 250 ms of voice. Lower lets "yes" and "no" through, but some coughs and desk taps reach speech-to-text too, where they usually come back empty |
 | `FISH_VOICE_SPEECH_FRAMES` | `4` (120 ms) | | How long a sound must last before it starts a turn |
 | `FISH_VOICE_STT` | `fish` | `deepgram` | Streams your speech to Deepgram Flux while you talk, which ends the turn by the model's own judgment instead of a fixed silence. Needs the `deepgram` extra and a key. Quiet speech was missed more often than with Fish ASR in testing, and near-homophones can differ |
-| `FISH_VOICE_STT` | `fish` | `fish-realtime` | The same, with Fish's `transcribe-stream-2` on the Fish key. Needs the `fish-realtime` extra. On `transcribe-stream-1`, on one 3 s clip streamed at speaking pace, the first words came back about 0.5 s after the audio started and the turn ended 1.3 to 1.4 s after the speech did (two runs, 2026-11-11). Speech at a very low level was judged not to be the user's and dropped, so keep `FISH_VOICE_AGC` on. The connection stays open between turns, so only the first turn after a start, an idle close (`FISH_VOICE_STT_IDLE`) or a chat edit pays for connecting |
+| `FISH_VOICE_STT` | `fish` | `fish-realtime` | The same, with Fish's `transcribe-stream-2` on the Fish key. Needs the `fish-realtime` extra. The turn ended 0.8 to 1.1 s after a finished sentence and about 2.2 s after one that trailed off (ten runs, 2026-12-02), against 1.3 to 1.4 s for a finished sentence on `transcribe-stream-1`. Speech at a very low level was judged not to be the user's and dropped, so keep `FISH_VOICE_AGC` on. The connection stays open between turns, so only the first turn after a start, an idle close (`FISH_VOICE_STT_IDLE`) or a chat edit pays for connecting |
 | `FISH_VOICE_EOT_THRESHOLD` | `0.7` | `0.6` | How sure Flux must be that you have finished. Lower ends turns sooner but may cut in on a long pause. Turns that end at `trigger=manual` waited for the silence timer instead |
 | `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | `0.5` | Starts the reply on Flux's early guess, held back until it is confirmed. Faster, and costs 50 to 70 percent more model calls |
 
