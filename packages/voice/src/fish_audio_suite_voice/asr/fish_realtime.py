@@ -32,6 +32,7 @@ import math
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from dataclasses import replace
 from typing import Any, Final
 
 import ormsgpack
@@ -82,6 +83,10 @@ _PATH: Final = "/v1/asr/realtime"
 # one, so the limit costs nothing when Fish ends it first. Measured on transcribe-stream-2,
 # 2026-12-02.
 _SILENCE_FLOOR_S: Final = 3
+# Fish's ``reason`` on a turn it commits only because it ran long: about 52 s of speech on
+# transcribe-stream-2, measured 2026-12-02. It opens the next turn at once for the rest, so
+# the two are joined into one, as the speaker meant them.
+_SPLIT_REASON: Final = "max_turn_duration"
 # Fish's ``reason`` on a committed turn, as the trigger names the session logs.
 _TRIGGERS: Final = {"finalize": "manual", "audio_done": "manual", "silence_timeout": "timeout"}
 # Fish's limits on what it is told of the conversation: lines at once (in the settings or one
@@ -309,6 +314,54 @@ def _turn_message(message: dict[str, Any]) -> TurnMessage | None:
             return None
 
 
+def _join(carried: str, text: str) -> str:
+    return f"{carried} {text}".strip() if carried and text else carried or text
+
+
+def _splits(message: dict[str, Any]) -> bool:
+    """Whether Fish committed a user turn only because it ran long."""
+    return (
+        message.get("type") == "committed"
+        and message.get("reason") == _SPLIT_REASON
+        and message.get("user_turn") is not False
+    )
+
+
+class _Stitch:
+    """Joins the turns Fish splits at its length limit back into one."""
+
+    def __init__(self) -> None:
+        self.carried = ""  # the words of the split-off turns, not yet ended
+
+    def heard(self, text: str) -> str:
+        """Return the whole turn a commit of ``text`` ends."""
+        return _join(self.carried, text)
+
+    def take(self, message: dict[str, Any]) -> TurnMessage | None:
+        """Read one of Fish's messages, with the words carried from a split put first."""
+        if _splits(message):
+            self.carried = _join(self.carried, str(message.get("text") or "").strip())
+            debug("stt.split Fish ended a long turn at its limit, the next one carries on")
+            return TurnUpdate(self.carried)
+        turn = _turn_message(message)
+        carried = self.carried
+        if not carried:
+            return turn
+        match turn:
+            case TurnStarted(text=text) | TurnUpdate(text=text) | EagerTurnEnd(text=text):
+                return replace(turn, text=_join(carried, text))
+            case TurnEnded(text=text):
+                self.carried = ""
+                return replace(turn, text=_join(carried, text))
+            case TurnDropped():
+                # What came after the split was not the user's, or there was none: the turn
+                # is the words before it.
+                self.carried = ""
+                return TurnEnded(carried, 1.0, "model")
+            case _:
+                return turn
+
+
 async def _websockets_connect(url: str, *, key: str) -> Any:
     """Open a real connection to Fish, with the key and the model as headers."""
     return await websockets_connect(
@@ -349,11 +402,12 @@ class FishRealtimeStream(SocketStream):
         eager: bool = False,
         connect: Callable[..., Awaitable[Any]] | None = None,
     ) -> None:
+        stitch = _Stitch()  # a session carries one turn here
         super().__init__(
             url,
             key,
             connect=connect or _websockets_connect,
-            parse=parse_realtime_message,
+            parse=lambda raw: None if (message := _unpack(raw)) is None else stitch.take(message),
             goodbye=ormsgpack.packb({"type": "audio_done"}),
         )
         self._config = realtime_config(sample_rate=sample_rate, eager=eager)
@@ -456,6 +510,7 @@ class FishRealtimeSession:
         self._seen = -1  # the highest turn index Fish has named
         self._committed = -1  # the highest turn index Fish has committed
         self._floor = 0  # the lowest turn index the open turn takes
+        self._stitch = _Stitch()  # the open turn's words before Fish split it
         self._judging = False  # a reply is playing and Fish has been told
         self._verdict_lock = threading.Lock()  # the barge-in thread takes the verdicts
         # When each verdict arrived, what it was, and the turn of Fish's it was about.
@@ -513,6 +568,11 @@ class FishRealtimeSession:
         return self._seen >= self._floor
 
     @property
+    def carried(self) -> str:
+        """The open turn's words before Fish split it at its length limit, or empty."""
+        return self._stitch.carried
+
+    @property
     def turn_settled(self) -> bool:
         """Whether Fish has committed a turn since the open turn began. Read as it arrives."""
         return self._committed >= self._floor
@@ -543,6 +603,7 @@ class FishRealtimeSession:
         await self._ready()
         # Anything Fish still says about a turn before this one is not this turn's.
         self._floor = self._seen + 1
+        self._stitch = _Stitch()
         self._inbox = asyncio.Queue()
         return self._inbox
 
@@ -689,6 +750,7 @@ class FishRealtimeSession:
         """
         self._busy = False
         self._inbox = None
+        self._stitch = _Stitch()
         self._last_turn = self._clock()
         if not committed:
             await self._drop("the turn ended before Fish committed it")
@@ -722,15 +784,16 @@ class FishRealtimeSession:
                 message = _unpack(raw)
                 if message is None:
                     continue
-                self._note(message)
-                turn_message = _turn_message(message)
-                if turn_message is None:
-                    continue
                 index = message.get("turn_index")
-                if self._inbox is None or (isinstance(index, int) and index < self._floor):
-                    trace("stt.stale {} for no open turn", message.get("type"))
+                inbox = self._inbox
+                stale = isinstance(index, int) and index < self._floor
+                self._note(message, open_turn=inbox is not None and not stale)
+                if inbox is None or stale:
+                    if _turn_message(message) is not None:
+                        trace("stt.stale {} for no open turn", message.get("type"))
                     continue
-                self._inbox.put_nowait(turn_message)
+                if (turn_message := self._stitch.take(message)) is not None:
+                    inbox.put_nowait(turn_message)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - a background task: the turn hears the end
@@ -745,7 +808,7 @@ class FishRealtimeSession:
         if self._inbox is not None:
             self._inbox.put_nowait(None)
 
-    def _note(self, message: dict[str, Any]) -> None:
+    def _note(self, message: dict[str, Any], *, open_turn: bool) -> None:
         """Keep count of Fish's turns, and of the user turns it adds to what it knows."""
         index = message.get("turn_index")
         if isinstance(index, int):
@@ -771,8 +834,17 @@ class FishRealtimeSession:
         if isinstance(index, int):
             self._committed = max(self._committed, index)
         text = str(message.get("text") or "").strip()
+        if open_turn and _splits(message):
+            # Fish's next turn carries on the open one, so it is the open turn's too, and
+            # what Fish heard is one line once it ends.
+            if isinstance(index, int):
+                self._floor = index + 1
+            return
+        whole = self._stitch.heard(text) if open_turn else text
         if message.get("user_turn") is not False and text:
-            self._heard.append(ContextLine("user", text))
+            self._heard.append(ContextLine("user", whole))
+        elif open_turn and self._stitch.carried:
+            self._heard.append(ContextLine("user", self._stitch.carried))
 
     async def _keep_alive(self, socket: Any) -> None:
         while self._socket is socket:
@@ -942,6 +1014,10 @@ class _SessionTurn:
         if self._inbox is None or self._closed:
             return
         if not self._session.turn_heard:
+            if carried := self._session.carried:
+                # Fish split the turn and has not opened the next part: what it has is all.
+                self._inbox.put_nowait(TurnEnded(carried, 1.0, "manual"))
+                return
             self._dropped_here = True
             self._inbox.put_nowait(TurnDropped())
             return
