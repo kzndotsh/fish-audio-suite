@@ -733,3 +733,92 @@ def test_a_turn_fish_ended_before_the_speech_being_judged_is_not_that_speech() -
         return verdict
 
     assert asyncio.run(run()) is None
+
+
+def test_a_turn_fish_splits_at_its_length_limit_is_one_turn_and_keeps_its_audio() -> None:
+    # Fish commits a long turn at about 52 s and opens the next for the rest. Ending the turn
+    # there answered the speaker mid-sentence.
+    fish = _Fish()
+    chat: list[ContextLine] = []
+
+    async def run() -> list[TurnMessage]:
+        session = _session(fish, lambda: list(chat))
+        turn = session.turn()
+        await turn.open()
+        fish.last.feed("speech_start", turn_index=0)
+        fish.last.feed("draft", turn_index=0, text="first part")
+        fish.last.feed("committed", turn_index=0, text="first part", reason="max_turn_duration")
+        fish.last.feed("speech_start", turn_index=1)
+        await _settle()
+        await turn.send_audio(b"\x01\x00" * 160)  # still the open turn's
+        fish.last.feed("draft", turn_index=1, text="and")
+        fish.last.feed("committed", turn_index=1, text="and the rest", reason="eot")
+        heard = [message async for message in turn.messages()]
+        await turn.close()
+        chat.extend([ContextLine("user", "first part and the rest"), BOT])
+        await _committed_turn(session, fish, 2, "next")
+        await session.close()
+        return heard
+
+    heard = asyncio.run(run())
+    assert heard == [
+        TurnStarted(""),
+        TurnUpdate("first part"),
+        TurnUpdate("first part"),
+        TurnStarted("first part"),
+        TurnUpdate("first part and"),
+        TurnEnded("first part and the rest", 1.0, "model"),
+    ]
+    assert "audio" in fish.sockets[0].kinds()
+    # Fish heard both parts itself, so the next turn reuses the connection and adds the reply.
+    assert len(fish.sockets) == 1
+    assert {"type": "context_add", "items": [{"role": "assistant", "text": "hello"}]} in (
+        fish.last.sent
+    )
+
+
+def test_a_split_turn_ended_before_fish_opens_the_rest_is_the_words_before_the_split() -> None:
+    fish = _Fish()
+
+    async def run() -> list[TurnMessage]:
+        session = _session(fish, list)
+        turn = session.turn()
+        await turn.open()
+        fish.last.feed("speech_start", turn_index=0)
+        fish.last.feed("committed", turn_index=0, text="all of it", reason="max_turn_duration")
+        await _settle()
+        await turn.force_end_turn()
+        heard = [message async for message in turn.messages()]
+        await turn.close()
+        await session.close()
+        return heard
+
+    heard = asyncio.run(run())
+    assert heard[-1] == TurnEnded("all of it", 1.0, "manual")
+    assert "finalize" not in fish.last.kinds()
+    assert len(fish.sockets) == 1
+
+
+def test_a_split_turn_whose_rest_is_not_the_users_ends_with_the_words_before_it() -> None:
+    fish = _Fish()
+
+    async def run() -> list[TurnMessage]:
+        session = _session(fish, list)
+        turn = session.turn()
+        await turn.open()
+        fish.last.feed("speech_start", turn_index=0)
+        fish.last.feed("committed", turn_index=0, text="my words", reason="max_turn_duration")
+        fish.last.feed("speech_start", turn_index=1)
+        fish.last.feed("committed", turn_index=1, text="mm", user_turn=False, reason="eot")
+        heard = [message async for message in turn.messages()]
+        await turn.close()
+        await session.close()
+        return heard
+
+    heard = asyncio.run(run())
+    assert heard == [
+        TurnStarted(""),
+        TurnUpdate("my words"),
+        TurnStarted("my words"),
+        TurnEnded("my words", 1.0, "model"),
+    ]

@@ -269,3 +269,28 @@ def test_the_key_and_the_model_go_in_headers_and_a_refusal_names_fish(
         with pytest.raises(SttStreamError, match="Fish realtime speech to text") as raised:
             asyncio.run(_default_stream("wss://x/y", "k").open())
         assert raised.value.fatal is fatal
+
+
+def test_a_stream_joins_a_turn_fish_split_at_its_length_limit() -> None:
+    socket = _FakeSocket(
+        [
+            _pack("speech_start", turn_index=0),
+            _pack("committed", turn_index=0, text="the start", reason="max_turn_duration"),
+            _pack("speech_start", turn_index=1),
+            _pack("committed", turn_index=1, text="the end", reason="eot"),
+        ]
+    )
+    stream, _seen = _stream(socket)
+
+    async def run() -> list[object]:
+        await stream.open()
+        heard = [message async for message in stream.messages()]
+        await stream.close()
+        return list(heard)
+
+    assert asyncio.run(run()) == [
+        TurnStarted(""),
+        TurnUpdate("the start"),
+        TurnStarted("the start"),
+        TurnEnded("the start the end", 1.0, "model"),
+    ]

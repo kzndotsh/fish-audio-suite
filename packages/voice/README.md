@@ -325,6 +325,8 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   0 turns Fish's early end of turn on.
 - Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it
   judges not to be yours (noise, another voice) is dropped without an answer.
+- You can talk as long as you like. Fish cuts a turn at about 52 s of speech and starts a new
+  one for the rest; the app joins the two, so you are answered once, when you have finished.
 - `FISH_VOICE_SILENCE_FRAMES` is raised to at least 3 s on this path. Fish ends a finished sentence about 1 s after you stop and waits about 2 s when you trail off, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
 - One connection serves the whole conversation. It opens when you first speak and stays open
   between turns, so later turns skip the connect. Only your speech is sent as audio; between
