@@ -67,8 +67,8 @@ def test_int_rejects_a_fractional_float_like_a_fractional_string() -> None:
 def test_known_model_and_latency() -> None:
     assert normalize_tts_model(" S2.1-PRO ") == "s2.1-pro"
     assert normalize_tts_model("MyModel") == "MyModel"
-    assert normalize_tts_model("custom\r\nX-Injected: 1") == "s2.1-pro"
-    assert normalize_tts_model("MyModel\ud800") == "s2.1-pro"
+    assert normalize_tts_model("custom\r\nX-Injected: 1") == "s3-pro"
+    assert normalize_tts_model("MyModel\ud800") == "s3-pro"
     assert known_latency(" Normal ", "balanced") == "normal"
     assert known_latency("turbo", "balanced") == "balanced"
 

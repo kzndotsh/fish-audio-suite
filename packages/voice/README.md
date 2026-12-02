@@ -325,7 +325,7 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   0 turns Fish's early end of turn on.
 - Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it
   judges not to be yours (noise, another voice) is dropped without an answer.
-- `FISH_VOICE_SILENCE_FRAMES` is raised to at least 3 s on this path. Fish ends a turn about 1.3 s after you stop, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
+- `FISH_VOICE_SILENCE_FRAMES` is raised to at least 3 s on this path. Fish ends a finished sentence about 1 s after you stop and waits about 2 s when you trail off, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
 - One connection serves the whole conversation. It opens when you first speak and stays open
   between turns, so later turns skip the connect. Only your speech is sent as audio; between
   turns the app sends keepalives and nothing else.
@@ -510,13 +510,13 @@ Speech:
 | Variable | Default |
 | --- | --- |
 | `FISH_BASE` | `https://api.fish.audio` |
-| `FISH_TTS_MODEL` | `s2.1-pro`. Also `s3-pro`, and `s3-pro-free`, the same model free for testing under fair use, with no latency guarantee |
+| `FISH_TTS_MODEL` | `s3-pro`. Also `s3-pro-free`, the same model free for testing under fair use, with no latency guarantee, and `s2.1-pro`, `s2-pro` or `drama-3` |
 | `FISH_LATENCY` | `normal` (or `balanced`). `low` is sent as `balanced` with a warning, because the Fish SDK rejects it |
 | `FISH_SPEED` | `1`. 0.5 to 2 |
 | `FISH_VOLUME` | `0` (dB) |
-| `FISH_TEMPERATURE`, `FISH_TOP_P` | `0.7`, `0.7`. 0 to 1 |
+| `FISH_TEMPERATURE`, `FISH_TOP_P` | `0.7`, `0.7`. 0 to 1. `s3-pro` accepts them and sets its own |
 | `FISH_REPETITION_PENALTY` | `1.2` |
-| `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's websocket refuses more than 300 |
+| `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's websocket refuses more than 300. `s3-pro` chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50`. 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` |
 | `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language |

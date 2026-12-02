@@ -7,7 +7,12 @@ from typing import BinaryIO
 
 import pytest
 
-from fish_audio_suite_kit import DEFAULT_SYSTEM_PROMPT, DIRECTED_SYSTEM_PROMPT
+from fish_audio_suite_kit import (
+    DEFAULT_SYSTEM_PROMPT,
+    DIRECTED_SYSTEM_PROMPT,
+    SuiteDefaults,
+    default_system_prompt,
+)
 from fish_audio_suite_voice.cli.main import main
 from fish_audio_suite_voice.config.settings import (
     VoiceCliConfig,
@@ -16,6 +21,8 @@ from fish_audio_suite_voice.config.settings import (
 )
 
 CARD = "You are Mira, a dry-witted ship's engineer. Stay in character."
+# The voice rules the default TTS model gets.
+DEFAULT_PROMPT = default_system_prompt(SuiteDefaults().tts_model)
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +43,7 @@ def test_a_character_file_comes_first_and_keeps_the_voice_rules(
 ) -> None:
     monkeypatch.setenv("FISH_VOICE_SYSTEM_PROMPT_FILE", str(_card(tmp_path, f"\n{CARD}\n\n")))
     config = load_config()
-    assert config.prompt == f"{CARD}\n\n{DEFAULT_SYSTEM_PROMPT}"
+    assert config.prompt == f"{CARD}\n\n{DEFAULT_PROMPT}"
 
 
 def test_an_inline_prompt_is_used_whole(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -78,7 +85,7 @@ def test_an_unusable_file_warns_and_the_default_prompt_is_used(
 ) -> None:
     path = make(tmp_path)
     monkeypatch.setenv("FISH_VOICE_SYSTEM_PROMPT_FILE", str(path))
-    assert load_config().prompt == DEFAULT_SYSTEM_PROMPT
+    assert load_config().prompt == DEFAULT_PROMPT
     assert message in capsys.readouterr().err
 
 
@@ -109,7 +116,7 @@ def test_the_cli_flag_loads_the_file_and_a_bad_path_exits_2(
     assert main(["--env-file", str(tmp_path / ".env"), "--prompt-file", str(_card(tmp_path))]) == 0
     assert len(seen) == 1
     assert seen[0].startswith(CARD)
-    assert seen[0].endswith(DEFAULT_SYSTEM_PROMPT)
+    assert seen[0].endswith(DEFAULT_PROMPT)
     assert (
         main(["--env-file", str(tmp_path / ".env"), "--prompt-file", str(tmp_path / "no.md")]) == 2
     )
@@ -195,7 +202,7 @@ def test_the_slot_works_through_the_environment_variable(
         "FISH_VOICE_SYSTEM_PROMPT_FILE", str(_card(tmp_path, "{{default_prompt}}\n\n" + CARD))
     )
     config = load_config()
-    assert config.prompt == f"{DEFAULT_SYSTEM_PROMPT}\n\n{CARD}"
+    assert config.prompt == f"{DEFAULT_PROMPT}\n\n{CARD}"
 
 
 def test_drama_3_gets_the_directed_voice_rules_alone_or_after_a_character_file(
