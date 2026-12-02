@@ -774,21 +774,21 @@ def test_the_common_s2_breath_cues_are_cues_in_a_stack_and_as_old_parens() -> No
 
 def test_a_directed_model_keeps_its_paired_tags_and_still_loses_other_markup() -> None:
     text = (
-        "<emphasis>Mine</emphasis>, <soft>not yours</soft>. <fast>Go</fast> <slow>now</slow> "
+        "<emphasis>Left</emphasis>, <soft>not right</soft>. <fast>Go</fast> <slow>now</slow> "
         "<stress>please</stress> <forceful>out</forceful> <whisper>shh</whisper> "
         "<b>bold</b> <french>bonjour</french> <span class='x'>span</span>"
     )
     assert scrub_tts(text, paired_tags=True) == (
-        "<emphasis>Mine</emphasis>, <soft>not yours</soft>. <fast>Go</fast> <slow>now</slow> "
+        "<emphasis>Left</emphasis>, <soft>not right</soft>. <fast>Go</fast> <slow>now</slow> "
         "<stress>please</stress> <forceful>out</forceful> <whisper>shh</whisper> "
         "bold bonjour span"
     )
     # Without it they are markup, apart from <whisper>, which becomes a cue later.
-    assert scrub_tts("<emphasis>Mine</emphasis> <whisper>shh</whisper>") == (
-        "Mine <whisper>shh</whisper>"
+    assert scrub_tts("<emphasis>Left</emphasis> <whisper>shh</whisper>") == (
+        "Left <whisper>shh</whisper>"
     )
     # A tag with attributes is not one of Fish's, so it goes.
-    assert scrub_tts("<emphasis level='2'>Mine</emphasis>", paired_tags=True) == "Mine</emphasis>"
+    assert scrub_tts("<emphasis level='2'>Left</emphasis>", paired_tags=True) == "Left</emphasis>"
 
 
 def test_directed_scrubbing_stays_linear_on_hostile_tags() -> None:

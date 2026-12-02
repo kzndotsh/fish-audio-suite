@@ -622,8 +622,8 @@ def scrub_tts(
     --------
     >>> scrub_tts("**Hello** there!")
     'Hello there!'
-    >>> scrub_tts("It is <emphasis>mine</emphasis>, <b>now</b>.", paired_tags=True)
-    'It is <emphasis>mine</emphasis>, now.'
+    >>> scrub_tts("The bus is <emphasis>late</emphasis>, <b>again</b>.", paired_tags=True)
+    'The bus is <emphasis>late</emphasis>, again.'
     """
     if not text:
         return ""

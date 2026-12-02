@@ -137,7 +137,7 @@ def test_stacked_leading_cues_kept() -> None:
         normalize_cues("[sad][whispering] I miss you", lead=True) == "[sad] [whispering] I miss you"
     )
     assert "[whisper in small voice]" in normalize_cues(
-        "[whisper in small voice] come closer", lead=True
+        "[whisper in small voice] keep it low", lead=True
     )
     # A doubled bracket is not a cue stack. The inner "[" used to take a space.
     assert (
@@ -469,17 +469,15 @@ def test_a_directed_model_gets_every_direction_in_lowercase_and_whisper_tags_as_
 
 
 def test_s3_pro_keeps_its_paired_tags_and_still_shapes_cues_like_an_s_model() -> None:
-    text = (
-        "[Smiling] I have a <whisper>secret</whisper>, it is <emphasis>big</emphasis>, <b>ok</b>."
-    )
+    text = "[Smiling] I found a <whisper>shortcut</whisper>, it is <emphasis>faster</emphasis>, <b>ok</b>."
     for model in ("s3-pro", "s3-pro-free"):
         style = CueStyle.for_model(model, official=True, lead=False)
         assert (style.mode, style.paired_tags, style.carries_mood) == ("official", True, True)
         assert style.shape(text) == (
-            "[happy] I have a <whisper>secret</whisper>, it is <emphasis>big</emphasis>, ok."
+            "[happy] I found a <whisper>shortcut</whisper>, it is <emphasis>faster</emphasis>, ok."
         )
     older = CueStyle.for_model("s2.1-pro", official=True, lead=False)
-    assert older.shape(text) == "[happy] I have a [whispering] secret, it is big, ok."
+    assert older.shape(text) == "[happy] I found a [whispering] shortcut, it is faster, ok."
 
 
 def test_only_drama_3_takes_directions() -> None:

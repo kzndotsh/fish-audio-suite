@@ -104,7 +104,7 @@ def test_partial_cut_does_not_split_a_cue() -> None:
         events = [event async for event in stream_events(tts, [sample], threading.Event())]
         return [event.text for event in events if isinstance(event, TextEvent)]
 
-    pieces = asyncio.run(pieces_of("x" * 36 + "[whispering] come closer today friend please."))
+    pieces = asyncio.run(pieces_of("x" * 36 + "[whispering] keep it low today friend please."))
     assert pieces
     assert all(piece.count("[") == piece.count("]") for piece in pieces)
     assert any("[whispering]" in piece for piece in pieces)

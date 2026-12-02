@@ -77,12 +77,12 @@ def test_streaming_deltas_keep_a_split_span_intact() -> None:
     )
     assert pieces.split() == ["See", "docs", "later", "today", "friend."]
     whisper = stream_text(
-        ["<whisper>", "come closer please", "</whisper>", " and stay quiet today."],
+        ["<whisper>", "keep it low please", "</whisper>", " and stay quiet today."],
         24,
     )
     assert "<whisper" not in whisper
     assert "[whispering]" in whisper
-    assert "come closer please" in whisper
+    assert "keep it low please" in whisper
     assert "stay quiet today" in whisper
     heading = stream_text(["#", " ", "Heading then the real sentence continues today."], 24)
     assert "#" not in heading
@@ -453,7 +453,7 @@ def test_three_character_chunks_match_a_one_shot_scrub() -> None:
     # after it were dropped. The one-shot scrub is the speech we want.
     samples = (
         "<thinking>secret plan</thinking> Hello there friend today.",
-        "<whisper>come closer now</whisper> and stay quiet today friend.",
+        "<whisper>keep it low now</whisper> and stay quiet today friend.",
         "Here is code ```print(1)``` and then more words today friend.",
         "### Title\nThe body is spoken today friend please.",
         "Wait for https://example.com/ab today friend please.",
@@ -700,7 +700,7 @@ def test_official_mode_maps_invented_cues_while_streaming() -> None:
 def test_a_directed_model_is_streamed_its_directions_and_paired_tags_as_written() -> None:
     tokens = [
         "[barely holding it together] I'm fine. ",
-        "It is <emphasis>mine</emphasis>. ",
+        "It is <emphasis>late</emphasis>. ",
         "[shaky breath] Truly.",
     ]
 
@@ -715,7 +715,7 @@ def test_a_directed_model_is_streamed_its_directions_and_paired_tags_as_written(
 
     sent = asyncio.run(run(directed=True))
     assert "[barely holding it together] I'm fine." in sent
-    assert "<emphasis>mine</emphasis>" in sent
+    assert "<emphasis>late</emphasis>" in sent
     assert sent.count("[barely holding it together]") == 1  # no mood is carried on
     assert "[shaky breath] Truly." in sent
     plain = asyncio.run(run(directed=False))
