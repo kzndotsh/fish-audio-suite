@@ -25,7 +25,8 @@ def test_health_without_api_key() -> None:
         assert body["defaults"]["tts_dialogue_only"] is False
         models = client.get("/v1/models")
         ids = {m["id"] for m in models.json()["data"]}
-        assert "s2.1-pro-free" in ids
+        assert "s3-pro-free" in ids
+        assert "s2.1-pro-free" not in ids
         assert "drama-3" in ids
         assert "fish-audio/s2.1-pro" in ids
 

@@ -14,7 +14,7 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException
 
 from fish_audio_suite_kit import (
-    PRO_ASR_MODEL_IDS,
+    FISH_ASR_MODEL_IDS,
     AsrBody,
     AsrFormat,
     CaptionCue,
@@ -57,7 +57,7 @@ type FieldReader = Callable[[str], object]
 
 @dataclass(frozen=True, slots=True)
 class ProAsrOptions:
-    """Fields only the pro models (``PRO_ASR_MODEL_IDS``) accept, after validation.
+    """Fields only Fish's own ASR models (``FISH_ASR_MODEL_IDS``) accept, after validation.
 
     Attributes
     ----------
@@ -125,7 +125,7 @@ class InboundAsr:
         ``timestamp_granularities`` values.
     pro : ProAsrOptions
         Validated pro-model fields. Sent to Fish only when the resolved model
-        is one of ``PRO_ASR_MODEL_IDS``.
+        is one of ``FISH_ASR_MODEL_IDS``, not a custom id.
     """
 
     audio: bytes
@@ -384,7 +384,7 @@ def fish_asr_request(
         to its ISO 639-1 code (``en-US`` becomes ``en``) and left out when
         neither the client nor ``FISH_ASR_LANGUAGE`` gives one Fish accepts, such
         as ``English``; Fish then detects it. The pro-model fields are sent only to
-        ``PRO_ASR_MODEL_IDS``, and dropping them for another model is logged.
+        ``FISH_ASR_MODEL_IDS``, and dropping them for a custom model is logged.
 
     Notes
     -----
@@ -401,7 +401,7 @@ def fish_asr_request(
     if lang:
         form["language"] = lang
     pro_fields = inbound.pro.form_fields()
-    if model in PRO_ASR_MODEL_IDS:
+    if model in FISH_ASR_MODEL_IDS:
         form.update(pro_fields)
     elif pro_fields:
         log.info("asr pro-only fields not sent to model=%s", model)
