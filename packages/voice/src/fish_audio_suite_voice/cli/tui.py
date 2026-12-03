@@ -571,7 +571,7 @@ class VoiceApp(App[int]):
             case TurnEnded():
                 conversation.end_playback()
             case BargedIn():
-                conversation.cut_reply()
+                conversation.stop_voice()
             case Notice(text=text):
                 conversation.add_note(text)
             case ChatShown(file=file, title=title):

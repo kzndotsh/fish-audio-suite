@@ -41,7 +41,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Provider sort** | OpenRouter's `provider.sort`: which of a model's providers to prefer. The voice app sends `latency` by default |
 | **Reference id / voice id** | The id of a Fish voice model. Fish calls it `reference_id`; OpenAI clients send it as `voice`; the voice app reads `FISH_VOICE_ID` |
 | **Session connection (Fish realtime)** | The one connection to Fish's realtime speech to text that a session keeps across turns (`FishRealtimeSession`), told the conversation so far. It closes after `FISH_VOICE_STT_IDLE` without a turn, and after a turn Fish did not commit |
-| **Session mic** | The one mic stream (`SessionMic`) that stays open for the whole session. A reader thread cleans every frame and keeps the last two seconds, so a listen that starts late, such as the one after a barge-in, misses no words. Mute releases it. In `capture.mic` |
+| **Session mic** | The one mic stream (`SessionMic`) that stays open for the whole session. A reader thread cleans every frame and keeps the last 30 s, so a listen that starts late, such as the one after a barge-in, misses no words. Mute releases it. In `capture.mic` |
 | **Sink** | Where audio goes: `SounddeviceSink` (speakers), `FileSink`, `StdoutSink`, `MpvSink` |
 | **Soft limiter** | Bends peaks above a knee toward a ceiling below full scale instead of cutting them flat, so a boosted reply does not clip |
 | **Speculative reply** | A reply written ahead of time for a turn Flux thinks is probably over. Invisible and silent until Flux confirms the same words; otherwise thrown away. In `llm.speculate` |

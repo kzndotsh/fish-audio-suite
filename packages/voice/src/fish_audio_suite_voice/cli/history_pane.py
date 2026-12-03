@@ -336,7 +336,8 @@ class Conversation(VerticalScroll):
         self._user: Bubble | None = None
         self._reply: Bubble | None = None
         self._reply_words = ""
-        self._reply_cut = False
+        # The user stopped the reply's voice: it is shown whole as the model writes on.
+        self._voice_stopped = False
         # Characters of the reply heard so far while it plays; None shows it all as heard.
         self._heard: int | None = None
         self._pending: Bubble | None = None
@@ -790,7 +791,7 @@ class Conversation(VerticalScroll):
         text : str
             The line.
         """
-        self._reply, self._reply_words, self._reply_cut = None, "", False
+        self._reply, self._reply_words, self._voice_stopped = None, "", False
         self._heard = None
         self._busy = True
         self._mark_selected()
@@ -842,11 +843,9 @@ class Conversation(VerticalScroll):
 
     def _reply_content(self) -> Content:
         words, heard = self._reply_words, self._heard
-        if heard is None:
-            return Content.assemble(words, *([_CUT] if self._reply_cut else []))
+        if heard is None or self._voice_stopped:
+            return Content.assemble(words)
         end = _heard_end(words, heard)
-        if self._reply_cut:
-            return Content.assemble(words[:end].rstrip(), _CUT)  # the rest was never heard
         return Content.assemble(words[:end], (words[end:], _UNHEARD))
 
     def show_heard(self, chars: int) -> None:
@@ -857,7 +856,7 @@ class Conversation(VerticalScroll):
         chars : int
             Characters of the reply heard so far, its cues left out (``ReplyHeard``).
         """
-        if self._reply_cut:
+        if self._voice_stopped:
             return  # what plays after a barge-in is not this reply's
         self._heard = chars
         if self._reply is not None:
@@ -865,18 +864,18 @@ class Conversation(VerticalScroll):
 
     def end_playback(self) -> None:
         """Show the whole reply as heard: it has played to the end."""
-        if self._heard is not None and not self._reply_cut:
+        if self._heard is not None and not self._voice_stopped:
             self._heard = None
             if self._reply is not None:
                 self._reply.update(self._reply_content())
 
-    def cut_reply(self) -> None:
-        """Mark the reply in progress as cut off, when the user talks over it.
+    def stop_voice(self) -> None:
+        """Show the reply in progress whole, when the user talks over it.
 
-        Words not heard yet go, when it is known how much was heard.
+        Only its voice stopped: the model writes the rest, and it is shown and kept.
         """
+        self._voice_stopped = True
         if self._reply is not None:
-            self._reply_cut = True
             self._reply.update(self._reply_content())
 
     def _add(self, role: str, content: Content) -> Static:

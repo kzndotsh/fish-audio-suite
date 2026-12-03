@@ -532,6 +532,68 @@ def test_a_barge_in_mid_stream_stops_the_voice_and_the_model_writes_on(
     assert _reply(ctx) == "Hello there friend."
 
 
+def test_a_stopped_reply_is_recorded_whole_without_clear_but_a_failed_one_is_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_gate(monkeypatch)
+    ctx = _asked()
+    set_tts(monkeypatch, ctx.tts, speak=lambda *_a, **_k: make_result(cancelled=True))
+    asyncio.run(
+        speak_reply(
+            ctx,
+            "Hi. [clear] Bye.",
+            threading.Event(),
+            LatencySnapshot(),
+            started=0.0,
+            trace_id=None,
+        )
+    )
+    assert _reply(ctx) == "Hi. Bye."
+
+    # Fish failed, then the voice was stopped: only what was heard is kept.
+    ctx = _asked()
+    failed = make_result("hello", bytes_played=8, got_audio=True, cancelled=True, error_status=503)
+    _speak_once(monkeypatch, ctx, failed)
+    assert _reply(ctx) == "Hello"
+
+
+def test_the_model_is_stopped_if_it_writes_on_too_long_after_the_voice_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("fish_audio_suite_voice.llm.reply._FINISH_AFTER_CUT_S", 0.01)
+
+    async def endless(
+        *_args: object, cancel: asyncio.Event, **_kwargs: object
+    ) -> AsyncIterator[str]:
+        yield "Hello "
+        await asyncio.wait_for(cancel.wait(), 5)  # a model that never finishes on its own
+
+    ctx = _asked(endless)
+    install_gate(monkeypatch)
+
+    def speak_stream(
+        deltas: AsyncIterator[str],
+        sink: PlaybackSink,
+        cancel: threading.Event,
+        on_first_audio: Callable[[], None] | None = None,
+        trace_headers: object = None,
+    ) -> TtsResult:
+        return make_result(cancelled=True)  # the user talked over it at once
+
+    set_tts(monkeypatch, ctx.tts, speak_stream=speak_stream)
+    llm_cancel = asyncio.Event()
+    asyncio.run(
+        stream_turn(
+            ctx,
+            HeardLine("line", text="hi", started=time.perf_counter()),
+            threading.Event(),
+            llm_cancel,
+        )
+    )
+    assert llm_cancel.is_set()
+    assert _reply(ctx) == "Hello"
+
+
 def test_stream_turn_speaks_the_finished_reply_when_fish_fails_before_audio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
