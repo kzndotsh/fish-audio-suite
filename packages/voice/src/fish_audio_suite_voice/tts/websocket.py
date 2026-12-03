@@ -290,9 +290,9 @@ async def _read_stream(
     chain: AudioChain,
     arrived: Callable[[int], None],
 ) -> None:
-    # One task owns the whole iterator. The SDK holds an anyio task group
-    # inside the generator, and exiting it from a task other than the one
-    # that entered it raises "cancel scope in a different task".
+    # One task owns the whole iterator, so stopping it never races a second
+    # reader, and the socket's own tasks are cancelled from the task that
+    # started them.
     try:
         async for chunk in stream:
             if not chunk:

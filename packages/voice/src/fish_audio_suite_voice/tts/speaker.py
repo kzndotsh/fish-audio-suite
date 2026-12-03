@@ -165,7 +165,7 @@ class FishSpeaker:
         on_first_audio: Callable[[], None] | None = None,
         trace_headers: Mapping[str, str] | None = None,
     ) -> TtsResult:
-        """Run one Fish websocket on a private thread and event loop.
+        """Run one Fish turn on the TTS loop, over the socket kept from the last turn.
 
         Parameters
         ----------
@@ -276,12 +276,12 @@ class FishSpeaker:
         on_first_audio: Callable[[], None] | None = None,
         trace_headers: Mapping[str, str] | None = None,
     ) -> TtsResult:
-        """Speak a token stream on a private thread while the model is still writing.
+        """Speak a token stream on the TTS loop while the model is still writing.
 
         Parameters
         ----------
         deltas : Iterable or AsyncIterable of str
-            Model tokens. An async iterable is read on the private loop, so it
+            Model tokens. An async iterable is read on the TTS loop, so it
             must not depend on the caller's loop.
         sink : PlaybackSink
             Where PCM or encoded audio is written, in the format the sink declares.
