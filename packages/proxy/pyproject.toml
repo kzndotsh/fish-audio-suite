@@ -30,7 +30,7 @@ dependencies = [
     "fastapi>=0.115.7",
     "uvicorn[standard]>=0.32",
     "httpx>=0.28",
-    "ormsgpack>=1.5",
+    "ormsgpack>=1.13.1",
     "python-multipart>=0.0.18",
     "fish-audio-suite-kit>=0.1,<0.2",
 ]

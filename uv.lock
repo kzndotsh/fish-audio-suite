@@ -387,7 +387,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115.7" },
     { name = "fish-audio-suite-kit", editable = "packages/kit" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "ormsgpack", specifier = ">=1.5" },
+    { name = "ormsgpack", specifier = ">=1.13.1" },
     { name = "python-multipart", specifier = ">=0.0.18" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
@@ -444,7 +444,7 @@ requires-dist = [
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "openrouter", marker = "extra == 'cli'", specifier = ">=1.2" },
-    { name = "ormsgpack", specifier = ">=1.5.0" },
+    { name = "ormsgpack", specifier = ">=1.13.1" },
     { name = "pysilero-vad", marker = "extra == 'silero'", specifier = ">=3.4.1" },
     { name = "pywebrtc-audio", marker = "extra == 'aec'", specifier = ">=0.2" },
     { name = "pywebrtc-audio", marker = "extra == 'cli'", specifier = ">=0.2" },
