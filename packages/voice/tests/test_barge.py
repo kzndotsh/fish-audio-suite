@@ -638,15 +638,32 @@ def test_with_a_judge_the_user_taking_the_turn_stops_the_reply_with_all_the_spee
     assert judge.windows[0] == pytest.approx(0.09)  # from where the kept speech starts
 
 
-def test_with_a_judge_that_says_nothing_the_reply_stops_after_the_wait(
+def test_with_a_judge_that_says_nothing_the_reply_goes_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # A burst of typing: loud and voiced to the gate, no words to Fish.
     frames = [level_frame(500)] * 40
     judge = _ScriptedJudge(None)
     gate, cancel = _judged_gate(monkeypatch, frames, judge, judge_wait_s=0.3)
     gate.watch(cancel)
+    assert not cancel.is_set()
+    assert gate.clip() is None
+    # After each wait the gate watched again: 40 frames hold three trips of 3 frames, each
+    # asking Fish on the frame that tripped it and on the 10 of its wait.
+    assert len(judge.windows) == 3 * 11
+
+
+def test_after_a_wait_with_no_word_the_user_taking_the_turn_still_stops_the_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [level_frame(500)] * 40
+    judge = _ScriptedJudge("turn", after=20)  # Fish speaks up during the second wait
+    gate, cancel = _judged_gate(monkeypatch, frames, judge, judge_wait_s=0.3)
+    gate.watch(cancel)
     assert cancel.is_set()
-    assert gate.resume_at == 3 + 10  # the trip, then 0.3 s of 30 ms frames
+    assert gate.resume_at == 20
+    # Only the speech of the second trip is kept, not the sound Fish said nothing about.
+    assert gate.captured == b"".join(frames[13:20])
 
 
 def test_the_judge_settings_are_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:

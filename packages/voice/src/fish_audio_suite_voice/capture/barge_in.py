@@ -6,8 +6,8 @@ the reply, and the frames that did it are kept for the next listen.
 
 With a judge (``BargeTune.judge="fish"``) every frame also goes to Fish's realtime recogniser,
 and a trip waits for its word: an acknowledgement such as "mm-hmm" lets the reply go on, the
-user taking the turn stops it, and no word within ``BargeTune.judge_wait_s`` stops it too, as
-the gate alone would.
+user taking the turn stops it, and no word within ``BargeTune.judge_wait_s`` lets it go on
+too, since a sound with no words in it (typing, a knock) is not someone taking the turn.
 """
 
 from __future__ import annotations
@@ -302,15 +302,18 @@ class BargeGate:
                 continue
             # Only a verdict on the speech that tripped the gate counts, not one on earlier speech.
             verdict = judge.take((idle_frames - run_start + 1) * FRAME_MS / 1000)
-            if verdict == "backchannel":
-                debug("barge.go_on Fish heard an acknowledgement, the reply goes on")
+            if verdict == "turn":
+                debug("barge.judged turn")
+                self._trip(cancel, b"".join(waiting), start + idle_frames)
+                return
+            if verdict == "backchannel" or waited >= self._judge_frames:
+                # Silence from Fish means no words: a keyboard, a knock or a cough. Someone
+                # who goes on talking trips the gate again, and Fish says it is their turn.
+                why = "an acknowledgement" if verdict else "no word in time"
+                debug("barge.go_on Fish heard {}, the reply goes on", why)
                 run = _Run()
                 self._heard.clear()
                 waiting = None
-            elif verdict == "turn" or waited >= self._judge_frames:
-                debug("barge.judged {}", verdict or "no word from Fish in time")
-                self._trip(cancel, b"".join(waiting), start + idle_frames)
-                return
 
     def _trip(self, cancel: threading.Event, captured: bytes, resume_at: int) -> None:
         """Keep the speech for the next listen and stop the reply."""

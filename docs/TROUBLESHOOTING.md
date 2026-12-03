@@ -181,6 +181,7 @@ Hits do not have to be in a row. The count falls by one only after 3 missed fram
 
 These help:
 
+- `FISH_VOICE_BARGE_JUDGE=fish` (with `FISH_VOICE_STT=fish-realtime`) asks Fish about each trip, and a sound Fish hears no words in lets the reply go on, so typing does not cut it off. A real interruption stops a little later than with `local`.
 - `FISH_VOICE_VAD_ENGINE=silero` (the `silero` extra) uses a neural detector that tells speech from clicks and noise. Check it first with `scripts/vad_compare.py`: record some typing and some talking, and it shows where each detector would have interrupted. Pass `--process` so the detectors hear the take after the app's gain and noise suppression, as `fish-voice` does. The script uses the default barge floor, not `FISH_VOICE_BARGE_RMS`.
 - `FISH_VOICE_VAD=2` makes the detector pickier. Listening and barge-in both use it, so check that your first words are not clipped and that soft speech still arrives. If they are, go back to `1`.
 - `FISH_VOICE_BARGE_RMS` set above the level of those sounds and below your voice. The default of 220 was chosen for a mic without gain, and with the gain on most typing is louder than that. In one setup with the gain on, typing read 250 to 1,400 rms with peaks near 3,000, and speech 4,400 to 4,960. There `FISH_VOICE_BARGE_RMS=1200` seemed to stop typing from interrupting, though no log confirms it yet. Compare the `barge hit ... rms=` lines for the noise and for a real interruption on your own mic first. A better default is tracked in [issue #58](https://github.com/kzndotsh/fish-audio-suite/issues/58).
@@ -191,11 +192,11 @@ These help:
 
 ### With `FISH_VOICE_BARGE_JUDGE=fish`, the bot keeps talking for a moment after I interrupt
 
-That is the judge waiting for Fish: the reply plays on until Fish says you took the turn, or `FISH_VOICE_BARGE_JUDGE_WAIT` (1 s) runs out. `barge judged turn` in `--debug` means Fish said so; `barge judged no word from Fish in time` means it ran out. Lower `FISH_VOICE_BARGE_JUDGE_WAIT` (0.6 is a start), or set `FISH_VOICE_BARGE_JUDGE=local` to stop at once and let an "mm-hmm" be caught after the stop instead.
+That is the judge waiting for Fish: the reply plays on until Fish says you took the turn. `barge judged turn` in `--debug` means Fish said so. `barge go_on Fish heard no word in time` means Fish said nothing within `FISH_VOICE_BARGE_JUDGE_WAIT` (1 s), so the reply went on, and the gate stops it when you keep talking and Fish calls it your turn. Set `FISH_VOICE_BARGE_JUDGE=local` to stop at once and let an "mm-hmm" be caught after the stop instead.
 
 ### With `FISH_VOICE_BARGE_JUDGE=fish`, saying "mm-hmm" still stops the bot
 
-Look at the `barge` lines in `--debug`. `barge judged turn` means Fish took it for you taking the turn: keep acknowledgements short. `barge judged no word from Fish in time` means Fish had not decided yet: raise `FISH_VOICE_BARGE_JUDGE_WAIT` a little. No `barge judge waiting` line at all means the judge is off: check for the `FISH_VOICE_BARGE_JUDGE=fish needs ...` or `Fish cannot judge this reply` warnings above. Either way the reply is resumed after the stop when the words turn out to be an acknowledgement, as without the judge.
+Look at the `barge` lines in `--debug`. `barge judged turn` means Fish took it for you taking the turn: keep acknowledgements short. No `barge judge waiting` line at all means the judge is off: check for the `FISH_VOICE_BARGE_JUDGE=fish needs ...` or `Fish cannot judge this reply` warnings above. Either way the reply is resumed after the stop when the words turn out to be an acknowledgement, as without the judge.
 
 ### Talking over the bot does nothing
 

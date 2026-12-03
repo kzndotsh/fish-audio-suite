@@ -386,8 +386,8 @@ class BargeTune:
         whether it was an acknowledgement such as "mm-hmm", which lets the reply go on, or
         the user taking the turn, which stops it.
     judge_wait_s : float
-        With ``judge="fish"``, the longest a tripped gate waits for Fish before it stops the
-        reply anyway. 0.2 to 3.
+        With ``judge="fish"``, the longest a tripped gate waits for Fish. With no word from
+        Fish by then the reply goes on, and the gate watches again. 0.2 to 3.
 
     Raises
     ------
