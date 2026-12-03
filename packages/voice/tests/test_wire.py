@@ -361,6 +361,21 @@ def test_tts_spec_warns_once_for_an_unknown_latency_and_never_for_low(
     assert "'low'" not in err
 
 
+def test_the_free_tier_gets_balanced_for_low_latency_with_one_warning(
+    spec_of: Callable[..., TurnSpec], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def free(latency: FishLatency) -> TurnSpec:
+        tune = TtsTune(latency=latency)
+        return spec_of(FishSpeaker(api_key="k", voice_id="v", model="s3-pro-free", tune=tune))
+
+    assert free("low").latency == "balanced"
+    assert free("low").latency == "balanced"
+    assert free("normal").latency == "normal"
+    paid = FishSpeaker(api_key="k", voice_id="v", model="s3-pro", tune=TtsTune(latency="low"))
+    assert spec_of(paid).latency == "low"
+    assert capsys.readouterr().err.count("does not offer FISH_LATENCY=low") == 1
+
+
 def test_pump_does_not_let_the_reader_run_far_ahead_of_playback() -> None:
     produced = 0
     lead: list[int] = []
