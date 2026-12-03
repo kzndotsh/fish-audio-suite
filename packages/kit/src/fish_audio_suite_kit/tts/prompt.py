@@ -97,7 +97,6 @@ _PAIRED_TAGS_NOTE: Final = (
     "To color only a few words inside a sentence, wrap them in one of these tags and close it "
     f"after them: {_paired(PAIRED_TAGS)}. Tags are silent like cues. Use one only for a real "
     "shift or stress, at most once or twice in a reply, and never around a whole reply. "
-    "As with the cue, whisper only if the user asks you to. "
 )
 
 DEFAULT_SYSTEM_PROMPT: Final = _VOICE_RULES + _LISTED_CUES
