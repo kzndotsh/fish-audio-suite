@@ -212,7 +212,7 @@ def test_the_session_ends_with_the_typical_and_the_slow_wait(
     # The middle of ten turns, and the slow one in ten (the 9th of 10 sorted).
     assert summary == (
         "session 10 turns · since you stopped p50 1.80s p90 2.60s"
-        " · first audio p50 1.40s p90 2.20s · llm first token p50 0.90s p90 1.30s"
+        " · first audio p50 1.40s p90 2.20s · ttft p50 0.90s p90 1.30s"
     )
     assert out.rstrip().endswith("bye")
 

@@ -48,7 +48,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history after a barge-in. Estimated in `tts.played_text` |
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
 | **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
-| **TTFA / first token** | Time to first audio from Fish; time to the first token from the LLM |
+| **TTFA / TTFT** | Time to first audio from Fish; time to first token from the LLM (`ttft` in the turn summary) |
 | **Turn** | One user line and the bot's reply |
 | **Underrun** | The speaker running out of audio, heard as a click or a gap. Logged as `tts underrun`, with `chunk_wait`, `in_python` and `write` timings that say whether the audio came late or the playback thread stalled |
 | **VAD** | Voice activity detection: deciding whether a 30 ms frame contains speech, for starting and ending a turn and for barge-in |

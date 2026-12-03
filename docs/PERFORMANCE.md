@@ -189,20 +189,20 @@ FISH_LLM_REASONING_EFFORT=none
 Run `./packages/voice/dev.sh --debug` (or `--trace` for more). Each turn ends with a summary:
 
 ```
-turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · llm first token 0.46s · tts first audio 1.01s · total 8.82s
+turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · ttft 0.46s · tts first audio 1.01s · total 8.82s
 ```
 
 - **since you stopped:** from your last word to the first sound: the silence the listener waited out, plus `first audio`. Left out when Deepgram Flux ended the turn, because Flux decides that itself.
 - **first audio:** from the end of your speech to the first sound, not counting the end-of-speech silence. This is the wait you feel.
 - **asr:** Fish speech-to-text.
-- **llm first token:** the model's first token.
+- **ttft:** time to first token, from the model request to its first token.
 - **tts first audio:** from opening the Fish socket to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
 - **total:** until the reply finished playing.
 
 When the session ends, one line sums up all its turns: the middle value (p50) and the slow one in ten (p90) of each wait. With `--debug` it is the `session summary` log line instead.
 
 ```
-session 12 turns · since you stopped p50 1.42s p90 2.31s · first audio p50 1.05s p90 1.70s · llm first token p50 0.48s p90 0.95s · total p50 6.10s p90 9.80s
+session 12 turns · since you stopped p50 1.42s p90 2.31s · first audio p50 1.05s p90 1.70s · ttft p50 0.48s p90 0.95s · total p50 6.10s p90 9.80s
 ```
 
 Compare these between runs when changing a setting. One turn's numbers swing too much to judge from.

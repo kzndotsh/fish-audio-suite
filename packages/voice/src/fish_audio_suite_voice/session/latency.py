@@ -164,7 +164,7 @@ def session_summary(snapshots: Sequence[LatencySnapshot]) -> str:
     fields = [
         ("since you stopped", [s.since_stop_ms for s in snapshots]),
         ("first audio", [s.first_audio_ms for s in snapshots]),
-        ("llm first token", [s.llm_first_token_ms for s in snapshots]),
+        ("ttft", [s.llm_first_token_ms for s in snapshots]),
         ("total", [s.voice_to_voice_ms for s in snapshots]),
     ]
     parts = [f"{len(snapshots)} turns"]
@@ -196,7 +196,7 @@ def turn_summary(snapshot: LatencySnapshot) -> str:
         ("since you stopped", snapshot.since_stop_ms),
         ("first audio", snapshot.first_audio_ms),
         ("asr", snapshot.asr_ms),
-        ("llm first token", snapshot.llm_first_token_ms),
+        ("ttft", snapshot.llm_first_token_ms),
         ("tts first audio", snapshot.tts_first_audio_ms),
         ("total", snapshot.voice_to_voice_ms),
     ]

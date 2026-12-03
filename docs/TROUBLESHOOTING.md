@@ -296,7 +296,7 @@ Compare `out=` with the characters spoken. About 3.5 to 4 characters per token i
 
 ### Replies are sometimes fast and sometimes slow
 
-Compare `llm first token` across turns, and the `provider=` on each `llm stream_end` line. A spread from 0.4 s to 2.6 s on one provider is that provider's load. See [PERFORMANCE.md](PERFORMANCE.md#choosing-an-llm) for picking a steadier model.
+Compare `ttft` across turns, and the `provider=` on each `llm stream_end` line. A spread from 0.4 s to 2.6 s on one provider is that provider's load. See [PERFORMANCE.md](PERFORMANCE.md#choosing-an-llm) for picking a steadier model.
 
 ### `fish-voice: ... is not used because the base is not https`
 
