@@ -92,7 +92,15 @@ async def hear_line(
     opened = time.monotonic()
     outcome: Transcript | NoTurn | None = None
     ended = opened
-    if recogniser(ctx.config.stt.provider) is not None:
+    # Words the recogniser committed while no turn was open: said over the reply without
+    # tripping barge-in, or going on as it ended. A barge-in clip already holds that speech.
+    unread = ctx.stt_turns.take_unread() if ctx.stt_turns is not None else ""
+    if unread and barge is None:
+        debug("listen.unread took {} words heard over the reply as the turn", len(unread.split()))
+        outcome = Transcript(unread, started=time.perf_counter())
+        if not quit_requested.is_set():
+            mark_turn()
+    elif recogniser(ctx.config.stt.provider) is not None:
         streamed = await _hear_streaming(ctx, barge, stopper, wrap_up)
         ended = time.monotonic()
         if isinstance(streamed, StreamFallback):
@@ -116,6 +124,7 @@ async def hear_line(
             opened=opened,
             ended=ended,
             repeat_window_s=ctx.config.repeat_window_s,
+            unread=bool(unread) and barge is None,
         ),
         quit_requested=quit_requested,
     )

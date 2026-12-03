@@ -254,6 +254,10 @@ class SharedTurns(Protocol):
         """Return a judge for one reply. Call it on the session's event loop."""
         ...
 
+    def take_unread(self) -> str:
+        """Return and forget the words of turns heard while no turn was open, or empty."""
+        ...
+
     async def close(self) -> None:
         """Close the connection. Safe to call twice, or when it never opened."""
         ...

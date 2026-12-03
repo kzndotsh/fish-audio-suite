@@ -68,6 +68,9 @@ class Circumstances:
     repeat_window_s : float
         ``FISH_VOICE_REPEAT_WINDOW``: a line that ended this soon after listening began may be
         a stale copy of the last one.
+    unread : bool
+        The words are ones the recogniser heard while no turn was open, said over the reply
+        or as it ended.
     """
 
     last_user: str
@@ -75,6 +78,12 @@ class Circumstances:
     opened: float
     ended: float
     repeat_window_s: float
+    unread: bool = False
+
+    @property
+    def over_reply(self) -> bool:
+        """Whether the words were said over the reply."""
+        return self.unread or said_over_reply(self.carried)
 
     def stale(self, transcript: Transcript) -> bool:
         """Say whether ``transcript`` may be a stale copy of the last line.
@@ -92,7 +101,7 @@ class Circumstances:
             line joined from several clips is the user saying it again on purpose.
         """
         return (
-            not said_over_reply(self.carried)
+            not self.over_reply
             and transcript.clips == 1
             and self.ended - self.opened < self.repeat_window_s
         )
@@ -179,7 +188,7 @@ def heard_line(
         outcome.text,
         at.last_user,
         stale=at.stale(outcome),
-        over_reply=said_over_reply(at.carried),
+        over_reply=at.over_reply,
     )
     if decision == "quit":
         return HeardLine("bye")
