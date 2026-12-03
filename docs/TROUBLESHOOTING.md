@@ -217,6 +217,10 @@ Look at the `tts say ...` lines in a `--debug` log for cues that are description
 
 The model ended its reply with a cue such as `[sigh]`. The default prompt tells it not to, but some roleplay models still do. Check the `llm ▸` line. If it keeps happening, add "Never end a reply with a cue" to your character file.
 
+### A reply goes quiet and the log shows only cues
+
+The model stopped writing words and wrote cues or directions over and over (`[soft] [slow] [soft] …`), often after you asked it to make a sound. Cues are silent, so there is nothing to say. Fish is sent at most two in a row with no words between them, and after six in a row the reply is ended with `[llm] 6 cues in a row with no words, ending the reply`. The default prompt asks for a sound to be written out in words (`Mm`, `Ha`) after its cue. If the warning keeps appearing, the model is too small to follow that: use a larger one, or ask for the sound in words.
+
 ### The bot talks about its cues ("you asked me to whisper")
 
 A small model read an earlier `[whispering]` cue in the chat history as something you asked for, and explained or obeyed it. The default prompt says cues are silent stage directions that must never be mentioned. A character file gets the same rules appended, but a small model can still slip. Use a larger model, or repeat the rule in your character file.

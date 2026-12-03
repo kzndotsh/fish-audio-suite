@@ -14,6 +14,7 @@ from fish_audio_suite_kit import (
     elapsed_ms,
     is_tts_junk,
     make_traceparent,
+    trailing_cue_run,
 )
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.turn_stream import BargeJudge
@@ -51,6 +52,11 @@ _HEARD_EVERY_S: Final = 0.1
 # The barge watch notices its stop flag within one mic poll (0.2 s). The join
 # waits that out, so the watch has stopped reading before the next listen starts.
 _BARGE_JOIN_S: Final = 1.0
+# A reply that writes this many cues in a row with no word between them has stopped
+# talking: a model can fall into writing nothing but silent cues until its token limit.
+_CUE_LOOP_RUN: Final = 6
+# The end of the reply that is checked for that run, long enough to hold it.
+_CUE_LOOP_TAIL: Final = 2000
 
 
 class _TokenPipe:
@@ -175,9 +181,12 @@ async def collect_reply(
 ) -> tuple[str, float | None]:
     """Stream the model's reply into one string, timing its first token.
 
-    A ``ChatUnusableError`` from the backend propagates to the caller.
+    A ``ChatUnusableError`` from the backend propagates to the caller. A reply that writes
+    ``_CUE_LOOP_RUN`` cues in a row with no words is ended there by setting ``llm_cancel``,
+    and what it wrote so far is the reply.
     """
     parts: list[str] = []
+    tail = ""
     ttft_ms: float | None = None
     tokens = _tokens_for(chat, llm_cancel, trace_id, tone)
     try:
@@ -189,6 +198,10 @@ async def collect_reply(
             EVENTS.emit(ReplyToken(tok))
             if on_token is not None:
                 on_token(tok)
+            tail = (tail + tok)[-_CUE_LOOP_TAIL:]
+            if "]" in tok and trailing_cue_run(tail) >= _CUE_LOOP_RUN:
+                warn(f"[llm] {_CUE_LOOP_RUN} cues in a row with no words, ending the reply")
+                llm_cancel.set()
     except asyncio.CancelledError:
         # Our own cancel flag ends the reply early. Any other cancellation
         # (asyncio.timeout, a task group, an outer cancel) must propagate.

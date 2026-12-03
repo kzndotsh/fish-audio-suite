@@ -171,6 +171,42 @@ def test_collect_reply_keeps_partial_text_on_cancel(
     assert "[llm]" not in capsys.readouterr().err
 
 
+def test_collect_reply_ends_a_reply_of_only_cues(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cancel = asyncio.Event()
+    sent: list[str] = []
+
+    async def tokens(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
+        # The model lost its words and would write silent cues until its token limit.
+        # The chat backend ends its stream once the cancel flag is set.
+        for tok in ("Sure. ", *(["[soft", "] "] * 200)):
+            if cancel.is_set():
+                return
+            sent.append(tok)
+            yield tok
+
+    ctx = make_ctx(tokens)
+    reply, _ = asyncio.run(collect_reply(ctx.chat, llm_cancel=cancel, trace_id=None, started=0.0))
+    assert cancel.is_set()
+    assert reply == "Sure. " + " ".join(["[soft]"] * 6)
+    assert len(sent) == 13
+    assert "6 cues in a row with no words, ending the reply" in capsys.readouterr().err
+
+
+def test_collect_reply_keeps_cues_that_words_part() -> None:
+    cancel = asyncio.Event()
+
+    async def tokens(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
+        for _ in range(10):
+            yield "[soft] [low] Mm. "
+
+    ctx = make_ctx(tokens)
+    reply, _ = asyncio.run(collect_reply(ctx.chat, llm_cancel=cancel, trace_id=None, started=0.0))
+    assert not cancel.is_set()
+    assert reply == ("[soft] [low] Mm. " * 10).strip()
+
+
 def test_collect_reply_lets_an_outside_cancel_propagate() -> None:
     async def tokens(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
         yield "Hi"
