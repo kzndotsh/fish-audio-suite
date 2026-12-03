@@ -517,3 +517,28 @@ def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
     with pytest.raises(KeyboardInterrupt):
         run_on_tts_loop(forever())
     assert cancelled.wait(2)
+
+
+def test_a_custom_iterable_that_blocks_is_read_off_the_tts_loop_too() -> None:
+    from fish_audio_suite_voice.tts.text import as_async
+
+    unblocked = threading.Event()
+
+    class _Lazy:
+        """Not a generator: an iterable whose iterator waits for each piece."""
+
+        def __iter__(self) -> Any:
+            assert unblocked.wait(2), "the loop was stalled by the iterable"
+            return iter(["Hello."])
+
+    async def scene() -> list[str]:
+        async def other_work() -> None:
+            await asyncio.sleep(0.01)
+            unblocked.set()
+
+        helper = asyncio.create_task(other_work())
+        pieces = [piece async for piece in as_async(_Lazy())]
+        await helper
+        return pieces
+
+    assert asyncio.run(scene()) == ["Hello."]
