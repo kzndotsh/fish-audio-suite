@@ -1,6 +1,6 @@
 # fish-audio-suite-voice
 
-One Fish Audio websocket per turn, playback sinks, and an optional duplex CLI.
+Fish Audio speech over a websocket kept open between turns, playback sinks, and an optional duplex CLI.
 
 Import `FishSpeaker` when another app already owns the microphone and the LLM. Use `fish-voice` when you want mic, Fish ASR, an LLM reply, and speakers in one process. The LLM is any OpenAI-compatible chat-completions server, or OpenRouter.
 

@@ -1,8 +1,9 @@
-"""One Fish TTS websocket per turn, isolated from the caller's event loop."""
+"""Fish TTS turns on their own loop, over a socket kept open between turns."""
 
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
 from collections.abc import AsyncIterable, Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -24,10 +25,11 @@ from fish_audio_suite_kit import (
 )
 from fish_audio_suite_voice.logutil.debug import warn
 from fish_audio_suite_voice.session.cancel import is_cancel_noise
+from fish_audio_suite_voice.tts.live_socket import FishLink
 from fish_audio_suite_voice.tts.playback import PlaybackSink, sink_format
 from fish_audio_suite_voice.tts.text import WholeText, delta_events
 from fish_audio_suite_voice.tts.tune import TtsTune
-from fish_audio_suite_voice.tts.turn import run_isolated, run_turn
+from fish_audio_suite_voice.tts.turn import run_on_tts_loop, run_turn
 from fish_audio_suite_voice.tts.websocket import TtsResult, TurnSpec
 
 __all__ = [
@@ -106,10 +108,12 @@ def _quiet_result(cancelled: bool) -> TtsResult:
 
 @dataclass(kw_only=True, eq=False)
 class FishSpeaker:
-    """Speak text through Fish, one websocket per turn on a private loop.
+    """Speak text through Fish, on the TTS loop, over one socket kept open between turns.
 
     The turn never shares the caller's event loop, so the LLM stream is not
-    held up. Do not merge the LLM socket onto this websocket.
+    held up. Do not merge the LLM socket onto this websocket. After a turn Fish
+    finished, its socket carries the next turn, which starts about 300 ms sooner; a
+    barge-in or a failure closes it, and the next turn opens another.
 
     Attributes
     ----------
@@ -141,6 +145,7 @@ class FishSpeaker:
     tune: TtsTune = field(default_factory=TtsTune)
     cue_style: CueStyle | None = None
     base_url: str = _STOCK.fish_base
+    _link: FishLink = field(default_factory=FishLink, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Strip the Fish base URL."""
@@ -252,7 +257,12 @@ class FishSpeaker:
         source = WholeText(text, len(text) or self.tune.partial_chars, self._style())
         return self._run_on_thread(
             lambda: run_turn(
-                self._spec(sink, trace_headers), source, sink, stop, on_first_audio=on_first_audio
+                self._spec(sink, trace_headers),
+                source,
+                sink,
+                stop,
+                on_first_audio=on_first_audio,
+                link=self._link,
             ),
             stop,
         )
@@ -311,7 +321,12 @@ class FishSpeaker:
                 deltas, stop, partial_chars=self.tune.partial_chars, style=self._style()
             )
             return run_turn(
-                self._spec(sink, trace_headers), events, sink, stop, on_first_audio=on_first_audio
+                self._spec(sink, trace_headers),
+                events,
+                sink,
+                stop,
+                on_first_audio=on_first_audio,
+                link=self._link,
             )
 
         return self._run_on_thread(turn, stop)
@@ -321,34 +336,16 @@ class FishSpeaker:
         make: Callable[[], Coroutine[Any, Any, TtsResult]],
         cancel: threading.Event,
     ) -> TtsResult:
-        result: TtsResult | None = None
-        # thread.join does not re-raise. A sink that fails to open would
-        # otherwise look like a silent turn.
-        error: BaseException | None = None
-
-        def worker() -> None:
-            nonlocal result, error
-            try:
-                result = run_isolated(make())
-            except (asyncio.CancelledError, GeneratorExit):
-                result = _quiet_result(cancel.is_set())
-            except (Exception, BaseExceptionGroup) as exc:  # noqa: BLE001 - re-raised on the caller thread after join
-                # Tearing down a cancelled turn can raise from anyio or the SDK. That is
-                # not a failure. Anything else, such as a sink that raised, is re-raised
-                # on the caller's thread after join.
-                if is_cancel_noise(exc, cancelled=cancel.is_set()):
-                    result = _quiet_result(cancel.is_set())
-                else:
-                    error = exc
-
-        thread = threading.Thread(target=worker, name="fish-tts", daemon=True)
-        thread.start()
-        thread.join()
-        if error is not None:
-            raise error
-        if result is None:
+        try:
+            return run_on_tts_loop(make())
+        except (asyncio.CancelledError, concurrent.futures.CancelledError, GeneratorExit):
             return _quiet_result(cancel.is_set())
-        return result
+        except (Exception, BaseExceptionGroup) as exc:
+            # Tearing down a cancelled turn can raise from the socket. That is not a
+            # failure. Anything else, such as a sink that raised, goes up to the caller.
+            if is_cancel_noise(exc, cancelled=cancel.is_set()):
+                return _quiet_result(cancel.is_set())
+            raise
 
     def _spec(self, sink: PlaybackSink, trace_headers: Mapping[str, str] | None) -> TurnSpec:
         tune = self.tune

@@ -5,16 +5,7 @@ import asyncio
 import pytest
 
 from fish_audio_suite_voice.logutil.setup import configure_voice_logging
-from fish_audio_suite_voice.session.cancel import is_cancel_noise, quiet_shutdown
-
-
-def test_quiet_shutdown_cancels_leftover_tasks() -> None:
-    async def scene() -> bool:
-        hung = asyncio.create_task(asyncio.sleep(30))
-        await quiet_shutdown(asyncio.get_running_loop())
-        return hung.cancelled()
-
-    assert asyncio.run(scene()) is True
+from fish_audio_suite_voice.session.cancel import is_cancel_noise
 
 
 def test_cancel_noise_checks_types_and_the_cancel_flag_before_message_text(

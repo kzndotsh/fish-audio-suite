@@ -8,9 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fishaudio import AsyncFishAudio
-from fishaudio.exceptions import AuthenticationError, RateLimitError, WebSocketError
-from httpx_ws import WebSocketUpgradeError
+from fishaudio.exceptions import APIError, AuthenticationError, RateLimitError, WebSocketError
 from wire_helpers import (
     RecordingSink,
     ScriptedSocket,
@@ -25,11 +23,11 @@ from fish_audio_suite_kit import (
     FishRateLimitError,
 )
 from fish_audio_suite_voice.session.cancel import is_cancel_noise
+from fish_audio_suite_voice.tts.live_socket import LiveSocket
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.text import WholeText, text_events
-from fish_audio_suite_voice.tts.tune import TtsTune
-from fish_audio_suite_voice.tts.turn import SdkSocket, run_turn
-from fish_audio_suite_voice.tts.websocket import TtsResult, TurnSpec
+from fish_audio_suite_voice.tts.turn import run_on_tts_loop, run_turn
+from fish_audio_suite_voice.tts.websocket import TtsResult
 
 
 def test_run_turn_closes_the_sink_when_start_fails(
@@ -90,63 +88,15 @@ def test_run_turn_closes_the_client_when_finish_fails(
     assert socket.closed == 1
 
 
-def test_client_close_after_audio_does_not_forget_the_line(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    original = AsyncFishAudio.close
-
-    class _OneSecond(SdkSocket):
-        """The SDK socket, with one second of audio in place of its websocket."""
-
-        def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
-            super().stream(events, spec)  # opens the real client, whose socket is never read
-
-            async def audio() -> AsyncIterator[bytes]:
-                async for _event in events:
-                    pass
-                yield b"\x00\x00" * 16_000
-
-            return audio()
-
-    async def boom_close(self: AsyncFishAudio) -> None:
-        await original(self)
-        raise BaseExceptionGroup("close", [asyncio.CancelledError()])
-
-    monkeypatch.setattr("fish_audio_suite_voice.tts.turn.SdkSocket", _OneSecond)
-    monkeypatch.setattr("fish_audio_suite_voice.tts.turn.AsyncFishAudio.close", boom_close)
-    tts = FishSpeaker(api_key="k", voice_id="v", tune=TtsTune(sample_rate=16_000))
-
-    class Sink:
-        output_latency_s = 0.0
-
-        def __init__(self) -> None:
-            self.n = 0
-
-        def start(self) -> None:
-            return None
-
-        def write(self, chunk: bytes) -> None:
-            self.n += len(chunk)
-
-        def finish(self, *, kill: bool = False) -> None:
-            del kill
-
-        def bytes_played(self) -> int:
-            return self.n
-
-    result = tts.speak("Hello there friend.", Sink())
-    assert "Hello" in result.spoken_so_far
-    assert result.bytes_played == 32_000
-    assert result.got_audio is True
-
-
 def test_run_turn_stops_when_the_api_key_cannot_be_a_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     opened: list[object] = []
-    monkeypatch.setattr(
-        "fish_audio_suite_voice.tts.turn.AsyncFishAudio", lambda **kw: opened.append(kw)
-    )
+
+    async def no_connect(url: str, **kwargs: Any) -> Any:
+        opened.append(url)
+
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.connect", no_connect)
     run, sink = make_run()
     spec = replace(run.spec, api_key="sk-\nbad")
 
@@ -258,31 +208,24 @@ def test_a_keyboard_interrupt_in_a_turn_is_not_treated_as_a_fish_failure(
     assert socket.streams == 1
 
 
-def test_run_isolated_does_not_swallow_a_keyboard_interrupt_but_still_closes_the_loop() -> None:
-    from fish_audio_suite_voice.tts.turn import run_isolated
+def test_the_tts_loop_raises_a_keyboard_interrupt_and_keeps_running() -> None:
+    async def interrupted() -> TtsResult:
+        raise KeyboardInterrupt
 
-    loops: list[asyncio.AbstractEventLoop] = []
-    tasks: list[asyncio.Task[None]] = []
-
-    async def stubborn() -> None:
-        try:
-            await asyncio.sleep(3600)
-        except asyncio.CancelledError:
-            raise KeyboardInterrupt from None  # Ctrl+C lands while the loop is torn down
-
-    async def work() -> Any:
-        loops.append(asyncio.get_running_loop())
-        tasks.append(asyncio.get_running_loop().create_task(stubborn()))
-        await asyncio.sleep(0)
-        return None
+    async def fine() -> TtsResult:
+        return TtsResult(
+            "ok",
+            0,
+            got_audio=False,
+            cancelled=False,
+            tts_first_audio_ms=None,
+            tts_first_text_ms=None,
+        )
 
     with pytest.raises(KeyboardInterrupt):
-        run_isolated(work())
-    assert loops
-    assert loops[0].is_closed()
-    (task,) = tasks
-    assert task.done()
-    assert isinstance(task.exception(), KeyboardInterrupt)  # retrieved, so never reported
+        run_on_tts_loop(interrupted())
+    # The loop survived, so the next turn runs instead of waiting forever.
+    assert run_on_tts_loop(fine()).spoken_so_far == "ok"
 
 
 def _fail_every_attempt(
@@ -459,24 +402,24 @@ def test_the_turns_own_cancel_ends_a_hanging_stream_quietly() -> None:
     assert closed >= 1
 
 
-def test_sdk_socket_accepts_audio_messages_of_a_megabyte(
+def test_the_socket_accepts_audio_messages_of_a_megabyte(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # httpx-ws closes the socket on a larger message, and Fish sent about 1 MB of
-    # audio in one message for a long sentence: every reply failed before it played.
+    # Fish sent about 1 MB of audio in one message for a long sentence. A client that
+    # closes on a larger message failed every such reply before it played.
     opened: dict[str, Any] = {}
 
     class _OpenedError(Exception):
         pass
 
-    def fake_connect(url: str, client: Any, **kwargs: Any) -> Any:
-        del url, client
+    async def fake_connect(url: str, **kwargs: Any) -> Any:
+        del url
         opened.update(kwargs)
         raise _OpenedError
 
-    monkeypatch.setattr("fishaudio.resources.tts.aconnect_ws", fake_connect)
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.connect", fake_connect)
     run, _sink = make_run()
-    socket = SdkSocket({})
+    socket = LiveSocket({})
 
     async def first_chunk() -> None:
         async for _chunk in socket.stream(
@@ -487,12 +430,12 @@ def test_sdk_socket_accepts_audio_messages_of_a_megabyte(
     with pytest.raises(_OpenedError):
         asyncio.run(first_chunk())
     asyncio.run(socket.close())
-    assert opened["max_message_size_bytes"] >= 4 * 1024 * 1024
+    assert opened["max_size"] >= 4 * 1024 * 1024
 
 
-def _refused(status: int, headers: dict[str, str] | None = None) -> WebSocketUpgradeError:
-    """What the SDK lets up when Fish refuses the speech socket: httpx-ws's error, not its own."""
-    return WebSocketUpgradeError(httpx.Response(status, headers=headers))
+def _refused(status: int, headers: dict[str, str] | None = None) -> APIError:
+    """What the socket raises when Fish refuses the upgrade: the status and its headers."""
+    return APIError(status, httpx.codes.get_reason_phrase(status), headers=headers or {})
 
 
 def test_a_refused_socket_with_a_bad_key_is_a_key_failure_and_is_not_retried(

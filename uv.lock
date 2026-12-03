@@ -400,10 +400,10 @@ dependencies = [
     { name = "fish-audio-sdk" },
     { name = "fish-audio-suite-kit" },
     { name = "httpx" },
-    { name = "httpx-ws" },
     { name = "loguru" },
     { name = "numpy" },
     { name = "ormsgpack" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -440,7 +440,6 @@ requires-dist = [
     { name = "fish-audio-sdk", specifier = ">=1.9.0,<2" },
     { name = "fish-audio-suite-kit", editable = "packages/kit" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "httpx-ws", specifier = ">=0.10" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "openrouter", marker = "extra == 'cli'", specifier = ">=1.2" },
@@ -453,6 +452,7 @@ requires-dist = [
     { name = "textual", marker = "extra == 'tui'", specifier = ">=8.2.8" },
     { name = "webrtcvad-wheels", marker = "extra == 'cli'", specifier = ">=2.0.14" },
     { name = "webrtcvad-wheels", marker = "extra == 'vad'", specifier = ">=2.0.14" },
+    { name = "websockets", specifier = ">=14" },
     { name = "websockets", marker = "extra == 'deepgram'", specifier = ">=14" },
     { name = "websockets", marker = "extra == 'fish-realtime'", specifier = ">=14" },
 ]

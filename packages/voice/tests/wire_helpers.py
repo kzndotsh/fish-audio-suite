@@ -221,8 +221,8 @@ def install_fish_audio(monkeypatch: pytest.MonkeyPatch, chunks: Sequence[bytes])
     seen: list[TurnSpec] = []
 
     class Socket:
-        def __init__(self, headers: dict[str, str]) -> None:
-            del headers
+        def __init__(self, headers: dict[str, str], link: object = None) -> None:
+            del headers, link
 
         def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
             seen.append(spec)
@@ -238,7 +238,7 @@ def install_fish_audio(monkeypatch: pytest.MonkeyPatch, chunks: Sequence[bytes])
         async def close(self) -> None:
             return None
 
-    monkeypatch.setattr("fish_audio_suite_voice.tts.turn.SdkSocket", Socket)
+    monkeypatch.setattr("fish_audio_suite_voice.tts.turn.LiveSocket", Socket)
     return seen
 
 
