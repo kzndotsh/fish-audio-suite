@@ -269,7 +269,7 @@ def test_two_toggles_at_once_are_both_counted(monkeypatch: pytest.MonkeyPatch) -
     assert not source.muted  # muted, then unmuted
 
 
-def test_stopping_the_reply_cancels_the_turn_and_does_nothing_before_a_session() -> None:
+def test_stopping_the_reply_stops_its_voice_and_does_nothing_before_a_session() -> None:
     LiveInput().stop_reply()  # no session seen yet: nothing to stop, and no error
     ctx = make_ctx()
     source = LiveInput()
@@ -278,7 +278,7 @@ def test_stopping_the_reply_cancels_the_turn_and_does_nothing_before_a_session()
     cancel, llm_cancel = _bound_turn(ctx)
     source.stop_reply()
     assert cancel.is_set()
-    assert asyncio.run(_llm_cancel_is_set(llm_cancel))
+    assert not asyncio.run(_llm_cancel_is_set(llm_cancel))  # the model writes the reply out
 
 
 async def _llm_cancel_is_set(event: asyncio.Event) -> bool:

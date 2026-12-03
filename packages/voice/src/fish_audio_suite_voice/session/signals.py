@@ -90,6 +90,17 @@ class TurnSignals:
         with suppress(RuntimeError):
             event.set()
 
+    def stop_speech(self) -> None:
+        """Stop the bound turn's speech and leave the model writing, from any thread.
+
+        The reply is still written in full and kept, so a user in a hurry loses only the
+        voice, not the answer.
+        """
+        with self._lock:
+            cancel = self.cancel
+        if cancel is not None:
+            cancel.set()
+
     def end(self) -> None:
         """Cancel the bound turn and every turn bound after it, for quit."""
         with self._lock:

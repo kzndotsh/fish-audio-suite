@@ -206,7 +206,7 @@ def test_a_failing_resume_ends_the_loop_with_code_2(monkeypatch: pytest.MonkeyPa
     set_tts(monkeypatch, tts, speak=broken)
 
     def interrupted_by_noise(turn: TurnInput) -> HeardLine:
-        turn.carry.resume = Unheard("the rest of the reply", "the rest of the reply")
+        turn.carry.resume = Unheard("the rest of the reply")
         return HeardLine("noise")
 
     assert run_session(quick_config(), tts, source=ScriptedTurns(interrupted_by_noise)) == 2
@@ -425,12 +425,13 @@ def _cut_off_session(
     return said[:-1], asked[-1][:-1]
 
 
-def test_noise_after_a_barge_in_speaks_the_rest_and_joins_history(
+def test_noise_after_a_barge_in_speaks_the_rest_and_keeps_the_reply_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     said, history = _cut_off_session(monkeypatch, HeardLine("noise"))
     assert said == ["Hello there. How was your day today?", "How was your day today?"]
-    assert history[-1] == {"role": "assistant", "content": "Hello there. Hello there."}
+    # The cut reply was recorded whole, so the rest spoken again is not added twice.
+    assert history[-1] == {"role": "assistant", "content": "Hello there. How was your day today?"}
 
 
 def test_a_real_line_after_a_barge_in_drops_the_rest_for_good(

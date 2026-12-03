@@ -139,14 +139,13 @@ def test_the_record_keeps_what_was_heard_of_a_reply() -> None:
     conversation.add_reply("tell me a story", interrupted=False)  # an echo is not kept
     assert conversation.last_user() == "tell me a story"
     conversation.add_reply("Once upon", interrupted=True)
-    conversation.add_reply("a time.", interrupted=False)  # the rest after a false barge-in
     assert HistoryView(HISTORY_TURNS).messages(conversation)[-1] == {
         "role": "assistant",
-        "content": "Once upon a time.",
+        "content": "Once upon",
     }
     reply = conversation.turns[-1].reply
     assert reply is not None
-    assert not reply.interrupted
+    assert reply.interrupted
 
 
 def test_an_interrupted_reply_is_marked() -> None:
