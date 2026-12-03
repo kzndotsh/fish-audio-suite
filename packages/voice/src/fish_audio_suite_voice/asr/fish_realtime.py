@@ -1016,6 +1016,9 @@ class _SessionTurn:
         if not self._session.turn_heard:
             if carried := self._session.carried:
                 # Fish split the turn and has not opened the next part: what it has is all.
+                # Fish may still open that part, and its words before the split are not in
+                # what the session knows it heard, so the connection goes, as for a drop.
+                self._dropped_here = True
                 self._inbox.put_nowait(TurnEnded(carried, 1.0, "manual"))
                 return
             self._dropped_here = True

@@ -790,13 +790,15 @@ def test_a_split_turn_ended_before_fish_opens_the_rest_is_the_words_before_the_s
         await turn.force_end_turn()
         heard = [message async for message in turn.messages()]
         await turn.close()
+        await _committed_turn(session, fish, 0, "next")
         await session.close()
         return heard
 
     heard = asyncio.run(run())
     assert heard[-1] == TurnEnded("all of it", 1.0, "manual")
-    assert "finalize" not in fish.last.kinds()
-    assert len(fish.sockets) == 1
+    assert "finalize" not in fish.sockets[0].kinds()
+    # Fish could still open the rest, so a late word of it must not reach the next turn.
+    assert len(fish.sockets) == 2
 
 
 def test_a_split_turn_whose_rest_is_not_the_users_ends_with_the_words_before_it() -> None:
