@@ -50,6 +50,10 @@ Fish refused the key. 401 means a wrong key, 402 an empty balance and 403 a key 
 > [!NOTE]
 > These stop the program on purpose, because no later turn can succeed.
 
+### `[tts] WebSocket stream failed: Reference not found`
+
+Fish does not know `FISH_VOICE_ID`. Copy the id again from the voice's page on fish.audio. Other reasons after `failed:` come from Fish as it sent them.
+
 ### `[tts silent] voice=... model=...` or `tts no audio`
 
 Fish accepted the request but sent no audio. Usually `FISH_VOICE_ID` is wrong, private, or not available on the chosen model. Try the voice on fish.audio, or switch `FISH_TTS_MODEL`.
