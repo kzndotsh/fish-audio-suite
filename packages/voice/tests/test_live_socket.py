@@ -363,3 +363,28 @@ def test_two_replies_from_one_speaker_share_one_socket(
     assert not second.failed
     assert fish.connections == 1
     assert len(fish.sessions) == 2
+
+
+def test_what_fish_sends_is_logged_without_the_audio(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loguru import logger
+
+    monkeypatch.setenv("FISH_VOICE_DEBUG", "1")
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
+    fish = FakeFish(fail={1: "error"})
+    link = FishLink()
+
+    async def scene() -> None:
+        await _turn(LiveSocket({}, link), "Hello.")
+        with pytest.raises(WebSocketError):
+            await _turn(LiveSocket({}, link), "Again.")
+        await link.aclose()
+
+    try:
+        asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    finally:
+        logger.remove(sink)
+    assert "tts.finish reason=stop" in lines
+    assert "fish.ws {'event': 'error', 'error': 'Reference not found'}" in lines

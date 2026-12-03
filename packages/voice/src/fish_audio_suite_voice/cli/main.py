@@ -58,7 +58,6 @@ from fish_audio_suite_voice.session.signals import DuplexSession
 from fish_audio_suite_voice.session.state import session_speaker
 from fish_audio_suite_voice.tts.playback import FileSink, duplex_playback_problem
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
-from fish_audio_suite_voice.tts.ws_tap import install_fish_ws_tap
 
 __all__ = [
     "main",
@@ -392,8 +391,6 @@ def _start_logging(args: argparse.Namespace) -> DebugLevel:
     log_file = configure_voice_logging(
         debug=level, log_dir=str(args.log_dir) if args.log_dir else log_dir_from_env()
     )
-    if level >= DebugLevel.EVENTS or log_file:
-        install_fish_ws_tap()
     if log_file:
         mirror_conversation()
         print(f"log: {log_file}", flush=True)

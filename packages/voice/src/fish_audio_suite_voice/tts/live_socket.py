@@ -31,7 +31,8 @@ from websockets.protocol import State
 
 from fish_audio_suite_kit import is_header_safe
 from fish_audio_suite_voice.asr.turn_stream import tls_context
-from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.logutil.debug import debug, trace
+from fish_audio_suite_voice.logutil.meta import ws_event_view
 from fish_audio_suite_voice.tts.websocket import TurnSpec
 
 __all__ = ["FishLink", "LiveSocket", "start_request"]
@@ -357,15 +358,22 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if not isinstance(frame, bytes):
                 continue
             message = ormsgpack.unpackb(frame)
-            event = message.get("event") if isinstance(message, dict) else None
+            if not isinstance(message, dict):
+                continue
+            event = message.get("event")
             if event == "audio":
                 if isinstance(audio := message.get("audio"), bytes) and audio:
+                    trace("tts.audio {} bytes", len(audio))
                     yield audio
-            elif event == "finish":
+                continue
+            if event == "finish":
+                debug("tts.finish reason={}", message.get("reason"))
                 if message.get("reason") == "error":
                     raise WebSocketError(_FINISH_ERROR)
                 return
-            elif event == "error":
+            # Anything else Fish sends is logged, with any bytes as their length.
+            debug("fish.ws {}", ws_event_view(message))
+            if event == "error":
                 raise WebSocketError(_ERROR_EVENT.format(message.get("error")))
     finally:
         if recv is not None and not recv.done():
