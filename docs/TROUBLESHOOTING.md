@@ -113,6 +113,8 @@ Run with `--debug` and look for `turn.extend <reason> clip=1 '...'`. The reason 
 
 ### My quick reply right after the bot finishes is lost
 
+With `FISH_VOICE_BARGE_JUDGE=fish`, words Fish finished hearing while the reply played are kept and answered after it: `listen unread took N words` in `--debug`. Words still being said when it ended are not, and nor is speech while you are typing: the mic starts no turn for 1.5 s after a keystroke (`listen held typing`).
+
 The app ignores the mic for `FISH_VOICE_COOLDOWN` seconds (default 0.8) after a reply, and anything said then is not used. A reply you interrupted has no cooldown. Set `0.3`. If that makes the bot hear itself (see below), use `0.4` or `0.5`.
 
 ### A turn starts with no one talking, right after the bot finishes

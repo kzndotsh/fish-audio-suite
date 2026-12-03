@@ -287,6 +287,26 @@ def _unpack(raw: str | bytes) -> dict[str, Any] | None:
     return message if isinstance(message, dict) else None
 
 
+def _trace_received(message: dict[str, Any], *, floor: int, open_turn: bool) -> None:
+    """Trace what Fish sent, without the words, so a silent stretch shows whose silence it was."""
+    detail = {
+        key: message[key]
+        for key in ("turn_index", "audio_ms", "audio_end_ms", "reason", "code")
+        if key in message
+    }
+    if isinstance(error := message.get("error") or message.get("message"), str):
+        detail["error"] = error[:120]
+    words = len(str(message.get("text") or "").split())
+    trace(
+        "stt.recv {} {} words={} floor={} open={}",
+        message.get("type"),
+        detail,
+        words,
+        floor,
+        open_turn,
+    )
+
+
 def _turn_message(message: dict[str, Any]) -> TurnMessage | None:
     """Read one of Fish's messages into what it means for the turn."""
     text = str(message.get("text") or "")
@@ -503,6 +523,9 @@ class FishRealtimeSession:
         self._tasks: list[asyncio.Task[None]] = []
         self._told: list[ContextLine] = []  # the conversation as Fish was last told it
         self._heard: list[ContextLine] = []  # user turns Fish committed, not in _told yet
+        # Turns Fish committed while no turn was open, such as words said over a reply that
+        # never tripped barge-in, kept for the next listen to take.
+        self._unread: list[str] = []
         self._inbox: asyncio.Queue[TurnMessage | None] | None = None  # the open turn's
         self._busy = False  # a turn is open, or opening
         self._opened_at = 0.0
@@ -531,6 +554,19 @@ class FishRealtimeSession:
             otherwise.
         """
         return _SessionTurn(self)
+
+    def take_unread(self) -> str:
+        """Return and forget the words of turns Fish committed while no turn was open.
+
+        Returns
+        -------
+        str
+            The words, oldest first and joined by spaces, or empty. Speech said over a reply
+            that never tripped barge-in ends up here, and so does speech that went on past
+            the reply's end before a listen opened.
+        """
+        words, self._unread = " ".join(self._unread), []
+        return words
 
     def judge(self) -> BargeJudge:
         """Return a judge for one reply, on this connection.
@@ -793,11 +829,13 @@ class FishRealtimeSession:
             async for raw in socket:
                 message = _unpack(raw)
                 if message is None:
+                    trace("stt.recv a frame that is not a msgpack map ({} long)", len(raw))
                     continue
                 index = message.get("turn_index")
                 inbox = self._inbox
                 stale = isinstance(index, int) and index < self._floor
-                self._note(message, open_turn=inbox is not None and not stale)
+                _trace_received(message, floor=self._floor, open_turn=inbox is not None)
+                self._note(message, open_turn=inbox is not None and not stale, unread=inbox is None)
                 if inbox is None or stale:
                     if _turn_message(message) is not None:
                         trace("stt.stale {} for no open turn", message.get("type"))
@@ -818,8 +856,12 @@ class FishRealtimeSession:
         if self._inbox is not None:
             self._inbox.put_nowait(None)
 
-    def _note(self, message: dict[str, Any], *, open_turn: bool) -> None:
-        """Keep count of Fish's turns, and of the user turns it adds to what it knows."""
+    def _note(self, message: dict[str, Any], *, open_turn: bool, unread: bool = False) -> None:
+        """Keep count of Fish's turns, and of the user turns it adds to what it knows.
+
+        ``unread`` says no turn is open to read the message: a new turn Fish commits then is
+        kept for the next listen.
+        """
         index = message.get("turn_index")
         if isinstance(index, int):
             self._seen = max(self._seen, index)
@@ -841,9 +883,13 @@ class FishRealtimeSession:
                 self._ends[turn] = float(end_ms)
         if kind != "committed":
             return
+        fresh = isinstance(index, int) and index > self._committed and index >= self._floor
         if isinstance(index, int):
             self._committed = max(self._committed, index)
         text = str(message.get("text") or "").strip()
+        if unread and fresh and text and message.get("user_turn") is not False:
+            debug("stt.unread Fish committed {} words with no turn open", len(text.split()))
+            self._unread.append(text)
         if open_turn and _splits(message):
             # Fish's next turn carries on the open one, so it is the open turn's too, and
             # what Fish heard is one line once it ends.

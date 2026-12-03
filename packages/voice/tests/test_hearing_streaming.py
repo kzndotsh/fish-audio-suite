@@ -268,6 +268,9 @@ def test_a_streamed_turn_borrows_the_sessions_connection(monkeypatch: pytest.Mon
             lent.append(stream)
             return stream
 
+        def take_unread(self) -> str:
+            return ""
+
         async def close(self) -> None:
             return None
 
@@ -277,3 +280,53 @@ def test_a_streamed_turn_borrows_the_sessions_connection(monkeypatch: pytest.Mon
     plain = _stream_returns(monkeypatch, _turn())
     asyncio.run(hear_line(_ctx(), ""))
     assert plain[0]["make_stream"] is None  # no shared connection: one per turn
+
+
+class _SharedWithUnread:
+    """A shared connection that heard words over the reply while no turn was open."""
+
+    def __init__(self, words: str) -> None:
+        self.words = words
+
+    def turn(self) -> object:
+        return object()
+
+    def take_unread(self) -> str:
+        words, self.words = self.words, ""
+        return words
+
+    async def close(self) -> None:
+        return None
+
+
+def test_words_heard_over_the_reply_are_the_next_turn_without_listening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _stream_returns(monkeypatch, _turn())
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("wait, one thing"))
+    heard = asyncio.run(hear_line(ctx, ""))
+    assert (heard.kind, heard.text) == ("line", "wait, one thing")
+    assert calls == []  # answered at once, with no listen for more
+    # Taken once: the listen after it streams as usual.
+    assert asyncio.run(hear_line(ctx, "")).text == "what is the weather"
+
+
+def test_an_acknowledgement_heard_over_the_reply_is_not_a_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stream_returns(monkeypatch, _turn())
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("mm-hmm"))
+    assert asyncio.run(hear_line(ctx, "")).kind == "noise"
+
+
+def test_with_a_barge_in_clip_the_words_heard_over_the_reply_are_that_speech(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _stream_returns(monkeypatch, _turn())
+    shared = _SharedWithUnread("wait")
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=shared)
+    ctx.turn_input.carry.keep(barge_clip(), None)
+    heard = asyncio.run(hear_line(ctx, ""))
+    assert heard.text == "what is the weather"  # the clip's turn, streamed
+    assert calls[0]["carried"] is not None
+    assert shared.words == ""  # and the words are not answered twice

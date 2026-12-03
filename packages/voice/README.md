@@ -350,7 +350,10 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   turn stops it as usual. No word from Fish in time lets it go on too, so typing or a knock does
   not cut it off, and if you keep talking the gate trips again and Fish calls it your turn. This sends audio Fish would
   not otherwise get, the room around you while the bot talks, and a real interruption stops
-  the reply a little later than with `local` (the default), which stops it at once.
+  the reply a little later than with `local` (the default), which stops it at once. Words Fish
+  hears and finishes over the reply without barge-in stopping it, such as a few said near its
+  end, are your next turn: they are answered once the reply is over, and a lone "mm-hmm" is
+  skipped.
 - The `FISH_VOICE_DEEPGRAM_*` settings and the Deepgram privacy options do not apply. The audio
   goes to `FISH_BASE`.
 
