@@ -8,7 +8,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **AGC** | Automatic gain control. Part of the mic cleanup: it raises a quiet voice to a steady level (`FISH_VOICE_AGC`, on by default) |
 | **ASR** | Automatic speech recognition: Fish's speech-to-text, which hears one finished clip. `FISH_VOICE_STT=deepgram` streams to Deepgram Flux instead, and `FISH_VOICE_STT=fish-realtime` to Fish's realtime speech to text. The `asr` subpackage holds both paths |
 | **Backchannel** | A listener noise such as "mm-hmm" or "yeah". Over a reply it means "go on" and is ignored; on its own turn "yeah" is an answer. With `FISH_VOICE_BARGE_JUDGE=fish`, Fish spots one over a reply (`user_backchannel`) before the reply is stopped |
-| **Barge-in** | Talking over the bot. Enough loud voiced frames in a row cancel the reply and start a new listen. The gate is `BargeGate`, in `capture.barge_in` |
+| **Barge-in** | Talking over the bot. Enough loud voiced frames in a row stop the reply's voice and start a new listen. The model still writes the reply in full, and it is kept whole. The gate is `BargeGate`, in `capture.barge_in` |
 | **Barge-in judge** | With `FISH_VOICE_BARGE_JUDGE=fish`, Fish's realtime recogniser hearing the mic while a reply plays (`BargeJudge`). When the gate trips it decides: an acknowledgement lets the reply go on, the user taking the turn stops it |
 | **Barge floor** | The loudness a frame must pass to count toward a barge-in: the quiet percentile of recent mic frames, never below `FISH_VOICE_BARGE_RMS` (`AdaptiveFloor`, in `capture.energy_floor`) |
 | **Bleed delay** | Time after playback starts before barge-in listens, so the speaker's own sound is not taken for a user: 0.3 s with AEC loaded (`FISH_VOICE_AEC_BLEED_DELAY`), 0.9 s without (`FISH_VOICE_BLEED_DELAY`) |
@@ -45,7 +45,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Sink** | Where audio goes: `SounddeviceSink` (speakers), `FileSink`, `StdoutSink`, `MpvSink` |
 | **Soft limiter** | Bends peaks above a knee toward a ceiling below full scale instead of cutting them flat, so a boosted reply does not clip |
 | **Speculative reply** | A reply written ahead of time for a turn Flux thinks is probably over. Invisible and silent until Flux confirms the same words; otherwise thrown away. In `llm.speculate` |
-| **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history after a barge-in. Estimated in `tts.played_text` |
+| **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history when a reply fails partway or quit cuts it off; a barge-in keeps the whole reply. Estimated in `tts.played_text` |
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
 | **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
 | **TTFA / TTFT** | Time to first audio from Fish; time to first token from the LLM (`ttft` in the turn summary) |

@@ -228,8 +228,15 @@ def _after_speech(
     written: str,
     started: float,
     first_audio_at: float | None = None,
+    record: bool = True,
 ) -> tuple[LatencySnapshot, ExitCode | None]:
-    """Record what was heard of ``written`` and fold the TTS result into the timings."""
+    """Record the reply and fold the TTS result into the timings.
+
+    A reply whose voice the user stopped (a barge-in, typing, Esc) is recorded whole: the
+    model wrote it all and the user can read it. A reply that failed, or was cut by quit,
+    keeps only what was heard of ``written``. With ``record`` False nothing is recorded,
+    for the rest of a reply that was recorded whole already.
+    """
     c = ctx.config
     notes = ["cancelled" if result.cancelled else "", "no audio" if not result.got_audio else ""]
     if result.failed:
@@ -240,7 +247,10 @@ def _after_speech(
         result.bytes_played // 1000,
         " ".join(note for note in notes if note),
     )
-    if result.got_audio or not result.cancelled:
+    stopped = result.cancelled and not ctx.turn_input.session.quit_requested.is_set()
+    if record and stopped:
+        ctx.chat.history.add_reply(written, interrupted=False)
+    elif record and (result.got_audio or not result.cancelled):
         # Fish was sent cues the model never wrote: the mood carried into each sentence and
         # the default lead. Kept, they would teach the model to open every reply the same way.
         ctx.chat.history.add_reply(
@@ -315,15 +325,13 @@ def _trace(trace_id: str | None) -> dict[str, str]:
     return {"traceparent": make_traceparent(trace_id=trace_id)}
 
 
-def _keep_for_resume(
-    ctx: DuplexContext, sent: str, written: str, result: TtsResult, barge: BargeGate
-) -> None:
+def _keep_for_resume(ctx: DuplexContext, sent: str, result: TtsResult, barge: BargeGate) -> None:
     # A barge-in keeps the clip that tripped it. If that clip turns out to be
     # noise, the rest of the reply is spoken again.
     clip = barge.clip()
     if result.cancelled and clip is not None:
         ctx.turn_input.carry.keep(
-            clip, unheard(sent, written, result.spoken_so_far) if result.got_audio else None
+            clip, unheard(sent, result.spoken_so_far) if result.got_audio else None
         )
 
 
@@ -365,14 +373,12 @@ async def speak_reply(
 ) -> tuple[LatencySnapshot, ExitCode | None]:
     """Speak a finished reply through one TTS turn on a private loop.
 
-    ``reply`` is the model's text, or the rest of a reply a false barge-in cut off, which
-    joins the reply it came from in the conversation.
+    ``reply`` is the model's text, or the rest of a reply a false barge-in cut off. That
+    rest is not recorded again: the reply it came from was recorded whole.
     """
     c = ctx.config
-    if isinstance(reply, Unheard):
-        written, prepared = reply.written, c.cue_style.shape(reply.sent)
-    else:
-        written = prepared = c.cue_style.shape(reply)
+    resumed = isinstance(reply, Unheard)
+    prepared = c.cue_style.shape(reply.sent if resumed else reply)
     if is_tts_junk(prepared, drop_narration=c.drop_narration):
         notice("  (skip junk TTS)")
         return snapshot, None
@@ -400,14 +406,15 @@ async def speak_reply(
         except PortAudioMissingError as exc:
             warn(str(exc))
             return snapshot, ExitCode.FATAL
-        _keep_for_resume(ctx, prepared, written, result, barge)
+        _keep_for_resume(ctx, prepared, result, barge)
         return _after_speech(
             ctx,
             snapshot,
             result,
-            written=written,
+            written=prepared,
             started=started,
             first_audio_at=first_audio[0] if first_audio else None,
+            record=not resumed,
         )
     finally:
         # The barge watch reads the mic until this is set. The next listen
@@ -418,15 +425,12 @@ async def speak_reply(
 
 
 def _end_llm_when_tts_stops(task: asyncio.Future[TtsResult], llm_cancel: asyncio.Event) -> None:
-    # A barge-in or a dead sink ends the reply, so the model should stop too.
-    # A Fish failure before any audio leaves the model running. The finished
-    # reply is spoken afterwards on the whole-string path.
-    if (
-        task.cancelled()
-        or task.exception() is not None
-        or task.result().cancelled
-        or task.result().fatal
-    ):
+    # A dead sink or a fatal Fish error ends the reply, so the model stops too. A
+    # barge-in stops only the voice: the model writes the reply in full and it is
+    # recorded whole (quit sets ``llm_cancel`` itself). A Fish failure before any
+    # audio leaves the model running, and the finished reply is spoken afterwards on
+    # the whole-string path.
+    if task.cancelled() or task.exception() is not None or task.result().fatal:
         llm_cancel.set()
 
 
@@ -527,7 +531,7 @@ async def stream_turn(
         # Not the pieces the stream sent: the resumed rest and what the conversation records
         # are cut from the reply shaped whole, as it would have been spoken without streaming.
         written = c.cue_style.shape(reply)
-        _keep_for_resume(ctx, written, written, result, barge)
+        _keep_for_resume(ctx, written, result, barge)
     finally:
         cancel.set()
         for thread in barge_threads:

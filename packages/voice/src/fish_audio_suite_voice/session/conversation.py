@@ -204,31 +204,27 @@ class Conversation:
         self.turns[-1] = dataclasses.replace(last, user=joined)
 
     def add_reply(self, text: str, *, interrupted: bool) -> None:
-        """Record what the user heard of a reply to the last turn.
+        """Record the reply to the last turn.
 
         Parameters
         ----------
         text : str
-            What the model wrote, of the part that was heard. Empty records nothing.
+            What the model wrote: all of it, or of a reply that failed or was quit, the part
+            that was heard. Empty records nothing.
         interrupted : bool
-            The user did not hear all of it.
+            The reply failed or was quit partway, so the user did not hear all of it.
 
         Notes
         -----
         A reply that only repeats the line it answers is not recorded: kept, it would teach
-        the next turn to repeat the user again. When the last turn already has a reply, this
-        is the rest of it, spoken again after a false barge-in, and it joins that reply.
+        the next turn to repeat the user again.
         """
         if not text or not self.turns:
             return
         last = self.turns[-1]
-        if last.reply is None:
-            if is_same_utterance(text, last.user):
-                return
-            reply = Reply(text, interrupted)
-        else:
-            reply = Reply(f"{last.reply.text} {text}", interrupted, last.reply.edit)
-        self.turns[-1] = dataclasses.replace(last, reply=reply)
+        if is_same_utterance(text, last.user):
+            return
+        self.turns[-1] = dataclasses.replace(last, reply=Reply(text, interrupted))
 
     def edit_reply(self, turn_id: str, text: str) -> None:
         """Replace the text of a turn's reply, keeping what the model wrote.

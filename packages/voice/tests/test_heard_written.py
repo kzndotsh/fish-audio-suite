@@ -90,12 +90,11 @@ def test_nothing_heard_records_nothing() -> None:
     assert heard_written(WRITTEN, "") == ""
 
 
-def test_the_rest_of_a_cut_reply_is_sent_with_the_mood_and_recorded_without() -> None:
-    rest = unheard(SENT, WRITTEN, "The first thing.")
+def test_the_rest_of_a_cut_reply_is_sent_with_the_mood() -> None:
+    rest = unheard(SENT, "The first thing.")
     assert rest is not None
     assert rest.sent.startswith("[calm] The second thing.")
-    assert rest.written == "The second thing. The third thing."
 
 
 def test_nothing_is_left_to_resume_once_all_was_heard() -> None:
-    assert unheard(SENT, WRITTEN, _heard(SENT, None)) is None
+    assert unheard(SENT, _heard(SENT, None)) is None

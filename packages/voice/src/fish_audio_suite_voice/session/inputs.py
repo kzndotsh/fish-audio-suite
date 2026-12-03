@@ -139,7 +139,7 @@ class LiveInput:
         text : str
             The line. Blank text is ignored.
         interrupt : bool, optional
-            Stop the reply that is playing, like a barge-in. False lets it finish and
+            Stop the voice of the reply that is playing, like a barge-in. False lets it finish and
             takes the line on the next turn.
         """
         text = text.strip()
@@ -221,7 +221,7 @@ class LiveInput:
         self._note_change()
 
     def stop_reply(self) -> None:
-        """Stop the reply that is being written or played, like speaking over it.
+        """Stop the reply's voice, like speaking over it. The model still writes it in full.
 
         Notes
         -----
@@ -229,7 +229,7 @@ class LiveInput:
         """
         session = self._session
         if session is not None:
-            session.turn.fire()
+            session.turn.stop_speech()
 
     def _note_change(self) -> None:
         # Any thread: the wait is woken on the session's own loop.

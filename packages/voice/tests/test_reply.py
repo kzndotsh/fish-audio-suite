@@ -83,9 +83,11 @@ def test_a_spoken_reply_records_only_audio_that_was_played(
     assert _reply(ctx) == "Hello there"
     assert ctx.chat.history.turns[-1].reply.interrupted  # pyright: ignore[reportOptionalMemberAccess]
 
+    # The user stopped the voice, before any audio or partway: the reply is kept whole,
+    # because the model wrote it all and the user can read it.
     ctx = _asked()
     _speak_once(monkeypatch, ctx, make_result(cancelled=True))
-    assert _reply(ctx) is None
+    assert _reply(ctx) == "Hello there friend"
 
     ctx = _asked()
     heard_part = make_result(
@@ -98,8 +100,15 @@ def test_a_spoken_reply_records_only_audio_that_was_played(
     )
     updated, code = _speak_once(monkeypatch, ctx, heard_part)
     assert code is None
-    assert _reply(ctx) == "Hello"  # as the model wrote it
+    assert _reply(ctx) == "Hello there friend"
+    assert not ctx.chat.history.turns[-1].reply.interrupted  # pyright: ignore[reportOptionalMemberAccess]
     assert updated.tts_first_audio_ms == 12.0
+
+    # Quit cuts the reply too, and the saved record keeps only what was heard.
+    ctx = _asked()
+    ctx.turn_input.session.quit_requested.set()
+    _speak_once(monkeypatch, ctx, heard_part)
+    assert _reply(ctx) == "Hello"  # as the model wrote it
 
     ctx = make_ctx()
     ctx.chat.history.add_user_line("Hey! Can you hear me?")
@@ -343,7 +352,7 @@ def test_cancelled_speak_keeps_the_audio_that_tripped_barge(
     assert code is None
     # The next listen reads on from just after the clip, scoring it at the gate's own level.
     assert ctx.turn_input.carry.clip == BargeIn(b"clip", 42, 90.0)
-    assert _reply(ctx) == "Hello"
+    assert _reply(ctx) == "Hello there friend"
 
 
 def test_speak_reply_releases_the_mic_before_returning(
@@ -476,6 +485,50 @@ def test_stream_turn_feeds_tokens_to_tts_and_arms_barge_at_first_audio(
     assert gate.armed == 1
     assert snapshot.first_audio_ms is not None
     assert snapshot.llm_first_token_ms is not None
+    assert _reply(ctx) == "Hello there friend."
+
+
+def test_a_barge_in_mid_stream_stops_the_voice_and_the_model_writes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    voice_stopped = threading.Event()
+
+    async def tokens(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
+        yield "Hello "
+        await asyncio.to_thread(voice_stopped.wait, 5)
+        yield "there friend."
+
+    ctx = _asked(tokens)
+    install_gate(monkeypatch)
+
+    def speak_stream(
+        deltas: AsyncIterator[str],
+        sink: PlaybackSink,
+        cancel: threading.Event,
+        on_first_audio: Callable[[], None] | None = None,
+        trace_headers: object = None,
+    ) -> TtsResult:
+        async def first_token() -> None:
+            async for _token in deltas:
+                break
+
+        asyncio.run(first_token())
+        cancel.set()  # the user talked over it
+        voice_stopped.set()
+        return make_result("hello", bytes_played=4, got_audio=True, cancelled=True)
+
+    set_tts(monkeypatch, ctx.tts, speak_stream=speak_stream)
+    llm_cancel = asyncio.Event()
+    _snapshot, code = asyncio.run(
+        stream_turn(
+            ctx,
+            HeardLine("line", text="hi", started=time.perf_counter()),
+            threading.Event(),
+            llm_cancel,
+        )
+    )
+    assert code is None
+    assert not llm_cancel.is_set()
     assert _reply(ctx) == "Hello there friend."
 
 
@@ -690,9 +743,7 @@ def test_a_cut_off_reply_is_remembered_for_resuming(monkeypatch: pytest.MonkeyPa
         )
     )
     # A reply with no cue is sent on as written: no mood is made up for the rest.
-    assert ctx.turn_input.carry.resume == Unheard(
-        "How was your day today?", "How was your day today?"
-    )
+    assert ctx.turn_input.carry.resume == Unheard("How was your day today?")
 
 
 def test_a_streamed_reply_is_recorded_as_written_though_fish_got_the_mood_in_each_sentence(

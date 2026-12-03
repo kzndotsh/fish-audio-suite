@@ -369,34 +369,27 @@ class Unheard:
     Attributes
     ----------
     sent : str
-        The rest as Fish is sent it, led by the mood cue from before the cut.
-    written : str
-        The same rest as the model wrote it, which the conversation records once heard.
+        The rest as Fish is sent it, led by the mood cue from before the cut. It is not
+        recorded: the reply it came from was recorded whole.
     """
 
     sent: str
-    written: str
 
 
-def unheard(sent: str, written: str, heard: str) -> Unheard | None:
+def unheard(sent: str, heard: str) -> Unheard | None:
     """Return the rest of a reply the listener did not hear, if it is worth speaking.
 
     Parameters
     ----------
     sent : str
         The reply as sent to Fish, cues included.
-    written : str
-        The same reply before any cue was added for Fish (see ``heard_written``).
     heard : str
         What was heard of ``sent``, from ``spoken_prefix``.
 
     Returns
     -------
     Unheard or None
-        None when ``unspoken_text`` finds nothing to speak again. When ``heard`` is not a
-        prefix of ``written``, the written rest is the sent rest with every cue removed.
+        None when ``unspoken_text`` finds nothing to speak again.
     """
     rest = unspoken_text(sent, heard)
-    if not rest:
-        return None
-    return Unheard(rest, unspoken_text(written, heard, lead=False) or strip_cue_tags(rest))
+    return Unheard(rest) if rest else None
