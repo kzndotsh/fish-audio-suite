@@ -222,7 +222,7 @@ Lines worth watching:
 | `listen reject too_little_voice` | A sound too short to be a turn. If real words show up here, lower `FISH_VOICE_MIN_VOICED_FRAMES` |
 | `listen speech_start` right after `listen waiting for you`, with no one talking | Echo after the reply. Raise `FISH_VOICE_COOLDOWN` |
 | `asr skip backchannel` / `hallucination` | A clip was dropped after transcription, on purpose |
-| `tts.socket opened` / `reused` / `the reused one had closed, opening another` | Whether the turn used the Fish socket kept from the last one. `opened` on every turn means it is not being kept (a barge-in or error closes it); the last line is a kept socket Fish had closed, replaced before any audio |
+| `tts.socket opened` / `reused` / `the reused one had closed, opening another` | Whether the turn used the Fish socket kept from the last one. `opened` means none was kept or the kept one was already closed; on every turn it means sockets are not being kept (a barge-in or error closes one). The last line is a kept socket Fish closed after the turn took it, replaced before any audio |
 | `llm stream_end ... provider=X` | Which provider served the reply |
 | `listen cooldown frames=... speech_like=N start_needs=M` | What the mic heard during the cooldown after a reply. `speech_like` counts frames loud and voiced enough to start a turn. If it stays well under `start_needs` on every reply, the bot's echo never comes close, and a shorter `FISH_VOICE_COOLDOWN` is safe on this setup |
 | `llm stream_end ... cached=N` | How many prompt tokens the provider read from its cache. 0 on every turn means the cache is not being used |

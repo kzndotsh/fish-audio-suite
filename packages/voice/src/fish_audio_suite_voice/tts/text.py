@@ -9,8 +9,9 @@ unless the model is directed) and flush only after text.
 
 from __future__ import annotations
 
+import asyncio
 import threading
-from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -54,6 +55,9 @@ def flush_if_sent(sent: int, cancel: threading.Event) -> FlushEvent | None:
     return None
 
 
+_DONE: Final = object()  # the end of a plain iterable read on a worker thread
+
+
 async def as_async(deltas: Iterable[str] | AsyncIterable[str]) -> AsyncIterator[str]:
     """Yield text deltas from either an async or a plain iterable.
 
@@ -71,7 +75,17 @@ async def as_async(deltas: Iterable[str] | AsyncIterable[str]) -> AsyncIterator[
         async for item in deltas:
             yield item
         return
-    for item in deltas:
+    if isinstance(deltas, Sequence):  # already in memory: reading it never blocks
+        for item in deltas:
+            yield item
+        return
+    # A generator may block until its next token arrives. Each read waits on a worker
+    # thread, so the TTS loop every speaker shares goes on meanwhile.
+    pieces = iter(deltas)
+    while True:
+        item = await asyncio.to_thread(next, pieces, _DONE)
+        if not isinstance(item, str):
+            return
         yield item
 
 

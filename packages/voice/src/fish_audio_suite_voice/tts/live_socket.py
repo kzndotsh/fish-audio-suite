@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+import httpx
 import ormsgpack
 from fishaudio.exceptions import APIError, AuthenticationError, WebSocketError
 from fishaudio.types import CloseEvent, FlushEvent, StartEvent, TextEvent, TTSRequest
@@ -171,9 +172,9 @@ async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
         response = exc.response
         # The status decides the retry and whether the key is at fault; Retry-After rides
         # along in the headers. The body can name internals, so the reason phrase is kept.
-        raise APIError(
-            response.status_code, response.reason_phrase, headers=dict(response.headers)
-        ) from exc
+        # Built from every raw item: a repeated header (two Set-Cookie) cannot go through dict().
+        headers = httpx.Headers(list(response.headers.raw_items()))
+        raise APIError(response.status_code, response.reason_phrase, headers=headers) from exc
     except (OSError, TimeoutError) as exc:
         raise WebSocketError(f"could not reach Fish: {exc}") from exc
     debug("tts.socket opened")
@@ -249,9 +250,9 @@ class LiveSocket:
                 writer = asyncio.ensure_future(_write(conn, start, outbox, frames))
                 try:
                     async for chunk in _receive(conn, writer):
+                        # Only audio rules out sending the text again: it may have played.
                         heard = True
-                        if chunk:
-                            yield chunk
+                        yield chunk
                     break
                 except WebSocketError:
                     # A kept socket Fish closed while it sat idle fails before any reply.
@@ -330,19 +331,21 @@ async def _write(
 
 
 async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
-    """Yield audio until ``finish``. An empty chunk marks any other message heard."""
+    """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
     try:
         while True:
-            if recv is None:
-                recv = asyncio.ensure_future(conn.ws.recv())
-            waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
-            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            failed = sender.exception() if sender in done and not sender.cancelled() else None
+            # Read before waiting: the sender may have failed while the caller held a chunk,
+            # and a failed sender never sent the stop, so Fish would never finish.
+            failed = sender.exception() if sender.done() and not sender.cancelled() else None
             if failed is not None:
                 # The text source failed (the LLM stream, say), or a send found the socket
                 # closed. Its own error goes up.
                 raise failed
+            if recv is None:
+                recv = asyncio.ensure_future(conn.ws.recv())
+            waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
+            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
             if recv not in done:
                 continue
             try:
@@ -356,16 +359,14 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             message = ormsgpack.unpackb(frame)
             event = message.get("event") if isinstance(message, dict) else None
             if event == "audio":
-                audio = message.get("audio")
-                yield audio if isinstance(audio, bytes) else b""
+                if isinstance(audio := message.get("audio"), bytes) and audio:
+                    yield audio
             elif event == "finish":
                 if message.get("reason") == "error":
                     raise WebSocketError(_FINISH_ERROR)
                 return
             elif event == "error":
                 raise WebSocketError(_ERROR_EVENT.format(message.get("error")))
-            else:
-                yield b""
     finally:
         if recv is not None and not recv.done():
             # Cancelling a websockets recv() loses no data.

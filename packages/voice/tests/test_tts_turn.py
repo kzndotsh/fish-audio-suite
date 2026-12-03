@@ -468,3 +468,52 @@ def test_a_refused_socket_rate_limited_waits_what_fish_asked_and_tries_again(
     assert socket.streams == 2
     assert sum(slept) >= 4.0  # waited in short slices, so a cancel can cut in
     assert result.got_audio is True
+
+
+def test_a_plain_token_generator_that_waits_does_not_stall_the_tts_loop() -> None:
+    from fish_audio_suite_voice.tts.text import as_async
+
+    unblocked = threading.Event()
+
+    def tokens() -> Any:
+        yield "Hello "
+        # Waits for work on the same loop, as a generator fed by another speaker's turn might.
+        assert unblocked.wait(2), "the loop was stalled by the generator"
+        yield "there."
+
+    async def scene() -> list[str]:
+        async def other_work() -> None:
+            await asyncio.sleep(0.01)
+            unblocked.set()
+
+        helper = asyncio.create_task(other_work())
+        pieces = [piece async for piece in as_async(tokens())]
+        await helper
+        return pieces
+
+    assert asyncio.run(scene()) == ["Hello ", "there."]
+
+
+def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
+    import os
+    import signal
+
+    started, cancelled = threading.Event(), threading.Event()
+
+    async def forever() -> TtsResult:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        raise AssertionError("unreachable")
+
+    def press_ctrl_c() -> None:
+        started.wait(2)
+        os.kill(os.getpid(), signal.SIGINT)  # what Ctrl+C sends
+
+    threading.Thread(target=press_ctrl_c, daemon=True).start()
+    with pytest.raises(KeyboardInterrupt):
+        run_on_tts_loop(forever())
+    assert cancelled.wait(2)
