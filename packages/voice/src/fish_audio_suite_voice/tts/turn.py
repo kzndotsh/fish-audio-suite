@@ -51,6 +51,10 @@ from fish_audio_suite_voice.tts.websocket import (
 )
 
 _WS_TIMEOUT_S: Final = 240.0
+# How the SDK words Fish's standalone ``error`` event (fish-audio-sdk 1.9.0). Fish sends it
+# for an error in the request itself, such as an unknown voice, which a retry repeats. Only
+# a concurrency refusal can pass on a later attempt.
+_FISH_ERROR_EVENT: Final = "WebSocket stream failed:"
 # httpx-ws 0.10 closes the socket on any message over its 64 KiB default, and one
 # Fish audio message of a long sentence is larger, so every reply would fail.
 _WS_MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
@@ -378,7 +382,8 @@ def turn_failure(
     -------
     TtsFailure
         ``retry`` is True only for a 429, a 5xx, a websocket error or a failed
-        connection, before audio, with text to replay. Whether an attempt is left is
+        connection, before audio, with text to replay. Fish's own ``error`` event is
+        retried only for a concurrency refusal: any other names a fault in the request. Whether an attempt is left is
         ``fish_retries``'s call: it gives up (``TtsFailure.give_up``) after the last.
     """
     root = first_real_error(exc)
@@ -419,7 +424,9 @@ def _classify_fish_exc(exc: BaseException) -> tuple[bool, int | None, str, float
     if isinstance(exc, ValidationError):
         return False, 400, str(exc), None
     if isinstance(exc, WebSocketError):
-        return True, None, str(exc), None
+        message = str(exc)
+        refused = message.startswith(_FISH_ERROR_EVENT) and "concurren" not in message.lower()
+        return not refused, None, message, None
     if isinstance(exc, httpx.RequestError):
         failure = transport_failure(exc)
         return True, failure.status, failure.message, None
