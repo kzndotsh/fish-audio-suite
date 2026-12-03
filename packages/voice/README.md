@@ -515,7 +515,7 @@ Speech:
 | --- | --- |
 | `FISH_BASE` | `https://api.fish.audio` |
 | `FISH_TTS_MODEL` | `s3-pro`. Also `s3-pro-free`, the same model free for testing under fair use, with no latency guarantee, and `s2.1-pro`, `s2-pro` or `drama-3` |
-| `FISH_LATENCY` | `normal`, `balanced` or `low`. `low` helps only `s3-pro`: first audio about 475 ms against 540 ms at `balanced` |
+| `FISH_LATENCY` | `normal`, `balanced` or `low`. `low` helps only `s3-pro`: first audio about 475 ms against 540 ms at `balanced`. `s3-pro-free` does not offer `low`, so it is sent `balanced`, with one warning |
 | `FISH_SPEED` | `1`. 0.5 to 2 |
 | `FISH_VOLUME` | `0` (dB) |
 | `FISH_TEMPERATURE`, `FISH_TOP_P` | `0.7`, `0.7`. 0 to 1. `s3-pro` accepts them and sets its own |

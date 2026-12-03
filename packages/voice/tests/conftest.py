@@ -19,6 +19,7 @@ def _reset() -> None:
     voice_debug.on_terminal_line(_no_display)()
     log_format.stop_turn_clock()
     speaker._warn_coerced.cache_clear()
+    speaker._warn_no_low_latency.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +27,7 @@ def _reset_voice_globals() -> Iterator[None]:
     """Clear the few process-wide switches so test order cannot matter.
 
     Duplex cancel state lives on ``DuplexSession`` and the echo tap on
-    ``EchoCanceller``, so only logging state and the warn-once cache are global.
+    ``EchoCanceller``, so only logging state and the warn-once caches are global.
     """
     _reset()
     yield

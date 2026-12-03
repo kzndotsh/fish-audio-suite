@@ -17,6 +17,7 @@ from fish_audio_suite_kit import (
     CueStyle,
     SuiteDefaults,
     known_mp3_bitrate,
+    latency_for,
     normalize_tts_model,
     strip_base,
     utf8_text,
@@ -45,27 +46,40 @@ def _warn_coerced(kind: str, given: str, used: str) -> None:
     warn(f"fish-voice: {kind} {given!r} is not supported by the Fish SDK, using {used!r}")
 
 
-def _sdk_latency(latency: str) -> LatencyMode:
-    """Read a Fish latency mode, case and spaces aside. An unknown value becomes ``normal``."""
+@cache
+def _warn_no_low_latency(model: str) -> None:
+    warn(f"fish-voice: {model} does not offer FISH_LATENCY=low, using balanced")
+
+
+def _sdk_latency(latency: str, model: str) -> LatencyMode:
+    """Read a Fish latency mode, case and spaces aside, as ``model`` takes it.
+
+    An unknown value becomes ``normal``, and ``low`` becomes ``balanced`` on a model
+    that does not offer it (``latency_for``).
+    """
     key = latency.strip().lower()
+    mode: LatencyMode = "normal"
     if key in ("low", "balanced"):
-        return key
-    if key != "normal":
+        mode = key
+    elif key != "normal":
         _warn_coerced("latency", key, "normal")
-    return "normal"
+    sent = latency_for(model, mode)
+    if sent != mode:
+        _warn_no_low_latency(model)
+    return sent
 
 
 def _sdk_volume(volume: float) -> float:
     return min(_SDK_VOLUME_HI, max(_SDK_VOLUME_LO, volume))
 
 
-def _sdk_config(tune: TtsTune, audio_format: AudioFormat) -> TTSConfig:
+def _sdk_config(tune: TtsTune, audio_format: AudioFormat, model: str) -> TTSConfig:
     """Build the SDK config Fish is sent. Only the SDK's own limits are applied here."""
     return TTSConfig(
         format=audio_format,
         mp3_bitrate=known_mp3_bitrate(_STOCK.mp3_bitrate),
         sample_rate=tune.sample_rate,
-        latency=_sdk_latency(tune.latency),
+        latency=_sdk_latency(tune.latency, model),
         normalize=_STOCK.normalize,
         chunk_length=tune.chunk_length,
         min_chunk_length=tune.min_chunk_length,
@@ -338,15 +352,16 @@ class FishSpeaker:
 
     def _spec(self, sink: PlaybackSink, trace_headers: Mapping[str, str] | None) -> TurnSpec:
         tune = self.tune
+        model = normalize_tts_model(self.model)
         return TurnSpec(
             api_key=self.api_key,
             base_url=self.base_url,
             # The id is MessagePacked into the start event. A surrogate makes
             # that pack fail and the socket never opens. The model is a header.
             voice_id=utf8_text(self.voice_id),
-            model=normalize_tts_model(self.model),
+            model=model,
             trace_headers=MappingProxyType(dict(trace_headers or {})),
-            config=_sdk_config(tune, sink_format(sink)),
+            config=_sdk_config(tune, sink_format(sink), model),
             fade_ms=tune.fade_ms,
             loudness_db=tune.loudness_db,
         )
