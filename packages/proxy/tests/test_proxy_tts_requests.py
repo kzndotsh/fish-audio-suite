@@ -365,6 +365,11 @@ def test_null_chunk_length_means_the_default_and_zero_is_a_real_value() -> None:
     assert given.min_chunk_length == 0
 
 
+def test_low_latency_on_the_free_tier_is_sent_as_balanced() -> None:
+    assert _controls({"model": "s3-pro-free", "latency": "low"}).latency == "balanced"
+    assert _controls({"model": "s3-pro", "latency": "low"}).latency == "low"
+
+
 def test_the_old_request_field_spellings_are_ignored() -> None:
     defaults = SuiteDefaults()
     controls = _controls(
