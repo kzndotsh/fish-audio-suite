@@ -253,6 +253,8 @@ def _keyterm_fault(raw: str) -> str | None:
 
 def _read_keyterms(values: Iterable[object]) -> tuple[str, ...]:
     terms: list[str] = []
+    # Fish uses a repeated term once, but refuses two that differ only in case or width.
+    folded: dict[str, str] = {}
     for index, value in enumerate(values):
         if not isinstance(value, str):
             raise ProxyError(400, f"keyterms[{index}] must be a string")
@@ -261,9 +263,13 @@ def _read_keyterms(values: Iterable[object]) -> tuple[str, ...]:
         fault = _keyterm_fault(value)
         if fault:
             raise ProxyError(400, f"keyterms[{index}] {fault}")
-        terms.append(" ".join(value.split()))
-    if len(terms) > _MAX_KEYTERMS:
-        raise ProxyError(400, f"keyterms takes at most {_MAX_KEYTERMS} terms")
+        term = " ".join(value.split())
+        key = unicodedata.normalize("NFKC", term).casefold()
+        if folded.setdefault(key, term) != term:
+            raise ProxyError(400, f"keyterms[{index}] repeats a term in another case or width")
+        if len(terms) == _MAX_KEYTERMS:
+            raise ProxyError(400, f"keyterms[{index}] is past the limit of {_MAX_KEYTERMS} terms")
+        terms.append(term)
     return tuple(terms)
 
 
@@ -348,8 +354,16 @@ def _asr_from_json(parsed: dict[str, Any]) -> InboundAsr:
         filename=f"utterance.{fmt}",
         content_type=f"audio/{fmt}",
         granularities=_listed(parsed.get("timestamp_granularities")),
-        keyterms=_listed(parsed.get("keyterms")),
+        keyterms=_keyterm_list(parsed.get("keyterms")),
     )
+
+
+def _keyterm_list(value: object) -> list[Any]:
+    # A missing field is no terms. Any other shape than a string or a list would vanish
+    # in _listed, and the caller's spelling hints with it.
+    if value is not None and not isinstance(value, (str, list)):
+        raise ProxyError(400, "keyterms must be a string or a list of strings")
+    return _listed(value)
 
 
 def _filename(raw: str | None) -> str:

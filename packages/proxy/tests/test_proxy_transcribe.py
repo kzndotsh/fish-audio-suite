@@ -576,7 +576,9 @@ def test_keyterms_in_a_json_body(monkeypatch: pytest.MonkeyPatch) -> None:
         (["x" * 51], "keyterms[0]"),
         (["one two three four five six seven eight nine"], "keyterms[0]"),
         (["Style: formal"], "keyterms[0]"),
-        ([f"t{n}" for n in range(129)], "128"),
+        ([f"t{n}" for n in range(129)], "keyterms[128]"),
+        (["Acme", "ACME"], "keyterms[1]"),
+        (["Acme", "\uff21cme"], "keyterms[1]"),
     ],
 )
 def test_keyterms_fish_would_refuse_are_a_400(
@@ -589,6 +591,22 @@ def test_keyterms_fish_would_refuse_are_a_400(
     # The message names the term by index, never by its text.
     assert all(term not in message for term in terms if len(term) > 3)
     assert not captured
+
+
+def test_an_exact_repeat_is_allowed_and_a_wrong_json_shape_is_a_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reply, captured = _post_pro(monkeypatch, {"keyterms": ["Acme", "Acme"]})  # pyright: ignore[reportArgumentType]
+    assert reply.status_code == 200
+    assert captured["data"]["keyterms"] == ["Acme", "Acme"]
+    audio = base64.b64encode(b"RIFFxxxx").decode()
+    with TestClient(app) as client:
+        bad = client.post(
+            "/v1/audio/transcriptions",
+            json={"input_audio": {"data": audio, "format": "wav"}, "keyterms": {"a": 1}},
+        )
+    assert bad.status_code == 400
+    assert "keyterms" in bad.json()["error"]["message"]
 
 
 def test_a_zero_width_joiner_is_allowed_in_a_keyterm(monkeypatch: pytest.MonkeyPatch) -> None:
