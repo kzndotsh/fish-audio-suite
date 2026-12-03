@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from fish_audio_suite_voice.tts.played_text import unspoken_text
+from fish_audio_suite_voice.tts.played_text import heard_written, spoken_prefix, unspoken_text
 
 SENT = "[curious] Oh, really? [surprised] I'd love to help you with that. [whispering] Tell me more about it."
 
@@ -47,3 +47,22 @@ def test_works_without_spaces_between_words() -> None:
 def test_the_rest_is_always_a_suffix_of_the_reply(text: str, cut: int) -> None:
     rest = unspoken_text(text, text[:cut])
     assert rest == "" or text.endswith(rest) or rest.startswith("[")
+
+
+def test_a_paired_tag_is_not_heard_and_is_not_spoken_again() -> None:
+    # s3-pro reads paired tags. Counted as letters, they made the heard words fail to match,
+    # so an interrupted reply was not resumed, and "<emphasis>" could reach the history.
+    sent = "[calm] It is <emphasis>late</emphasis>, so we should head home now before the rain."
+    heard = spoken_prefix(
+        sent,
+        bytes_played=16_000 * 2,  # one second at 16 kHz
+        sample_rate=16_000,
+        audio_format="pcm",
+        got_audio=True,
+        cancelled=True,
+    )
+    assert heard == "It is late, so"
+    assert (
+        unspoken_text(sent, "It is late,") == "[calm] so we should head home now before the rain."
+    )
+    assert heard_written(sent, heard) == "[calm] It is <emphasis>late</emphasis>, so"

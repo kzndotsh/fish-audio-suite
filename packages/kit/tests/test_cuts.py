@@ -200,3 +200,13 @@ def test_a_stop_inside_a_cue_or_an_aside_ends_no_sentence() -> None:
     assert list(sentence_cuts("He left. (He came back.) Then ok.")) == [9, 25, 33]
     # An unclosed "(" holds stops only until the line ends.
     assert list(sentence_cuts("Sad :( really. Next\nNew. Ok.")) == [25, 28]
+
+
+def test_a_partial_cut_never_splits_a_paired_tag() -> None:
+    # With no space to cut at, the window fell inside "</emphasis>": Fish was sent "</emph"
+    # and "asis>" and spoke the markup.
+    for run in range(20, 45):
+        text = "w" * run + "<emphasis>x</emphasis> and then more words today friend"
+        cut = next_tts_cut(text, partial_chars=40)
+        assert cut > 0
+        assert text[:cut].count("<") == text[:cut].count(">")

@@ -14,6 +14,7 @@ from fish_audio_suite_kit.text._charsets import (
     SENTENCE_CLOSERS,
     SPACED_STOPS,
 )
+from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
     "ends_sentence",
@@ -242,6 +243,26 @@ def _partial_cut(buf: str, partial_chars: int) -> int:
     return partial_chars
 
 
+# A paired tag Fish reads, opening or closing, such as <whisper> or </emphasis>. The cue
+# module builds on it, so it is defined here, below it.
+PAIRED_TAG_SOURCE: Final = r"<\s{0,8}/?\s{0,8}(?:" + "|".join(PAIRED_TAGS) + r")\s{0,8}>"
+_PAIRED_TAG_RE: Final = re.compile(PAIRED_TAG_SOURCE, re.IGNORECASE)
+# Longer than any paired tag, spaces included.
+_PAIRED_TAG_REACH: Final = 48
+
+
+def _cut_outside_tags(buf: str, cut: int) -> int:
+    # A cut inside </emphasis> sends "</emph" and "asis>", and Fish speaks the markup.
+    if cut <= 0:
+        return cut
+    for match in _PAIRED_TAG_RE.finditer(
+        buf, max(0, cut - _PAIRED_TAG_REACH), cut + _PAIRED_TAG_REACH
+    ):
+        if match.start() < cut < match.end():
+            return match.start() if match.start() >= _MIN_WORD_CUT else match.end()
+    return cut
+
+
 def _cut_outside_brackets(buf: str, cut: int) -> int:
     # A partial cut can land inside [whispering]. Fish then hears
     # "[whi" and "spering]" as two pieces and speaks the markup.
@@ -320,13 +341,13 @@ def next_tts_cut(buf: str, *, partial_chars: int = PARTIAL_CHARS) -> int:
     if end >= 0:
         # "Note [hello. there]" is one cue. The period is not a sentence end
         # until the bracket closes, or the words before the bracket go first.
-        adjusted = _cut_outside_brackets(buf, end)
+        adjusted = _cut_outside_tags(buf, _cut_outside_brackets(buf, end))
         if adjusted > 0:
             return adjusted
     partial = _partial_cut(buf, partial_chars)
     if partial < 0:
         return -1
-    return _cut_outside_brackets(buf, partial)
+    return _cut_outside_tags(buf, _cut_outside_brackets(buf, partial))
 
 
 def split_tts_piece(buf: str, partial_chars: int, *, flush_rest: bool) -> tuple[str, str] | None:
