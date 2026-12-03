@@ -98,8 +98,11 @@ A transcription request may also set the pro-model fields, as form fields or JSO
 | `num_speakers` | Exact speaker count, a whole number of at least 1. Not with `min_speakers` or `max_speakers` |
 | `min_speakers`, `max_speakers` | Speaker count range, each at least 1, `min_speakers` no more than `max_speakers` |
 | `tag_audio_events` | `true` or `false` (JSON booleans, or `1` / `0`). Fish adds cues such as `[laughter]` unless it is `false` |
+| `text_format` | `written` (Fish's default: `3:30`, `20%`) or `spoken` (numbers in words, as said) |
+| `verbatim` | `true` (Fish's default) keeps filler words, stutters and false starts. `false` leaves them out |
+| `keyterms` | Up to 128 words or short phrases to spell as listed: repeat the form field once per term, or send a JSON array. Each term is at most 50 characters and 8 words, with no comma, no `\ < > [ ] { }` and no tab or line break |
 
-Speaker counts are hints, and none of them may be sent with `diarize=false`.
+Speaker counts are hints, and none of them may be sent with `diarize=false`. `text_format`, `verbatim` and `keyterms` work on `transcribe-2-pro`; `transcribe-1-pro` ignores them. Fish may write numbers in digits even with `text_format=spoken` when key terms are sent.
 
 ### Text options
 
@@ -132,9 +135,9 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_BASE` | `https://api.fish.audio` | Cloud or self-hosted |
 | `FISH_TTS_MODEL` | `s3-pro` | Also `s3-pro-free` at no cost under fair use, `s2.1-pro`, `s2-pro` and `drama-3` |
 | `FISH_PROXY_TTS_ALIASES` | none | `alias=model,alias=model` on top of the OpenAI names |
-| `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
+| `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields but ignores `text_format`, `verbatim` and `keyterms`. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
 | `FISH_ASR_LANGUAGE` | omitted | |
-| `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal` |
+| `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal`. A request field `latency` overrides it. `s3-pro-free` does not offer `low`, so the proxy sends it `balanced` |
 | `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |
 | `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | 0–100 |
