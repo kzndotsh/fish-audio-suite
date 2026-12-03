@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, get_args
@@ -46,6 +47,22 @@ ASR_FORMATS: tuple[AsrFormat, ...] = get_args(AsrFormat)
 _ASR_FORMAT_BY_NAME: dict[str, AsrFormat] = {name: name for name in ASR_FORMATS}
 _DEFAULT_FORMAT: Final[AsrFormat] = "json"
 _DIARIZE_VALUES: Final = ("auto", "true", "false")
+_TEXT_FORMATS: Final = ("written", "spoken")
+# Fish's own limits for transcribe-2-pro key terms. It also refuses two terms that differ
+# only in case or width, and terms past 1024 tokens in all; those are left to its 400.
+_MAX_KEYTERMS: Final = 128
+_MAX_KEYTERM_CHARS: Final = 50
+_MAX_KEYTERM_WORDS: Final = 8
+_KEYTERM_BANNED: Final = frozenset(",\\<>[]{}")
+_KEYTERM_JOINERS: Final = frozenset("\u200c\u200d")
+_KEYTERM_PREFIXES: Final = (
+    "style:",
+    "format:",
+    "verbatim:",
+    "tags:",
+    "language hint:",
+    "glossary:",
+)
 # No speaker count needs more digits, and the cap keeps int() off a huge string.
 _MAX_COUNT_DIGITS: Final = 6
 _MAX_FILENAME_CHARS: Final = 255
@@ -71,6 +88,14 @@ class ProAsrOptions:
         Upper speaker count hint, at least ``min_speakers``.
     tag_audio_events : bool or None
         Whether Fish adds emotion and event cues such as ``[laughter]``.
+    text_format : str or None
+        ``written`` (numbers in digits) or ``spoken`` (numbers in words).
+        ``transcribe-2-pro`` only; ``transcribe-1-pro`` ignores it.
+    verbatim : bool or None
+        False leaves out fillers, stutters and false starts. ``transcribe-2-pro`` only.
+    keyterms : tuple of str
+        Words or short phrases to spell as listed, whitespace collapsed.
+        ``transcribe-2-pro`` only.
     """
 
     diarize: str | None = None
@@ -78,17 +103,21 @@ class ProAsrOptions:
     min_speakers: int | None = None
     max_speakers: int | None = None
     tag_audio_events: bool | None = None
+    text_format: str | None = None
+    verbatim: bool | None = None
+    keyterms: tuple[str, ...] = ()
 
-    def form_fields(self) -> dict[str, str]:
+    def form_fields(self) -> dict[str, str | list[str]]:
         """Return the set fields as Fish multipart values.
 
         Returns
         -------
         dict
             Field name to value. Booleans are exactly ``true`` or ``false``.
-            A field left as None is not included.
+            ``keyterms`` is a list, sent as one form field per term. A field left
+            as None, or no key terms, is not included.
         """
-        fields: dict[str, str] = {}
+        fields: dict[str, str | list[str]] = {}
         if self.diarize is not None:
             fields["diarize"] = self.diarize
         for name, count in (
@@ -98,8 +127,16 @@ class ProAsrOptions:
         ):
             if count is not None:
                 fields[name] = str(count)
-        if self.tag_audio_events is not None:
-            fields["tag_audio_events"] = "true" if self.tag_audio_events else "false"
+        for name, switch in (
+            ("tag_audio_events", self.tag_audio_events),
+            ("verbatim", self.verbatim),
+        ):
+            if switch is not None:
+                fields[name] = "true" if switch else "false"
+        if self.text_format is not None:
+            fields["text_format"] = self.text_format
+        if self.keyterms:
+            fields["keyterms"] = list(self.keyterms)
         return fields
 
 
@@ -188,7 +225,49 @@ def _read_switch(name: str, value: object) -> bool | None:
     return switch
 
 
-def _pro_options(read: FieldReader) -> ProAsrOptions:
+def _read_text_format(value: object) -> str | None:
+    if _blank(value):
+        return None
+    word = value.strip().lower() if isinstance(value, str) else ""
+    if word not in _TEXT_FORMATS:
+        raise ProxyError(400, "text_format must be written or spoken")
+    return word
+
+
+def _keyterm_fault(raw: str) -> str | None:
+    """Return why Fish would refuse one key term, or None. The term itself is never named."""
+    for char in raw.strip():
+        if char in _KEYTERM_BANNED:
+            return "has a comma or one of \\ < > [ ] { }"
+        if unicodedata.category(char) in {"Cc", "Cf"} and char not in _KEYTERM_JOINERS:
+            return "has a control or invisible character"
+    term = " ".join(raw.split())
+    if len(term) > _MAX_KEYTERM_CHARS:
+        return f"is longer than {_MAX_KEYTERM_CHARS} characters"
+    if len(term.split(" ")) > _MAX_KEYTERM_WORDS:
+        return f"has more than {_MAX_KEYTERM_WORDS} words"
+    if term.lower().startswith(_KEYTERM_PREFIXES):
+        return "starts with a reserved prefix such as style:"
+    return None
+
+
+def _read_keyterms(values: Iterable[object]) -> tuple[str, ...]:
+    terms: list[str] = []
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise ProxyError(400, f"keyterms[{index}] must be a string")
+        if not value.strip():
+            continue
+        fault = _keyterm_fault(value)
+        if fault:
+            raise ProxyError(400, f"keyterms[{index}] {fault}")
+        terms.append(" ".join(value.split()))
+    if len(terms) > _MAX_KEYTERMS:
+        raise ProxyError(400, f"keyterms takes at most {_MAX_KEYTERMS} terms")
+    return tuple(terms)
+
+
+def _pro_options(read: FieldReader, keyterms: Iterable[object]) -> ProAsrOptions:
     # 400 for a value Fish would refuse, so the client learns it before the upload.
     options = ProAsrOptions(
         diarize=_read_diarize(read("diarize")),
@@ -196,6 +275,9 @@ def _pro_options(read: FieldReader) -> ProAsrOptions:
         min_speakers=_read_count("min_speakers", read("min_speakers")),
         max_speakers=_read_count("max_speakers", read("max_speakers")),
         tag_audio_events=_read_switch("tag_audio_events", read("tag_audio_events")),
+        text_format=_read_text_format(read("text_format")),
+        verbatim=_read_switch("verbatim", read("verbatim")),
+        keyterms=_read_keyterms(keyterms),
     )
     low, high = options.min_speakers, options.max_speakers
     if options.num_speakers is not None and (low is not None or high is not None):
@@ -228,10 +310,11 @@ def _inbound(
     filename: str,
     content_type: str,
     granularities: Iterable[object],
+    keyterms: Iterable[object],
 ) -> InboundAsr:
     model = read("model")
     language = _text(read("language"), "")
-    pro = _pro_options(read)
+    pro = _pro_options(read, keyterms)
     return InboundAsr(
         audio=audio,
         filename=filename,
@@ -265,6 +348,7 @@ def _asr_from_json(parsed: dict[str, Any]) -> InboundAsr:
         filename=f"utterance.{fmt}",
         content_type=f"audio/{fmt}",
         granularities=_listed(parsed.get("timestamp_granularities")),
+        keyterms=_listed(parsed.get("keyterms")),
     )
 
 
@@ -285,6 +369,7 @@ def _asr_from_form(form: FormData, audio: bytes, upload: UploadFile) -> InboundA
             *form.getlist("timestamp_granularities"),
             *form.getlist("timestamp_granularities[]"),
         ],
+        keyterms=[*form.getlist("keyterms"), *form.getlist("keyterms[]")],
     )
 
 
@@ -315,7 +400,9 @@ async def read_asr_request(request: Request) -> InboundAsr:
         400 for a body that is not JSON or a form, empty or undecodable audio, a
         pro-model field Fish would refuse (a ``diarize`` other than
         auto, true or false, a speaker count below 1 or in a contradicting
-        combination, a ``tag_audio_events`` that is not a boolean), or a
+        combination, a ``tag_audio_events`` or ``verbatim`` that is not a boolean, a
+        ``text_format`` other than written or spoken, or a key term Fish's rules
+        refuse, named by its index), or a
         ``response_format`` not in ``ASR_FORMATS``. The form parser's own status
         (such as 413) with a fixed message, because its text can name internals.
     """
@@ -350,7 +437,7 @@ class FishAsrRequest:
     files : dict
         The multipart audio part: field name to (filename, bytes, media type).
     form : dict
-        The other multipart fields.
+        The other multipart fields. A list value is sent as one field per item.
     language : str
         The language hint sent to Fish, or ``""`` when none was sent.
     """
@@ -358,7 +445,7 @@ class FishAsrRequest:
     model: str
     headers: dict[str, str]
     files: dict[str, tuple[str, bytes, str]]
-    form: dict[str, str]
+    form: dict[str, str | list[str]]
     language: str
 
 
@@ -392,7 +479,7 @@ def fish_asr_request(
     """
     model = resolve_asr_model(inbound.model, settings.defaults.asr_model)
     timed = inbound.response_format in _TIMED_FORMATS or bool(inbound.granularities)
-    form = {"ignore_timestamps": "false" if timed else "true"}
+    form: dict[str, str | list[str]] = {"ignore_timestamps": "false" if timed else "true"}
     # A newline in a form value would start another part, so each hint is cut
     # at its first control character.
     lang = asr_language_hint(_one_line(inbound.language, "")) or asr_language_hint(

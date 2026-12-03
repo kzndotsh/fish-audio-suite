@@ -530,6 +530,73 @@ def test_pro_fields_are_forwarded_to_transcribe_2_pro(monkeypatch: pytest.Monkey
     assert (captured["data"]["diarize"], captured["data"]["num_speakers"]) == ("auto", "2")
 
 
+def test_transcribe_2_fields_are_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured = capture_upstream(monkeypatch, AsrJson())
+    with TestClient(app) as client:
+        reply = client.post(
+            "/v1/audio/transcriptions",
+            files=WAV_UPLOAD,
+            data={
+                "model": "transcribe-2-pro",
+                "text_format": " Spoken ",
+                "verbatim": "false",
+                "keyterms": ["Acme  Widget", " ", "Zorblat"],
+            },
+        )
+    assert reply.status_code == 200
+    form = captured["data"]
+    assert (form["text_format"], form["verbatim"]) == ("spoken", "false")
+    # Whitespace is collapsed and a blank term dropped; each term is its own form field.
+    assert form["keyterms"] == ["Acme Widget", "Zorblat"]
+
+
+def test_keyterms_in_a_json_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured = capture_upstream(monkeypatch, AsrJson())
+    audio = base64.b64encode(b"RIFFxxxx").decode()
+    with TestClient(app) as client:
+        reply = client.post(
+            "/v1/audio/transcriptions",
+            json={
+                "input_audio": {"data": audio, "format": "wav"},
+                "keyterms": ["Acme"],
+                "verbatim": True,
+            },
+        )
+    assert reply.status_code == 200
+    assert captured["data"]["keyterms"] == ["Acme"]
+    assert captured["data"]["verbatim"] == "true"
+
+
+@pytest.mark.parametrize(
+    ("terms", "named"),
+    [
+        (["ok", "a, b"], "keyterms[1]"),
+        (["<b>"], "keyterms[0]"),
+        (["tab\there"], "keyterms[0]"),
+        (["x" * 51], "keyterms[0]"),
+        (["one two three four five six seven eight nine"], "keyterms[0]"),
+        (["Style: formal"], "keyterms[0]"),
+        ([f"t{n}" for n in range(129)], "128"),
+    ],
+)
+def test_keyterms_fish_would_refuse_are_a_400(
+    monkeypatch: pytest.MonkeyPatch, terms: list[str], named: str
+) -> None:
+    reply, captured = _post_pro(monkeypatch, {"keyterms": terms})  # pyright: ignore[reportArgumentType]
+    assert reply.status_code == 400
+    message = reply.json()["error"]["message"]
+    assert named in message
+    # The message names the term by index, never by its text.
+    assert all(term not in message for term in terms if len(term) > 3)
+    assert not captured
+
+
+def test_a_zero_width_joiner_is_allowed_in_a_keyterm(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply, captured = _post_pro(monkeypatch, {"keyterms": "a‍b"})
+    assert reply.status_code == 200
+    assert captured["data"]["keyterms"] == ["a‍b"]
+
+
 def test_pro_fields_are_not_sent_to_a_custom_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FISH_ASR_MODEL", "custom-asr")
     reply, captured = _post_pro(
@@ -587,6 +654,8 @@ def test_pro_fields_in_a_json_body(monkeypatch: pytest.MonkeyPatch) -> None:
         ({"diarize": "false", "num_speakers": "2"}, ("diarize=false",)),
         ({"diarize": "false", "max_speakers": "2"}, ("diarize=false",)),
         ({"tag_audio_events": "yes please"}, ("tag_audio_events",)),
+        ({"verbatim": "sometimes"}, ("verbatim",)),
+        ({"text_format": "digits"}, ("text_format",)),
     ],
 )
 def test_invalid_pro_fields_are_a_400(
