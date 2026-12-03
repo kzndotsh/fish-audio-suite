@@ -43,6 +43,7 @@ __all__ = [
     "TurnStream",
     "TurnUpdate",
     "is_closed",
+    "tls_context",
     "websockets_connect",
 ]
 
@@ -381,12 +382,17 @@ def is_closed(exc: Exception) -> bool:
     return isinstance(exc, ConnectionClosed)
 
 
-def _tls_context() -> ssl.SSLContext:
+def tls_context() -> ssl.SSLContext:
     """Trust the same certificate authorities as the HTTP client: certifi's, when installed.
 
     ``websockets`` uses the system store alone, which some installs (Nix, some Pythons from
     uv) do not have, so the handshake fails with ``CERTIFICATE_VERIFY_FAILED`` while the Fish
-    and LLM calls, which use certifi, work.
+    and LLM calls, which use certifi, work. The Fish TTS socket uses it too.
+
+    Returns
+    -------
+    ssl.SSLContext
+        A client context trusting certifi's authorities, or the system's without certifi.
     """
     try:
         import certifi  # noqa: PLC0415 - a dependency of httpx, so normally present
@@ -431,7 +437,7 @@ async def websockets_connect(
     try:
         return await connect(
             url,
-            ssl=_tls_context(),
+            ssl=tls_context(),
             additional_headers=dict(headers),
             open_timeout=_OPEN_TIMEOUT_S,
             close_timeout=_CLOSE_TIMEOUT_S,
