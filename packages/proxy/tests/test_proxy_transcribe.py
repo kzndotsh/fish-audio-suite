@@ -609,6 +609,22 @@ def test_an_exact_repeat_is_allowed_and_a_wrong_json_shape_is_a_400(
     assert "keyterms" in bad.json()["error"]["message"]
 
 
+def test_a_lone_surrogate_in_a_json_keyterm_is_a_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured = capture_upstream(monkeypatch, AsrJson())
+    audio = base64.b64encode(b"RIFFxxxx").decode()
+    # json.dumps writes the lone surrogate as the escape a client sends: "ok\\ud800".
+    body = json.dumps({"input_audio": {"data": audio, "format": "wav"}, "keyterms": ["ok\ud800"]})
+    with TestClient(app) as client:
+        reply = client.post(
+            "/v1/audio/transcriptions",
+            content=body,
+            headers={"content-type": "application/json"},
+        )
+    assert reply.status_code == 400
+    assert "keyterms[0]" in reply.json()["error"]["message"]
+    assert not captured
+
+
 def test_a_zero_width_joiner_is_allowed_in_a_keyterm(monkeypatch: pytest.MonkeyPatch) -> None:
     reply, captured = _post_pro(monkeypatch, {"keyterms": "a‍b"})
     assert reply.status_code == 200

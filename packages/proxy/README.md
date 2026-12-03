@@ -100,7 +100,7 @@ A transcription request may also set the pro-model fields, as form fields or JSO
 | `tag_audio_events` | `true` or `false` (JSON booleans, or `1` / `0`). Fish adds cues such as `[laughter]` unless it is `false` |
 | `text_format` | `written` (Fish's default: `3:30`, `20%`) or `spoken` (numbers in words, as said) |
 | `verbatim` | `true` (Fish's default) keeps filler words, stutters and false starts. `false` leaves them out |
-| `keyterms` | Up to 128 words or short phrases to spell as listed: repeat the form field once per term, or send a JSON array. Each term is at most 50 characters and 8 words, with no comma, no `\ < > [ ] { }` and no tab or line break |
+| `keyterms` | Up to 128 words or short phrases to spell as listed: repeat the form field once per term, or send a JSON array. Each term is at most 50 characters and 8 words, with no comma, no `\ < > [ ] { }`, no tab, line break or other control or invisible character, and no leading `style:`, `format:`, `verbatim:`, `tags:`, `language hint:` or `glossary:`. Two terms that differ only in case or width are refused |
 
 Speaker counts are hints, and none of them may be sent with `diarize=false`. `text_format`, `verbatim` and `keyterms` work on `transcribe-2-pro`; `transcribe-1-pro` ignores them. Fish may write numbers in digits even with `text_format=spoken` when key terms are sent.
 

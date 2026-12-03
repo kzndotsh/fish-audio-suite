@@ -239,7 +239,8 @@ def _keyterm_fault(raw: str) -> str | None:
     for char in raw.strip():
         if char in _KEYTERM_BANNED:
             return "has a comma or one of \\ < > [ ] { }"
-        if unicodedata.category(char) in {"Cc", "Cf"} and char not in _KEYTERM_JOINERS:
+        # Cs: a lone surrogate from a JSON escape, which the multipart encoder cannot write.
+        if unicodedata.category(char) in {"Cc", "Cf", "Cs"} and char not in _KEYTERM_JOINERS:
             return "has a control or invisible character"
     term = " ".join(raw.split())
     if len(term) > _MAX_KEYTERM_CHARS:
