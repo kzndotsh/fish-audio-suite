@@ -51,7 +51,7 @@ test fails when they differ.
 
 Tests live in `packages/<member>/tests/`. The root `tests/` holds the repo-wide checks
 (the settings tables, the repo rules) and the tests for `scripts/` and `examples/`. They run in random order with every
-warning turned into an error and with network sockets disabled, so a test must
+warning turned into an error and with internet sockets disabled (Unix sockets still work, for a local test server), so a test must
 not depend on another test or on the real Fish API. Add a test with every
 behavior change, and put a regression test beside every bug fix. Do not call the
 live Fish API from a test.

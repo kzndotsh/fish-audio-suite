@@ -291,6 +291,7 @@ curl -s http://127.0.0.1:8849/v1/audio/transcriptions \
 - **Formats:** `mp3`, `opus`, `wav`, `pcm`, and `pcm16` (24 kHz PCM, OpenAI's name for it). For live playback, `pcm` or `opus` start fastest.
 - **Several voices in one request:** send `voice` as a list and mark turns with `<|speaker:0|>`, `<|speaker:1|>` (S2 models).
 - **Captions:** `response_format=srt` or `vtt` gives phrase-level subtitles. `verbose_json` adds segments, and word timings with `timestamp_granularities=word`.
+- **Transcription options:** `text_format` (`written` or `spoken`), `verbatim` and `keyterms` (up to 128 terms, as a repeated form field or a JSON array) work on `transcribe-2-pro`; `transcribe-1-pro` ignores them. See the [proxy README](../packages/proxy/README.md).
 - **Tracing:** send a W3C `traceparent` header, and the proxy forwards it to Fish, so a request can be followed through your own tracing system.
 
 ## Python: the voice library
@@ -325,7 +326,7 @@ print(result.spoken_so_far)   # what was actually played
 ```
 
 > [!IMPORTANT]
-> An async iterable is read on the speaker's private event loop, so it must not depend on your loop. From your own async code, run the call in a thread instead:
+> An async iterable is read on the TTS loop, the speaker's own event loop, so it must not depend on your loop. From your own async code, run the call in a thread instead:
 
 ```python
 result = await asyncio.to_thread(tts.speak_stream, token_list, sink)
@@ -333,10 +334,10 @@ result = await asyncio.to_thread(tts.speak_stream, token_list, sink)
 
 ### What you get
 
-- **`speak` and `speak_stream` block until the turn ends**, and run Fish's websocket on their own thread and event loop. They are safe under `asyncio.run` or `asyncio.to_thread`.
+- **`speak` and `speak_stream` block until the turn ends**, and run Fish's websocket on the TTS loop, an event loop on its own thread. After a turn Fish finished, the speaker keeps the socket open, and its next turn's first audio comes about 0.3 s sooner when the text streams in from a model, and about 0.57 s sooner when the text is ready at once; a cancel or a failure closes it. They are safe under `asyncio.run` or `asyncio.to_thread`.
 - **Stopping early:** pass `cancel=threading.Event()` and set it from anywhere, for example when your user starts talking.
-- **Knowing when sound starts:** `on_first_audio=callback` runs once, at the first audio chunk, on the speaker's own thread.
-- **Tracing:** `trace_headers={"traceparent": ...}` is sent on that turn's websocket upgrade. Without one, a `traceparent` is minted.
+- **Knowing when sound starts:** `on_first_audio=callback` runs once, at the first audio chunk, on the TTS loop's thread.
+- **Tracing:** `trace_headers={"traceparent": ...}` is sent on the websocket upgrade when the turn opens a socket. Without one, a `traceparent` is minted. A turn on a socket kept from an earlier turn sends none, so Fish sees the trace of the turn that opened it.
 - **A sink that fails raises:** an error your sink raises when it opens, writes or closes comes out of `speak`, except a write error after `cancel` is set, which is dropped. A Fish failure comes back in the result instead.
 - **The result is a `TtsResult`:**
   - `spoken_so_far` is the text the listener heard, cut to what was played. Store that in your chat history, not the full reply.

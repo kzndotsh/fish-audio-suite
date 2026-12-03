@@ -141,9 +141,8 @@ uv run python scripts/eval_voices.py --dry-run             # list the files, mak
 | `--find WORDS` | List public voices whose title matches, most used first, then stop. `--language` keeps one language, such as `en`, and `--count` sets how many (default 15) |
 | `--dry-run` | List the files that would be written and make no requests |
 
-The text goes through the voice app's own speech cleanup in `FishSpeaker.speak` (`scrub_tts`,
-then `normalize_cues`), with cues Fish does not support mapped or dropped as `fish-voice` does
-by default (`FISH_TTS_CUES=official`). Your key is `FISH_API_KEY`, from `.env` or the environment.
+The text is shaped by `CueStyle.shape` in `FishSpeaker.speak`, with cues Fish does not
+support mapped or dropped as `fish-voice` does by default (`FISH_TTS_CUES=official`). Your key is `FISH_API_KEY`, from `.env` or the environment.
 
 ## mic_levels.py
 
@@ -157,7 +156,7 @@ noise suppression, so a quiet voice reads louder in the app than here.
 
 ```bash
 uv run python scripts/mic_levels.py --seconds 12   # the default length
-uv run python scripts/mic_levels.py --device 3     # a PortAudio device number
+uv run python scripts/mic_levels.py --device 3     # a PortAudio device name or number
 ```
 
 Stay quiet for the first two seconds, then talk as you would to the assistant. On NixOS,

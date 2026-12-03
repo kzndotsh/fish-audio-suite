@@ -54,6 +54,14 @@ Fish refused the key. 401 means a wrong key, 402 an empty balance and 403 a key 
 
 Fish does not know `FISH_VOICE_ID`. Copy the id again from the voice's page on fish.audio. Other reasons after `failed:` come from Fish as it sent them. These are not retried, except a concurrency refusal.
 
+### `[tts] could not reach Fish: ...`, `WebSocket disconnected unexpectedly` or `WebSocket stream ended with error`
+
+The speech connection to Fish failed: it could not be opened (the text after `reach Fish:` is the network error), or it dropped or ended with an error. Before the first audio byte the turn is retried. After it, the turn ends, since a retry would repeat what you already heard. Check the network, and Fish's status page if it repeats.
+
+### `fish-voice: s3-pro-free does not offer FISH_LATENCY=low, using balanced`
+
+Fish does not offer `low` on `s3-pro-free`, so it is sent `balanced`. The line appears once per run. Set `FISH_LATENCY=balanced`, or pick another `FISH_TTS_MODEL`, to silence it.
+
 ### `[tts silent] voice=... model=...` or `tts no audio`
 
 Fish accepted the request but sent no audio. Usually `FISH_VOICE_ID` is wrong, private, or not available on the chosen model. Try the voice on fish.audio, or switch `FISH_TTS_MODEL`.

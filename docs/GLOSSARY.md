@@ -8,7 +8,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **AGC** | Automatic gain control. Part of the mic cleanup: it raises a quiet voice to a steady level (`FISH_VOICE_AGC`, on by default) |
 | **ASR** | Automatic speech recognition: Fish's speech-to-text, which hears one finished clip. `FISH_VOICE_STT=deepgram` streams to Deepgram Flux instead, and `FISH_VOICE_STT=fish-realtime` to Fish's realtime speech to text. The `asr` subpackage holds both paths |
 | **Backchannel** | A listener noise such as "mm-hmm" or "yeah". Over a reply it means "go on" and is ignored; on its own turn "yeah" is an answer. With `FISH_VOICE_BARGE_JUDGE=fish`, Fish spots one over a reply (`user_backchannel`) before the reply is stopped |
-| **Barge-in** | Talking over the bot. Enough loud voiced frames in a row stop the reply's voice and start a new listen. The model still writes the reply in full, and it is kept whole. The gate is `BargeGate`, in `capture.barge_in` |
+| **Barge-in** | Talking over the bot. Enough loud voiced frames in a row stop the reply's voice and start a new listen. Only the voice stops: the model keeps writing the reply for up to 20 s more, and it is kept whole. The gate is `BargeGate`, in `capture.barge_in` |
 | **Barge-in judge** | With `FISH_VOICE_BARGE_JUDGE=fish`, Fish's realtime recogniser hearing the mic while a reply plays (`BargeJudge`). When the gate trips it decides: an acknowledgement lets the reply go on, the user taking the turn stops it |
 | **Barge floor** | The loudness a frame must pass to count toward a barge-in: the quiet percentile of recent mic frames, never below `FISH_VOICE_BARGE_RMS` (`AdaptiveFloor`, in `capture.energy_floor`) |
 | **Bleed delay** | Time after playback starts before barge-in listens, so the speaker's own sound is not taken for a user: 0.3 s with AEC loaded (`FISH_VOICE_AEC_BLEED_DELAY`), 0.9 s without (`FISH_VOICE_BLEED_DELAY`) |
@@ -30,14 +30,13 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Import contracts** | The rules in `pyproject.toml` (`[tool.importlinter]`) for which package and module may import which: the proxy and voice never import each other, kit imports neither, kit's and voice's modules import only their own layer and the layers below it (`kit-layers`, `voice-direction`), and the proxy's settings never import its HTTP layer (`proxy-settings-are-plain`). `just layers` checks them |
 | **Interim words** | The words Flux has so far in a turn, sent about four times a second. The TUI shows them as you speak |
 | **Kit** | `fish-audio-suite-kit`, the shared library |
-| **Latency mode** | Fish's `latency` setting: `normal` (the most stable and best-sounding output, with slightly higher latency) or `balanced` (about 300 ms to first audio, Fish's API default and the one recommended for conversation). The SDK has no `low` |
+| **Latency mode** | Fish's `latency` setting: `normal` (the most stable and best-sounding output, with slightly higher latency), `balanced` (about 300 ms to first audio, Fish's API default and the one recommended for conversation) or `low` (the fastest). `s3-pro-free` does not offer `low`, so `latency_for` in kit sends `balanced` there |
 | **Lead cue** | A cue at the start of a reply or sentence that sets its mood |
 | **Loudness normalisation** | Bringing each reply to a steady level (`FISH_VOICE_NORMALIZE_LOUDNESS`), measured on the speech as it streams and applied before the speaker and the echo canceller, with a soft limiter so a boost never clips |
 | **Mic cleanup** | WebRTC's audio processor run on every mic frame before voice detection and speech recognition: a high-pass filter, automatic gain, noise suppression, and AEC3 while the speaker plays. Needs the `aec` extra, which `cli` includes |
 | **Noise suppression** | Part of the mic cleanup: it removes steady background noise such as a fan (`FISH_VOICE_NOISE_SUPPRESSION`, in dB: 0 for off, 6, 12, 18 or 21; default 18). It does little against key clicks |
 | **OpenAI-compatible** | A server that accepts OpenAI's request formats, such as `/v1/chat/completions` or `/v1/audio/speech`, so OpenAI clients can talk to it by changing the base URL |
 | **p50 / p90** | The median, and the value 90% of requests stay under. For an LLM's first token, p90 is the slow turn you notice |
-| **Private loop** | The separate asyncio event loop and thread a Fish websocket turn runs on |
 | **Provider sort** | OpenRouter's `provider.sort`: which of a model's providers to prefer. The voice app sends `latency` by default |
 | **Reference id / voice id** | The id of a Fish voice model. Fish calls it `reference_id`; OpenAI clients send it as `voice`; the voice app reads `FISH_VOICE_ID` |
 | **Session connection (Fish realtime)** | The one connection to Fish's realtime speech to text that a session keeps across turns (`FishRealtimeSession`), told the conversation so far. It closes after `FISH_VOICE_STT_IDLE` without a turn, and after a turn Fish did not commit |
@@ -49,6 +48,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
 | **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
 | **TTFA / TTFT** | Time to first audio from Fish; time to first token from the LLM (`ttft` in the turn summary) |
+| **TTS loop** | The one asyncio event loop, on its own `fish-tts` thread, that every Fish TTS turn runs on, so the socket a turn leaves open is usable by the next (`run_on_tts_loop`) |
 | **Turn** | One user line and the bot's reply |
 | **Underrun** | The speaker running out of audio, heard as a click or a gap. Logged as `tts underrun`, with `chunk_wait`, `in_python` and `write` timings that say whether the audio came late or the playback thread stalled |
 | **VAD** | Voice activity detection: deciding whether a 30 ms frame contains speech, for starting and ending a turn and for barge-in |
