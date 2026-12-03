@@ -819,3 +819,36 @@ def test_a_mic_that_cannot_open_is_fatal_as_it_is_on_the_batch_path() -> None:
     fake = _FakeFlux()
     assert _run(fake, listen) == NoTurn("fatal")
     assert fake.opens == 0
+
+
+class _LateWords(_FakeFlux):
+    """Says speech started at once, and sends the turn's words only after ``delay_s``."""
+
+    def __init__(self, delay_s: float | None) -> None:
+        super().__init__()
+        self._delay_s = delay_s
+
+    async def messages(self) -> AsyncIterator[TurnMessage]:
+        yield TurnStarted("")
+        if self._delay_s is None:
+            await asyncio.Event().wait()  # the words never come
+            return
+        await asyncio.sleep(self._delay_s)
+        yield TurnEnded("sorry, say that again", 0.9, "model")
+
+
+def test_a_turn_the_recogniser_heard_start_gets_longer_for_its_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(streaming, "_NO_WORDS_S", 0.2)
+    result = _run(_LateWords(0.3), _mic(3))  # past one wait, inside two
+    assert isinstance(result, Transcript)
+    assert result.text == "sorry, say that again"
+
+
+def test_a_turn_the_recogniser_heard_start_but_never_words_is_still_noise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(streaming, "_NO_WORDS_S", 0.05)
+    monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 5.0)  # it must not come to this
+    assert _run(_LateWords(None), _mic(3)) == NoTurn("noise")

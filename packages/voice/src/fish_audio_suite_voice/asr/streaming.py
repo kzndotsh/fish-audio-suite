@@ -82,6 +82,7 @@ class _Turn:
         self.last_voice = 0.0
         self.sent = 0  # bytes of audio sent to the recogniser
         self.gave_up = False  # no words came back in time, so it was not speech
+        self.started = False  # the recogniser said speech started
         self.who = who  # the recogniser's name, for the log
         self.audio = bytearray()  # the same audio, kept only when it is to be saved
         self.keep = False
@@ -98,7 +99,10 @@ class _Turn:
 async def _read(stream: TurnStream, turn: _Turn) -> None:
     async for message in stream.messages():
         match message:
-            case TurnStarted(text=text) | TurnUpdate(text=text):
+            case TurnStarted(text=text):
+                turn.started = True
+                turn.hear(text)
+            case TurnUpdate(text=text):
                 turn.hear(text)
             case TurnEnded(text=text, confidence=confidence, trigger=trigger):
                 debug("stt.end trigger={} confidence={:.2f}", trigger, confidence)
@@ -384,6 +388,13 @@ async def _stream_until_decided(
     done, _pending = await asyncio.wait(
         tasks, timeout=_NO_WORDS_S, return_when=asyncio.FIRST_COMPLETED
     )
+    if not done and not turn.text and turn.started:
+        # The recogniser heard speech start, so its words may only be late: give it as long
+        # again before calling the sound noise.
+        debug("stt.wait {} heard speech start, waiting for its words", turn.who)
+        done, _pending = await asyncio.wait(
+            tasks, timeout=_NO_WORDS_S, return_when=asyncio.FIRST_COMPLETED
+        )
     if not done and not turn.text:
         debug("stt.gave_up no words from {} after {:.1f} s: not speech", turn.who, _NO_WORDS_S)
         turn.gave_up = True

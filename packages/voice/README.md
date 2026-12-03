@@ -384,6 +384,7 @@ What happens, and what leaves your machine:
   India.
 - If Flux has returned no words 1.2 s after streaming starts, the turn is dropped as noise
   straight away instead of being sent until you stop (a run of taps or knocks, for instance).
+  When the recogniser has said speech started, it gets 1.2 s more for its words first.
 - `FISH_VOICE_SILENCE_FRAMES` is still a limit: if Flux has not ended the turn by then, it is
   asked to.
 - If Deepgram cannot be reached when you start speaking, that turn is heard with Fish ASR from
