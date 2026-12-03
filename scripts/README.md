@@ -189,21 +189,3 @@ The WAV is the raw mic. A useful take is ten seconds of typing, ten of talking, 
 typing while you talk. The gate runs as if the bot were silent, with no echo
 cancellation and the default barge-in settings (`FISH_VOICE_BARGE_*` are not read). Silero needs the `silero` extra. On NixOS, set
 `LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` first.
-
-## deepgram_check.py
-
-Streams your mic to Deepgram's Flux the way `FISH_VOICE_STT=deepgram` does, and prints each
-turn: the words as they arrive, the final text, and the time from your last speech to the
-final text. Use it to try Deepgram, and to see what streaming saves, before turning it on.
-It calls the live Deepgram API and spends a little credit, but no Fish or language-model
-calls. It needs `DEEPGRAM_API_KEY` (in `.env` or the environment) and the `speakers`,
-`vad` and `deepgram` extras. It sends the raw mic, without the app's automatic gain and noise
-suppression.
-
-```bash
-uv run python scripts/deepgram_check.py --turns 3
-uv run python scripts/deepgram_check.py --device 3   # a PortAudio device number
-```
-
-Say a sentence, then stop. Ctrl+C ends it. On NixOS, set
-`LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` first.

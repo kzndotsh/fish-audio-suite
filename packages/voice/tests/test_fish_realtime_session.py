@@ -598,7 +598,7 @@ def test_the_fish_judge_needs_fish_realtime_and_otherwise_falls_back_to_local(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FISH_VOICE_BARGE_JUDGE", "fish")
-    monkeypatch.setenv("FISH_VOICE_STT", "deepgram")
+    monkeypatch.setenv("FISH_VOICE_STT", "fish")
     assert load_config().barge.judge == "local"
     monkeypatch.setenv("FISH_VOICE_STT", "fish-realtime")
     assert load_config().barge.judge == "fish"

@@ -183,7 +183,7 @@ async def duplex_turns(
     -------
     ExitCode
         ``OK`` on a normal bye. ``FATAL`` on a fatal error: Fish answers 401, 402 or
-        403, Deepgram refuses the key, the chat model is unusable, or PortAudio is
+        403, the streaming recogniser refuses the key, the chat model is unusable, or PortAudio is
         missing.
 
     Notes

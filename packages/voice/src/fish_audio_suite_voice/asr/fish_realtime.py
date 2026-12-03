@@ -2,7 +2,7 @@
 
 ``transcribe-stream-2`` takes raw audio as it is spoken and sends back drafts of
 the words so far, then one ``committed`` message when it judges the speaker has finished. It
-is the same shape as Deepgram Flux, on the Fish key. This module is the protocol and the
+works on the Fish key. This module is the protocol and the
 connection; it knows nothing about the microphone or the session, so it is tested against a
 fake connection.
 

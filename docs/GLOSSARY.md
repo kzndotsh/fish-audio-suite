@@ -6,7 +6,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | --- | --- |
 | **AEC / AEC3** | Acoustic echo cancellation. WebRTC's AEC3 removes the bot's own voice from the microphone signal, using what was sent to the speakers as the reference ("far end"). In `capture.aec` |
 | **AGC** | Automatic gain control. Part of the mic cleanup: it raises a quiet voice to a steady level (`FISH_VOICE_AGC`, on by default) |
-| **ASR** | Automatic speech recognition: Fish's speech-to-text, which hears one finished clip. `FISH_VOICE_STT=deepgram` streams to Deepgram Flux instead, and `FISH_VOICE_STT=fish-realtime` to Fish's realtime speech to text. The `asr` subpackage holds both paths |
+| **ASR** | Automatic speech recognition: Fish's speech-to-text, which hears one finished clip. `FISH_VOICE_STT=fish-realtime` streams to Fish's realtime speech to text instead. The `asr` subpackage holds both paths |
 | **Backchannel** | A listener noise such as "mm-hmm" or "yeah". Over a reply it means "go on" and is ignored; on its own turn "yeah" is an answer. With `FISH_VOICE_BARGE_JUDGE=fish`, Fish spots one over a reply (`user_backchannel`) before the reply is stopped |
 | **Barge-in** | Talking over the bot. Enough loud voiced frames in a row stop the reply's voice and start a new listen. Only the voice stops: the model keeps writing the reply for up to 20 s more, and it is kept whole. The gate is `BargeGate`, in `capture.barge_in` |
 | **Barge-in judge** | With `FISH_VOICE_BARGE_JUDGE=fish`, Fish's realtime recogniser hearing the mic while a reply plays (`BargeJudge`). When the gate trips it decides: an acknowledgement lets the reply go on, the user taking the turn stops it |
@@ -18,17 +18,16 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **CORS** | Cross-origin resource sharing. A browser blocks a page from calling another server unless that server sends the right headers. The proxy sends none, so browser apps need a reverse proxy that adds them |
 | **Cue** | A bracketed stage direction for Fish TTS, such as `[happy]` or `[laughing]`. Never spoken as words |
 | **Duplex** | The two-way loop in `fish-voice`: listen and speak, with interruption. The loop is `session.duplex` |
-| **Eager end of turn** | Flux's early guess that you have probably finished, sent a little before it is sure (`FISH_VOICE_EAGER_EOT_THRESHOLD`). The model's reply starts being written then, held back until Flux confirms the same words |
+| **Eager end of turn** | The streaming recogniser's early guess that you have probably finished, sent a little before it is sure (`FISH_VOICE_EAGER_EOT_THRESHOLD`). The model's reply starts being written then, held back until it confirms the same words |
 | **Early flush** | A `FlushEvent` sent after the first sentence of a streamed reply, so Fish starts speaking before the model finishes |
 | **End-of-speech silence** | How long the mic must hear quiet before your turn ends (`FISH_VOICE_SILENCE_FRAMES`, 30 ms per frame) |
 | **End-of-turn check** | The Fish-path option (`FISH_VOICE_TURN_CHECK`) that ends the first clip on a short silence and reads the words to decide whether the turn is over. If it stops on "and", "because" or a comma, the mic keeps listening and the next clip is joined on. In `asr.turn_check` |
-| **End of turn (Flux)** | Deepgram Flux's own decision that you have finished speaking, with a confidence from 0 to 1. It ends the turn at `FISH_VOICE_EOT_THRESHOLD`; if it has not by the silence limit, the app asks it to (`trigger=manual`) |
+| **End of turn (streaming)** | The streaming recogniser's own decision that you have finished speaking. If it has not decided by the silence limit, the app asks it to (`trigger=manual`) |
 | **Far end** | The audio sent to the speakers. Echo cancellation subtracts it from what the mic hears |
-| **Flux** | Deepgram's streaming speech recognition model with turn detection built in (`flux-general-en`, `flux-general-multi`) |
 | **Flush** | Tells Fish to synthesize the text it holds. Fish waits for a flush (or a full chunk) before speaking |
 | **Held span** | Streamed text kept back because it is unfinished: an open `**`, `<think>`, `(` or URL that a scrub rule would remove once closed |
 | **Import contracts** | The rules in `pyproject.toml` (`[tool.importlinter]`) for which package and module may import which: the proxy and voice never import each other, kit imports neither, kit's and voice's modules import only their own layer and the layers below it (`kit-layers`, `voice-direction`), and the proxy's settings never import its HTTP layer (`proxy-settings-are-plain`). `just layers` checks them |
-| **Interim words** | The words Flux has so far in a turn, sent about four times a second. The TUI shows them as you speak |
+| **Interim words** | The words the streaming recogniser has so far in a turn. The TUI shows them as you speak |
 | **Kit** | `fish-audio-suite-kit`, the shared library |
 | **Latency mode** | Fish's `latency` setting: `normal` (the most stable and best-sounding output, with slightly higher latency), `balanced` (about 300 ms to first audio, Fish's API default and the one recommended for conversation) or `low` (the fastest). `s3-pro-free` does not offer `low`, so `latency_for` in kit sends `balanced` there |
 | **Lead cue** | A cue at the start of a reply or sentence that sets its mood |
@@ -43,7 +42,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Session mic** | The one mic stream (`SessionMic`) that stays open for the whole session. A reader thread cleans every frame and keeps the last 30 s, so a listen that starts late, such as the one after a barge-in, misses no words. Mute releases it. In `capture.mic` |
 | **Sink** | Where audio goes: `SounddeviceSink` (speakers), `FileSink`, `StdoutSink`, `MpvSink` |
 | **Soft limiter** | Bends peaks above a knee toward a ceiling below full scale instead of cutting them flat, so a boosted reply does not clip |
-| **Speculative reply** | A reply written ahead of time for a turn Flux thinks is probably over. Invisible and silent until Flux confirms the same words; otherwise thrown away. In `llm.speculate` |
+| **Speculative reply** | A reply written ahead of time for a turn the streaming recogniser thinks is probably over. Invisible and silent until it confirms the same words; otherwise thrown away. In `llm.speculate` |
 | **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history when a reply fails partway or quit cuts it off; a barge-in keeps the whole reply. Estimated in `tts.played_text` |
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
 | **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |

@@ -1,7 +1,7 @@
 """What a streaming recogniser is, what it says about a turn, and the connection they share.
 
 A streaming recogniser takes audio as it is spoken and decides for itself when the speaker
-has finished. Each one is an adapter module (``asr.deepgram``, ``asr.fish_realtime``) that
+has finished. Each one is an adapter module (such as ``asr.fish_realtime``) that
 declares a ``Recogniser``: its settings name, how it is opened from the settings, and what it
 needs. It reads its own protocol into the messages below, so ``asr.streaming`` hears a turn the
 same way through any of them.
@@ -309,9 +309,9 @@ class Recogniser:
     Attributes
     ----------
     name : str
-        Its ``FISH_VOICE_STT`` value, such as ``"deepgram"``.
+        Its ``FISH_VOICE_STT`` value, such as ``"fish-realtime"``.
     label : str
-        What log lines call it, such as ``"Flux"``.
+        What log lines call it, such as ``"Fish"``.
     extra : str
         The package extra that installs its client.
     key_name : str

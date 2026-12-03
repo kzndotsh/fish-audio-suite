@@ -14,7 +14,7 @@ from fish_audio_suite_voice.config.settings import (
     VoiceCliConfig,
     warn_if_insecure_base,
 )
-from fish_audio_suite_voice.config.tune import DeepgramTune, SttTune
+from fish_audio_suite_voice.config.tune import SttTune
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.tune import TtsTune
@@ -45,12 +45,12 @@ def _config(
 
 
 def test_no_secret_appears_in_a_config_repr() -> None:
-    config = replace(_config(), stt=SttTune(deepgram=DeepgramTune(key=SECRET)))
+    config = replace(_config(), stt=SttTune(provider="fish-realtime"))
     assert SECRET not in repr(config)
     assert SECRET not in str(config)
     assert SECRET not in repr(config.llm)
     assert "fish_voice_id" in repr(config)
-    assert "eot_threshold" in repr(config)
+    assert "eager_eot_threshold" in repr(config)
     streaming = RecogniserSettings(config.stt, fish_key=SECRET, fish_base=config.fish_base)
     assert SECRET not in repr(streaming)
 

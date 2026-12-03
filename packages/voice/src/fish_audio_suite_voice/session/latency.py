@@ -23,7 +23,7 @@ class LatencySnapshot:
     asr_ms : float or None
         From the start of recognition until the final transcript is back. With
         Fish ASR that starts when the finished utterance is sent. With a
-        streaming recogniser (Deepgram Flux) it starts at the last voiced audio.
+        streaming recogniser (Fish realtime) it starts at the last voiced audio.
     llm_first_token_ms : float or None
         From the LLM request until its first token.
     tts_first_text_ms : float or None
@@ -41,7 +41,7 @@ class LatencySnapshot:
         the speaker. It does not count the silence the listener waited out first.
     end_wait_ms : float or None
         The silence the listener waited out after the last word before it sent the
-        utterance. None when the recogniser decided the end itself (Deepgram Flux).
+        utterance. None when the recogniser decided the end itself (Fish realtime).
     """
 
     asr_ms: float | None = None

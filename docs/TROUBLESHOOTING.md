@@ -78,7 +78,7 @@ Fish labelled a short clip, often one starting with "Uh", as another language. T
 
 ### Short answers ("yes", "no") are ignored
 
-Look for `listen reject too_little_voice frames=... voiced_hits=7`. A one-word answer has about 200–250 ms of voice, and the default needs 360 ms (`FISH_VOICE_MIN_VOICED_FRAMES=12`). Set it to `7`. If coughs and desk taps then start turns, use `8` or `9`. With `FISH_VOICE_STT=deepgram` the same setting decides how much voice there must be before anything is sent to Deepgram. A barge-in clip counts in full, so a short interruption still gets through.
+Look for `listen reject too_little_voice frames=... voiced_hits=7`. A one-word answer has about 200–250 ms of voice, and the default needs 360 ms (`FISH_VOICE_MIN_VOICED_FRAMES=12`). Set it to `7`. If coughs and desk taps then start turns, use `8` or `9`. With `FISH_VOICE_STT=fish-realtime` the same setting decides how much voice there must be before anything is sent to Fish. A barge-in clip counts in full, so a short interruption still gets through.
 
 ### Soft speech is missed, or talking over the bot does nothing, because the mic is quiet
 
@@ -109,7 +109,7 @@ Your pause was longer than the end-of-speech silence, `FISH_VOICE_SILENCE_FRAMES
 
 ### The turn check waits when I had finished, or answers too soon
 
-Run with `--debug` and look for `turn.extend <reason> clip=1 '...'`. The reason says what the words looked like: `open_punctuation` (a comma, a colon or an ellipsis), `dangling_word` ("and", "but", "because", "the", "um", a preposition) or `number_list`. Fish ASR sometimes ends a finished sentence on a comma, and the check then waits for a continuation, at most `FISH_VOICE_TURN_EXTEND_FRAMES` less `FISH_VOICE_TURN_SILENCE_FRAMES` of quiet (about 0.84 s). No `turn.extend` line means the words looked finished and the short `FISH_VOICE_TURN_SILENCE_FRAMES` ended the clip: raise it (`18` is about 0.54 s) if it still cuts you off. The check reads English only, and does nothing with `FISH_VOICE_STT=deepgram`.
+Run with `--debug` and look for `turn.extend <reason> clip=1 '...'`. The reason says what the words looked like: `open_punctuation` (a comma, a colon or an ellipsis), `dangling_word` ("and", "but", "because", "the", "um", a preposition) or `number_list`. Fish ASR sometimes ends a finished sentence on a comma, and the check then waits for a continuation, at most `FISH_VOICE_TURN_EXTEND_FRAMES` less `FISH_VOICE_TURN_SILENCE_FRAMES` of quiet (about 0.84 s). No `turn.extend` line means the words looked finished and the short `FISH_VOICE_TURN_SILENCE_FRAMES` ended the clip: raise it (`18` is about 0.54 s) if it still cuts you off. The check reads English only, and does nothing with `FISH_VOICE_STT=fish-realtime`.
 
 ### My quick reply right after the bot finishes is lost
 
@@ -129,11 +129,7 @@ In `--tui` the mic starts no turn while you type in the composer, nor for 1.5 s 
 
 These are deliberate. A transcript that is only a hesitation ("um", "hmm") is skipped, as are lines speech-to-text invents in silence, such as "Thanks for watching". Said over the bot, "yeah" and "mm-hmm" are skipped as well, because they mean "go on". On a turn of its own, "yeah" is answered.
 
-## Streaming speech recognition (Deepgram, Fish realtime)
-
-### `BLOCKER: FISH_VOICE_STT=deepgram needs ...`
-
-Set `DEEPGRAM_API_KEY`, and install the `deepgram` extra (`uv sync --extra deepgram`, or `pip install 'fish-audio-suite-voice[deepgram]'`). The Nix package already includes it.
+## Streaming speech recognition (Fish realtime)
 
 ### `BLOCKER: FISH_VOICE_STT=fish-realtime needs the fish-realtime extra`
 
@@ -159,19 +155,13 @@ The Fish judge listens on the realtime connection, so it needs `FISH_VOICE_STT=f
 
 The connection could not be opened when the reply started (an outage, or HTTP 429 at your concurrency limit). That reply's barge-in works as with `FISH_VOICE_BARGE_JUDGE=local`: speech over it stops it at once.
 
-### `stt could not reach Deepgram: ... CERTIFICATE_VERIFY_FAILED`
+### `stt could not reach Fish realtime speech to text: ... CERTIFICATE_VERIFY_FAILED`
 
-The WebSocket could not verify Deepgram's certificate. The connection uses `certifi`'s certificates, so this means `certifi` is missing or a proxy is rewriting TLS. That turn is heard with Fish ASR instead, from the speech already captured.
+The WebSocket could not verify Fish's certificate. The connection uses `certifi`'s certificates, so this means `certifi` is missing or a proxy is rewriting TLS. That turn is heard with Fish ASR instead, from the speech already captured.
 
-### `stt empty Flux was sent N kB (X s of audio) and found no speech`
+### `stt empty Fish was sent N kB (X s of audio) and found no speech`
 
-With `FISH_VOICE_STT=fish-realtime` the line says `Fish was sent`, and means the same.
-
-Flux heard the audio and recognised no words, so it never started a turn. The usual cause is a quiet mic: speech around -50 to -40 dBFS (an rms of roughly 100 to 300) was missed in testing, before the app had automatic gain. Check that the gain is on (see [the quiet mic](#soft-speech-is-missed-or-talking-over-the-bot-does-nothing-because-the-mic-is-quiet)), raise the input volume or the mic's gain, and set `FISH_VOICE_STT_SAVE_DIR=tmp/stt` to save what was sent and listen to it. A `stt noise` line instead means the local gate dropped a knock or a cough before anything was sent. A `stt gave_up` line means Flux returned no words within 1.2 s of streaming starting, so the turn was dropped as noise early, as with repeated taps.
-
-### Turns end late, with `stt end trigger=manual`
-
-Flux was not sure enough that you had finished (its `confidence` was below `FISH_VOICE_EOT_THRESHOLD`), so the silence limit (`FISH_VOICE_SILENCE_FRAMES`) ended the turn. Lower `FISH_VOICE_EOT_THRESHOLD` (0.5 at the least) to let Flux end it sooner.
+Fish heard the audio and recognised no words, so it never started a turn. The usual cause is a quiet mic: speech around -50 to -40 dBFS (an rms of roughly 100 to 300) was missed in testing, before the app had automatic gain. Check that the gain is on (see [the quiet mic](#soft-speech-is-missed-or-talking-over-the-bot-does-nothing-because-the-mic-is-quiet)), raise the input volume or the mic's gain, and set `FISH_VOICE_STT_SAVE_DIR=tmp/stt` to save what was sent and listen to it. A `stt noise` line instead means the local gate dropped a knock or a cough before anything was sent. A `stt gave_up` line means Fish returned no words within 1.2 s of streaming starting, so the turn was dropped as noise early, as with repeated taps.
 
 ## Barge-in
 

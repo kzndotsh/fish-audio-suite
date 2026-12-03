@@ -79,7 +79,7 @@ On NixOS, use `dev.sh` or `nix run` as above. Both bring PortAudio with them.
 
 ### Optional parts
 
-The `cli` extra pulls in what `fish-voice` needs to talk and listen. The full-screen app, streaming speech recognition and the Silero voice detector are separate extras (`--extra tui`, `--extra deepgram`, `--extra fish-realtime`, `--extra silero`); the two recogniser extras add nothing new, since `websockets` is a base dependency. The Nix package includes all four. To install only some of it:
+The `cli` extra pulls in what `fish-voice` needs to talk and listen. The full-screen app, streaming speech recognition and the Silero voice detector are separate extras (`--extra tui`, `--extra fish-realtime`, `--extra silero`); the recogniser extra adds nothing new, since `websockets` is a base dependency. The Nix package includes all three. To install only some of it:
 
 | Extra | Adds | Without it |
 | --- | --- | --- |
@@ -89,7 +89,6 @@ The `cli` extra pulls in what `fish-voice` needs to talk and listen. The full-sc
 | `cli` | All three, plus the `openrouter` SDK | |
 | `silero` | `pysilero-vad`, for `FISH_VOICE_VAD_ENGINE=silero` | The start-up check stops with a message naming the extra |
 | `tui` | `textual`, for `fish-voice --tui` | `--tui` says how to install it and exits 2 |
-| `deepgram` | Names `websockets`, for `FISH_VOICE_STT=deepgram` (streaming speech recognition). The base package already installs it | Nothing, unless `websockets` was removed: then the start-up check stops with a message naming the extra |
 | `fish-realtime` | Names `websockets`, for `FISH_VOICE_STT=fish-realtime` (streaming speech recognition on the Fish key). The base package already installs it | Nothing, unless `websockets` was removed: then the start-up check stops with a message naming the extra |
 
 ## The proxy

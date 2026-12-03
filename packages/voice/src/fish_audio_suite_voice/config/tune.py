@@ -9,7 +9,7 @@ environment themselves.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Final, Literal, Self
 
 from fish_audio_suite_voice.config.env import (
@@ -26,8 +26,6 @@ from fish_audio_suite_voice.logutil.debug import warn
 
 __all__ = [
     "BARGE_JUDGES",
-    "DEEPGRAM_HOSTS",
-    "DEEPGRAM_REGIONS",
     "DEFAULT_AEC_BLEED_DELAY_S",
     "DEFAULT_BARGE_HIT_FRAMES",
     "DEFAULT_BARGE_JUDGE",
@@ -35,10 +33,7 @@ __all__ = [
     "DEFAULT_BARGE_PLAYING_GAIN",
     "DEFAULT_BARGE_RMS",
     "DEFAULT_BLEED_DELAY_S",
-    "DEFAULT_DEEPGRAM_MODEL",
-    "DEFAULT_DEEPGRAM_REGION",
     "DEFAULT_END_SILENCE_FRAMES",
-    "DEFAULT_EOT_THRESHOLD",
     "DEFAULT_MIN_SPEECH_RMS",
     "DEFAULT_MIN_VOICED_FRAMES",
     "DEFAULT_NOISE_SUPPRESSION_DB",
@@ -60,7 +55,6 @@ __all__ = [
     "AecTune",
     "BargeJudgeKind",
     "BargeTune",
-    "DeepgramTune",
     "ListenTune",
     "SttProvider",
     "SttTune",
@@ -69,28 +63,12 @@ __all__ = [
 
 # Which speech recognition hears the user: Fish's, on a clip sent when they stop, or a
 # streaming one, while they speak.
-SttProvider = Literal["fish", "deepgram", "fish-realtime"]
+SttProvider = Literal["fish", "fish-realtime"]
 DEFAULT_STT: Final[SttProvider] = "fish"
 # The recognisers that hear a turn as it is spoken and end it themselves. Each is an adapter
 # listed in ``asr.backends.RECOGNISERS``, which a test keeps this in step with.
-STREAMING_STT_PROVIDERS: Final[tuple[SttProvider, ...]] = ("deepgram", "fish-realtime")
+STREAMING_STT_PROVIDERS: Final[tuple[SttProvider, ...]] = ("fish-realtime",)
 STT_PROVIDERS: Final[tuple[SttProvider, ...]] = (DEFAULT_STT, *STREAMING_STT_PROVIDERS)
-DEFAULT_DEEPGRAM_MODEL: Final = "flux-general-en"
-# Only Flux models end a turn themselves, which the streaming path needs.
-_DEEPGRAM_MODEL_FAMILY: Final = "flux"
-# Where Deepgram processes the audio, and the host that does it. The regional hosts never
-# route outside their region.
-DEEPGRAM_HOSTS: Final = {
-    "global": "api.deepgram.com",
-    "eu": "api.eu.deepgram.com",
-    "au": "api.au.deepgram.com",
-    "in": "api.in.deepgram.com",
-}
-DEEPGRAM_REGIONS: Final = tuple(DEEPGRAM_HOSTS)
-DEFAULT_DEEPGRAM_REGION: Final = "global"
-DEFAULT_EOT_THRESHOLD: Final = 0.7
-_EOT_THRESHOLD_LO: Final = 0.5
-_EOT_THRESHOLD_HI: Final = 1.0
 # The early end of turn: 0 is off, else this range and no higher than the end of turn.
 _EAGER_EOT_OFF: Final = 0.0
 _EAGER_EOT_LO: Final = 0.3
@@ -205,15 +183,6 @@ _NOISE = IntSetting(
     DEFAULT_NOISE_SUPPRESSION_DB,
     lo=NOISE_SUPPRESSION_STEPS_DB[0],
     hi=NOISE_SUPPRESSION_STEPS_DB[-1],
-)
-_DEEPGRAM_REGION = ChoiceSetting(
-    "FISH_VOICE_DEEPGRAM_REGION",
-    DEFAULT_DEEPGRAM_REGION,
-    DEEPGRAM_REGIONS,
-    warning="fish-voice: ignoring {name}={value!r}, using {default} (one of {choices})",
-)
-_EOT = FloatSetting(
-    "FISH_VOICE_EOT_THRESHOLD", DEFAULT_EOT_THRESHOLD, lo=_EOT_THRESHOLD_LO, hi=_EOT_THRESHOLD_HI
 )
 _STT: Final[ChoiceSetting[SttProvider]] = ChoiceSetting(
     "FISH_VOICE_STT", DEFAULT_STT, STT_PROVIDERS
@@ -525,93 +494,8 @@ def _is_noise_step(db: int) -> bool:
     return db in NOISE_SUPPRESSION_STEPS_DB
 
 
-@dataclass(frozen=True, slots=True)
-class DeepgramTune:
-    """How Deepgram's Flux is reached and how sure it must be that a turn is over.
-
-    Only the ``deepgram`` recogniser reads it.
-
-    Attributes
-    ----------
-    key : str
-        The Deepgram API key. Empty unless the environment sets it.
-    model : str
-        The Flux model: ``flux-general-en``, or ``flux-general-multi`` for ten languages.
-        Only a Flux model streams turns.
-    region : str
-        ``"global"``, or ``"eu"``, ``"au"`` or ``"in"`` to have the audio processed within the
-        European Union, Australia or India. Deepgram fails a regional request rather than
-        send it elsewhere. One of ``DEEPGRAM_HOSTS``.
-    eot_threshold : float
-        How sure Flux must be that the user has finished, from 0.5 to 1. Higher waits a little
-        longer and cuts in less often.
-
-    Raises
-    ------
-    ValueError
-        When the model is not a Flux model, the region is unknown or the threshold is out
-        of range.
-    """
-
-    key: str = field(default="", repr=False)
-    model: str = DEFAULT_DEEPGRAM_MODEL
-    region: str = DEFAULT_DEEPGRAM_REGION
-    eot_threshold: float = DEFAULT_EOT_THRESHOLD
-
-    def __post_init__(self) -> None:
-        """Reject a model that cannot stream turns, an unknown region or threshold.
-
-        Raises
-        ------
-        ValueError
-            When a value is out of range.
-        """
-        if not _is_flux(self.model):
-            msg = f"DeepgramTune.model must be a Flux model, not {self.model!r}"
-            raise ValueError(msg)
-        _DEEPGRAM_REGION.check("DeepgramTune.region", self.region)
-        _EOT.check("DeepgramTune.eot_threshold", self.eot_threshold)
-
-    @classmethod
-    def from_env(cls) -> Self:
-        """Build from ``FISH_VOICE_DEEPGRAM_*``, ``FISH_VOICE_EOT_THRESHOLD`` and ``DEEPGRAM_API_KEY``.
-
-        Returns
-        -------
-        DeepgramTune
-            Validated tune. A bad value is replaced by its default with a warning.
-        """
-        name = "FISH_VOICE_DEEPGRAM_MODEL"
-        model = read_word(name, DEFAULT_DEEPGRAM_MODEL)
-        if not _is_flux(model):
-            warn(
-                f"fish-voice: ignoring {name}={model!r}, "
-                f"using {DEFAULT_DEEPGRAM_MODEL} (only Flux models stream turns)"
-            )
-            model = DEFAULT_DEEPGRAM_MODEL
-        return cls(
-            key=read_text("DEEPGRAM_API_KEY"),
-            model=model,
-            region=_DEEPGRAM_REGION.read(),
-            eot_threshold=_EOT.read(),
-        )
-
-
-def _is_flux(model: str) -> bool:
-    return model.startswith(_DEEPGRAM_MODEL_FAMILY)
-
-
-def _eager_cap(provider: SttProvider, deepgram: DeepgramTune) -> float | None:
-    """Return the end-of-turn threshold an early one may not pass, or None for no cap.
-
-    Only Deepgram's Flux has one: Fish's realtime recogniser takes any early threshold
-    above 0 as "on".
-    """
-    return deepgram.eot_threshold if provider == "deepgram" else None
-
-
-def _eager_threshold(cap: float | None) -> float:
-    """Read ``FISH_VOICE_EAGER_EOT_THRESHOLD``: 0 for off, else 0.3 to 0.9 and at most ``cap``."""
+def _eager_threshold() -> float:
+    """Read ``FISH_VOICE_EAGER_EOT_THRESHOLD``: 0 for off, else 0.3 to 0.9."""
     name = "FISH_VOICE_EAGER_EOT_THRESHOLD"
     # Anything from 0 up reads, so a value just under the range is raised to it, not dropped.
     value = read_float(name, _EAGER_EOT_OFF, lo=_EAGER_EOT_OFF, hi=_EAGER_EOT_HI)
@@ -620,9 +504,6 @@ def _eager_threshold(cap: float | None) -> float:
     if value < _EAGER_EOT_LO:
         warn(f"fish-voice: {name} needs {_EAGER_EOT_LO} to {_EAGER_EOT_HI}, using {_EAGER_EOT_LO}")
         value = _EAGER_EOT_LO
-    if cap is not None and value > cap:
-        warn(f"fish-voice: {name} is above {_EOT.name}, using {cap}")
-        value = cap
     return value
 
 
@@ -632,19 +513,16 @@ class SttTune:
 
     Attributes
     ----------
-    provider : {"fish", "deepgram", "fish-realtime"}
-        ``"fish"`` sends one clip to Fish ASR when the user stops speaking. ``"deepgram"``
-        streams the speech to Deepgram's Flux while the user talks, which decides for itself
-        when the turn is over. ``"fish-realtime"`` does the same with Fish's realtime speech
-        to text (``transcribe-stream-2``), on the Fish key.
-    deepgram : DeepgramTune
-        Deepgram's key, model, region and end-of-turn threshold.
+    provider : {"fish", "fish-realtime"}
+        ``"fish"`` sends one clip to Fish ASR when the user stops speaking.
+        ``"fish-realtime"`` streams the speech to Fish's realtime speech to text
+        (``transcribe-stream-2``) while the user talks, which decides for itself when the
+        turn is over.
     eager_eot_threshold : float
         0 (the default) is off. From 0.3 to 0.9 it asks the streaming recogniser to say when
         a turn is probably over, a little before it is sure, so the reply can start being
-        written early. Costs 50 to 70 percent more model calls. With Deepgram it is no higher
-        than Deepgram's ``eot_threshold``. Fish's realtime recogniser has no threshold: any
-        value above 0 turns its early end of turn on, so it is not capped there.
+        written early. Costs 50 to 70 percent more model calls. Fish's realtime recogniser
+        has no threshold of its own: any value above 0 turns its early end of turn on.
     save_dir : str
         A folder to write each streamed turn's audio to, as a 16 kHz WAV, to hear what the
         streaming recogniser was sent. Empty (the default) saves nothing.
@@ -664,7 +542,6 @@ class SttTune:
     """
 
     provider: SttProvider = DEFAULT_STT
-    deepgram: DeepgramTune = field(default_factory=DeepgramTune)
     eager_eot_threshold: float = _EAGER_EOT_OFF
     save_dir: str = ""
     terms: tuple[str, ...] = ()
@@ -680,12 +557,11 @@ class SttTune:
         """
         _STT.check("SttTune.provider", self.provider)
         if self.eager_eot_threshold != _EAGER_EOT_OFF:
-            cap = _eager_cap(self.provider, self.deepgram)
             check_range(
                 "SttTune.eager_eot_threshold",
                 self.eager_eot_threshold,
                 lo=_EAGER_EOT_LO,
-                hi=_EAGER_EOT_HI if cap is None else min(_EAGER_EOT_HI, cap),
+                hi=_EAGER_EOT_HI,
             )
         _STT_IDLE.check("SttTune.idle_s", self.idle_s)
         if len(self.terms) > STT_TERMS_MAX:
@@ -703,19 +579,16 @@ class SttTune:
 
     @classmethod
     def from_env(cls) -> Self:
-        """Build from ``FISH_VOICE_STT``, its ``FISH_VOICE_STT_*`` and Deepgram keys, and ``DEEPGRAM_API_KEY``.
+        """Build from ``FISH_VOICE_STT``, its ``FISH_VOICE_STT_*`` keys and the eager threshold.
 
         Returns
         -------
         SttTune
             Validated tune. A bad value is replaced by its default with a warning.
         """
-        provider = _STT.read()
-        deepgram = DeepgramTune.from_env()
         return cls(
-            provider=provider,
-            deepgram=deepgram,
-            eager_eot_threshold=_eager_threshold(_eager_cap(provider, deepgram)),
+            provider=_STT.read(),
+            eager_eot_threshold=_eager_threshold(),
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),
             idle_s=_STT_IDLE.read(),
