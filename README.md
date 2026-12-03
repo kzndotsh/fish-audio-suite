@@ -21,7 +21,7 @@ you ▸  Hey, can you hear me?
 llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
   ↳ since you stopped 2.31s · first audio 1.09s · asr 0.19s · ttft 0.47s · tts first audio 0.88s · total 4.92s
 ```
-<sub>One turn of `fish-voice` with typical times on the default models (`s3-pro`, `transcribe-2-pro`). `since you stopped` includes the 1.2 s of silence that ends your turn. Your numbers depend on your network, model and Fish latency setting.</sub>
+<sub>One turn of `fish-voice` with typical times on the default models (`s3-pro`, `transcribe-2-pro`), with the TTS socket kept from the last turn. `tts first audio` includes waiting for the LLM's first token. `since you stopped` includes the 1.2 s of silence that ends your turn. Your numbers depend on your network, model and Fish latency setting.</sub>
 
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/package/ffffff" alt="packages-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/package/000000" alt="packages"></a>&nbsp;&nbsp;What Is in the Box
 

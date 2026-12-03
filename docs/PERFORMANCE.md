@@ -12,7 +12,7 @@ A turn starts when you stop talking and ends when you hear the first word of the
 | Fish speech-to-text | 0.15–0.3 s | Fish, clip length, a warm connection |
 | LLM first token | 0.3–0.7 s | The model and the provider serving it |
 | First sentence written | about 0.2 s | The model's tokens per second |
-| Fish text-to-speech first audio | about 0.4 s | `FISH_LATENCY` |
+| Fish text-to-speech first audio | about 0.3 s on a kept socket, about 0.5 s on its first reply | `FISH_LATENCY` |
 
 The Fish websocket opens while the LLM is still thinking, so its connect time (about 0.3 s) is hidden, and after the first turn a kept socket is already open. Fish's own setup on a socket's first reply is not hidden: see [the kept TTS socket](#speaking). The LLM is usually the step that varies most from one turn to the next.
 
@@ -77,7 +77,7 @@ In normal use, scrubbing costs about 50 µs per token. Per-frame mic work stays 
 
 | Setting | Default | Faster | Trade-off |
 | --- | --- | --- | --- |
-| `FISH_TTS_MODEL` | `s3-pro` | | Already the fastest at the same price. On the voice app's socket the first audio came in about 0.9 s against 1.7 s for `s2.1-pro` at `normal`, and 0.52 s against 0.63 s at `balanced` (nine runs each, 2026-12-02) |
+| `FISH_TTS_MODEL` | `s3-pro` | | Already the fastest at the same price. On the voice app's socket the first audio came in about 0.9 s against 1.7 s for `s2.1-pro` at `normal`, and 0.52 s against 0.63 s at `balanced` (nine runs each, 2026-12-02). On a kept socket at `normal`, Fish took a median 0.30 s from the first text to the first audio, 0.55 s on the socket's first reply (six replies, 2026-12-03) |
 | `FISH_LATENCY` | `normal` | `balanced` | Fish quotes about 300 ms against about 500 ms to the first audio; in practice it was 400 ms against 650 to 800 ms. The voice can sound a little less polished |
 | `FISH_CHUNK_LENGTH` | `200` | `100`–`150` | Smaller chunks start sooner. Fish allows 100 to 300 on the cloud. Prosody across long sentences can suffer. No effect on `s3-pro`, which chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | lower | Allowed range 0 to 100 |
