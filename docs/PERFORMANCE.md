@@ -125,7 +125,7 @@ As Fish documents them in October 2026; check Fish's pricing page for today's nu
 | `FISH_VOICE_VAD_ENGINE` | `webrtc` | `silero` tells speech from clicks and noise better, for under 0.1 ms a frame. Listening and barge-in both use it |
 | `FISH_VOICE_AEC` | on | Leave it on. Barge-in waits out the speaker's bleed before it listens: `FISH_VOICE_AEC_BLEED_DELAY` (0.3 s) with echo cancellation, `FISH_VOICE_BLEED_DELAY` (0.9 s) without |
 | `FISH_VOICE_BARGE_JUDGE` | `local` | `fish` (with `FISH_VOICE_STT=fish-realtime`) lets Fish tell an "mm-hmm" from an interruption, so an acknowledgement no longer stops and restarts the reply. The cost is time: a real interruption stops the reply when Fish says so, usually 0.3 to 0.8 s after the gate trips, and the reply is not turned down meanwhile |
-| `FISH_VOICE_BARGE_JUDGE_WAIT` | `1.0` | With the Fish judge, the longest a reply plays on after the gate trips. Lower it if interruptions feel slow; too low and an "mm-hmm" stops the reply before Fish has said what it was |
+| `FISH_VOICE_BARGE_JUDGE_WAIT` | `1.0` | With the Fish judge, the longest the gate waits for Fish after it trips; with no word by then the reply goes on. An interruption stops when Fish calls it your turn, so this does not make one faster; lower, a wordless sound ends its wait sooner and the gate watches again |
 
 ### LLM
 
@@ -217,7 +217,7 @@ Lines worth watching:
 | `stt empty ...` / `stt gave_up ...` / `stt noise ...` | A streamed turn with no words in it, dropped on purpose. The text says how much audio was sent, if any |
 | `stt session opened, told N line(s)` / `stt context told Fish N new line(s)` | With `fish-realtime`: a new connection, told the conversation, or the open one reused and told only the new lines. An `opened` line on every turn means the connection is not being kept: see `stt session closed` for why |
 | `stt session closed: <reason>` | Why the kept connection closed: `no turn for 120 s` (idle), `the turn ended before Fish committed it`, `the conversation changed under it`, `Fish has a turn open that no one is reading` (after an interruption) or `it is near Fish's hour limit` |
-| `barge judge waiting ...` then `barge go_on ...` or `barge judged turn` | With `FISH_VOICE_BARGE_JUDGE=fish`: the gate tripped and asked Fish, which heard an acknowledgement (the reply went on) or an interruption. `barge judged no word from Fish in time` means it stopped at `FISH_VOICE_BARGE_JUDGE_WAIT` |
+| `barge judge waiting ...` then `barge go_on ...` or `barge judged turn` | With `FISH_VOICE_BARGE_JUDGE=fish`: the gate tripped and asked Fish, which heard an acknowledgement (the reply went on) or an interruption. `barge go_on Fish heard no word in time` means Fish said nothing by `FISH_VOICE_BARGE_JUDGE_WAIT` (a sound with no words, such as typing), so the reply went on |
 | `llm speculate hit` / `miss` / `dropped` | With the early reply on: the reply written ahead of time was used, replaced because the words changed, or thrown away |
 | `listen reject too_little_voice` | A sound too short to be a turn. If real words show up here, lower `FISH_VOICE_MIN_VOICED_FRAMES` |
 | `listen speech_start` right after `listen waiting for you`, with no one talking | Echo after the reply. Raise `FISH_VOICE_COOLDOWN` |

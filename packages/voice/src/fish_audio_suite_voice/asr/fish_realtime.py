@@ -729,11 +729,21 @@ class FishRealtimeSession:
                     return True  # stopping the reply is never wrong
                 return judged is not None and turn == judged
 
-            recent: list[BargeVerdict] = [
-                verdict
-                for at, verdict, turn in self._verdicts
-                if now - at <= within_s and counts(verdict, turn)
-            ]
+            recent: list[BargeVerdict] = []
+            for at, verdict, turn in self._verdicts:
+                if now - at > within_s:
+                    continue
+                if counts(verdict, turn):
+                    recent.append(verdict)
+                else:
+                    debug(
+                        "stt.judge {} of turn {} does not count: the speech starts at {:.0f} ms "
+                        "and Fish's turns started at {}",
+                        verdict,
+                        turn,
+                        speech_from_ms,
+                        [(n, round(at_ms)) for n, at_ms in self._starts[-4:]],
+                    )
             self._verdicts.clear()
         if "turn" in recent:
             return "turn"
