@@ -178,7 +178,7 @@ async def run_loop(c: VoiceCliConfig, *, resumed: SavedChat | None = None) -> in
     -------
     int
         2 when a key or the LLM model is missing, the playback sink, the voice
-        detector or Deepgram cannot be used, or the chat model is unusable.
+        detector or the streaming recogniser cannot be used, or the chat model is unusable.
         Otherwise the code from ``duplex_turns``.
 
     Notes
@@ -230,7 +230,7 @@ async def run_tui(c: VoiceCliConfig, *, debug: DebugLevel, resumed: SavedChat | 
     -------
     int
         2 when a key or the LLM model is missing, the playback sink, the voice detector
-        or Deepgram cannot be used, or the chat model is unusable. Otherwise the exit
+        or the streaming recogniser cannot be used, or the chat model is unusable. Otherwise the exit
         code of the session, which the app reports.
 
     Notes

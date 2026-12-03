@@ -1,4 +1,4 @@
-"""A turn streamed to Deepgram Flux, driven by a fake connection and a fake mic thread."""
+"""A turn streamed to a recogniser that ends turns itself, driven by a fake connection and a fake mic thread."""
 
 from __future__ import annotations
 
@@ -39,7 +39,6 @@ from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, FRAME_BYTES
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import (
     DEFAULT_BARGE_RMS,
-    DeepgramTune,
     ListenTune,
     SttProvider,
     SttTune,
@@ -47,14 +46,15 @@ from fish_audio_suite_voice.config.tune import (
 from fish_audio_suite_voice.session.cancel import StopFlag, never
 from fish_audio_suite_voice.session.events import EVENTS, Event, Interim
 
-CHUNK = BYTES_PER_S * 80 // 1000  # 80 ms of audio: the size Deepgram recommends
+CHUNK = BYTES_PER_S * 80 // 1000  # 80 ms of audio: the size the stream sends
 FRAME = b"\x01\x00" * (FRAME_BYTES // 2)
-STT = SttTune(provider="deepgram", deepgram=DeepgramTune(key="secret"))
+STT = SttTune(provider="fish-realtime")
+KEY = "secret"
 # Most tests are about the stream, so one voiced frame is enough to open it.
 ONE_VOICED = ListenTune(min_voiced_frames=1)
 
 
-class _FakeFlux:
+class _FakeStream:
     """A ``TurnStream`` that records what it is sent and answers from a script."""
 
     def __init__(
@@ -138,11 +138,11 @@ def _mic(
 
 
 def _run(
-    fake: _FakeFlux,
+    fake: _FakeStream,
     listen_fn: Callable[..., bool],
     *,
     stt: SttTune = STT,
-    fish_key: str = "",
+    fish_key: str = KEY,
     stop: StopFlag | None = None,
     carried: BargeIn | None = None,
     listen: ListenTune = ONE_VOICED,
@@ -172,14 +172,14 @@ def _events() -> tuple[list[Event], Callable[[], None]]:
     return seen, EVENTS.subscribe(seen.append)
 
 
-def test_a_turn_is_sent_as_it_is_spoken_and_ends_when_flux_says_so() -> None:
+def test_a_turn_is_sent_as_it_is_spoken_and_ends_when_the_recogniser_says_so() -> None:
     eighty_ms = CHUNK
     script = {
         eighty_ms: [TurnStarted("hel")],
         eighty_ms * 2: [TurnUpdate("hello there")],
         eighty_ms * 3: [TurnEnded("hello there", 0.8, "model")],
     }
-    fake = _FakeFlux(lambda total: script.get(total, []))
+    fake = _FakeStream(lambda total: script.get(total, []))
     seen, stop = _events()
     try:
         result = _run(fake, _mic(9))
@@ -190,14 +190,14 @@ def test_a_turn_is_sent_as_it_is_spoken_and_ends_when_flux_says_so() -> None:
     assert result.asr_ms >= 0.0
     assert result.trace_id
     assert [len(chunk) for chunk in fake.sent] == [eighty_ms] * 3  # 80 ms at a time
-    assert fake.forced == 0  # Flux decided; no need to ask
+    assert fake.forced == 0  # the recogniser decided; no need to ask
     assert fake.closed
     interim = [event.text for event in seen if isinstance(event, Interim)]
     assert interim == ["hel", "hello there"]  # the words as they arrived, once each
 
 
 def test_nothing_is_sent_while_waiting_for_speech() -> None:
-    fake = _FakeFlux()
+    fake = _FakeStream()
     stop = threading.Event()
     stop.set()  # a typed line, or quit, before anyone spoke
     result = _run(fake, _mic(0), stop=stop)
@@ -208,7 +208,7 @@ def test_nothing_is_sent_while_waiting_for_speech() -> None:
 
 def test_the_pre_roll_and_a_barge_prefix_are_handed_to_the_mic_side_first() -> None:
     seen: dict[str, Any] = {}
-    fake = _FakeFlux(lambda total: [TurnEnded("go on", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("go on", 0.9, "model")] if total >= CHUNK else [])
     clip = BargeIn(b"\x07\x00" * 480, None, DEFAULT_BARGE_RMS)
     result = _run(fake, _mic(3, seen=seen), carried=clip)
     assert isinstance(result, Transcript)
@@ -216,8 +216,8 @@ def test_the_pre_roll_and_a_barge_prefix_are_handed_to_the_mic_side_first() -> N
     assert isinstance(seen["tune"], ListenTune)
 
 
-def test_when_the_silence_limit_comes_first_flux_is_asked_to_end_the_turn() -> None:
-    fake = _FakeFlux(
+def test_when_the_silence_limit_comes_first_the_recogniser_is_asked_to_end_the_turn() -> None:
+    fake = _FakeStream(
         lambda total: [TurnUpdate("what time is it")] if total >= CHUNK else [],
         on_force=[TurnEnded("what time is it", 0.5, "manual")],
     )
@@ -228,11 +228,11 @@ def test_when_the_silence_limit_comes_first_flux_is_asked_to_end_the_turn() -> N
     assert sum(map(len, fake.sent)) == FRAME_BYTES * 4  # the leftover frame was flushed too
 
 
-def test_when_flux_never_answers_a_forced_end_the_words_so_far_are_used(
+def test_when_the_recogniser_never_answers_a_forced_end_the_words_so_far_are_used(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 0.05)
-    fake = _FakeFlux(lambda total: [TurnUpdate("tell me a joke")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnUpdate("tell me a joke")] if total >= CHUNK else [])
     result = _run(fake, _mic(3, local_end=True))
     assert isinstance(result, Transcript)
     assert result.text == "tell me a joke"
@@ -240,22 +240,21 @@ def test_when_flux_never_answers_a_forced_end_the_words_so_far_are_used(
 
 
 def test_a_turn_with_no_words_is_noise(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _FakeFlux(lambda total: [TurnEnded("  ", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("  ", 0.9, "model")] if total >= CHUNK else [])
     assert _run(fake, _mic(3)) == NoTurn("noise")
     monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 0.05)
-    assert _run(_FakeFlux(), _mic(3, local_end=True)) == NoTurn("noise")  # nothing came back at all
+    assert _run(_FakeStream(), _mic(3, local_end=True)) == NoTurn("noise")  # no reply at all
 
 
 def test_a_missing_key_and_a_refused_connection_are_fatal_but_an_outage_hands_over_the_speech() -> (
     None
 ):
-    no_key = SttTune(provider="deepgram", deepgram=DeepgramTune(key=""))
-    assert _run(_FakeFlux(), _mic(1), stt=no_key) == NoTurn("fatal")
-    assert _run(_FakeFlux(open_errors=[SttStreamError("HTTP 401", fatal=True)]), _mic(1)) == NoTurn(
-        "fatal"
-    )
-    outage = _run(_FakeFlux(open_errors=[SttStreamError("no route")]), _mic(3))
-    # Deepgram could not be reached once speech had started, so the batch recogniser takes
+    assert _run(_FakeStream(), _mic(1), fish_key="") == NoTurn("fatal")
+    assert _run(
+        _FakeStream(open_errors=[SttStreamError("HTTP 401", fatal=True)]), _mic(1)
+    ) == NoTurn("fatal")
+    outage = _run(_FakeStream(open_errors=[SttStreamError("no route")]), _mic(3))
+    # The recogniser could not be reached once speech had started, so the batch recogniser takes
     # over from the speech captured so far, and the first words are not lost.
     assert isinstance(outage, StreamFallback)
     assert outage.pcm.startswith(FRAME)
@@ -285,7 +284,7 @@ def test_an_outage_hands_over_the_frames_the_mic_was_still_passing_on() -> None:
         sink(tail, True)
         return False
 
-    outage = _run(_FakeFlux(open_errors=[SttStreamError("no route")]), listen)
+    outage = _run(_FakeStream(open_errors=[SttStreamError("no route")]), listen)
     assert isinstance(outage, StreamFallback)
     assert outage.pcm == FRAME * 3 + tail * 2
 
@@ -311,12 +310,12 @@ def test_a_turn_cancelled_while_the_mic_lets_go_still_closes_the_stream() -> Non
         released.wait(5)  # a mic thread slow to let go
         return False
 
-    fake = _FakeFlux(open_errors=[SttStreamError("no route")])
+    fake = _FakeStream(open_errors=[SttStreamError("no route")])
 
     async def go() -> None:
         turn = asyncio.create_task(
             stream_turn(
-                settings=RecogniserSettings(STT),
+                settings=RecogniserSettings(STT, fish_key=KEY),
                 listen=ONE_VOICED,
                 mic=ScriptedMic(),
                 quit_requested=threading.Event(),
@@ -337,15 +336,13 @@ def test_a_turn_cancelled_while_the_mic_lets_go_still_closes_the_stream() -> Non
 
 
 def test_nothing_is_connected_until_speech_starts_and_then_it_is_connected_once() -> None:
-    idle = _FakeFlux()
+    idle = _FakeStream()
     stop = threading.Event()
     stop.set()
     assert _run(idle, _mic(0), stop=stop) == NoTurn("stopped")
-    assert (
-        idle.opens == 0
-    )  # an idle connection would be closed by Deepgram, and sends nothing anyway
+    assert idle.opens == 0  # an idle connection may be closed, and sends nothing anyway
 
-    spoken = _FakeFlux(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
+    spoken = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
     assert isinstance(_run(spoken, _mic(3)), Transcript)
     assert spoken.opens == 1
 
@@ -354,27 +351,27 @@ def test_a_forced_end_with_no_turn_to_end_is_noise_straight_away_not_after_the_w
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 5.0)  # it must not wait this long
-    # Flux took the sound for no speech, so it answers ForceEndTurn with a warning, not an
+    # The recogniser took the sound for no speech, so it answers ForceEndTurn with a warning, not an
     # EndOfTurn, and its parser reads that warning as a dropped turn.
-    fake = _FakeFlux(on_force=[TurnDropped()])
+    fake = _FakeStream(on_force=[TurnDropped()])
     started = time.monotonic()
     assert _run(fake, _mic(3, local_end=True)) == NoTurn("noise")
     assert time.monotonic() - started < 2.0
     assert fake.forced == 1
 
 
-def test_an_error_from_flux_or_a_dropped_connection_mid_turn_means_listen_again() -> None:
-    erroring = _FakeFlux(
+def test_an_error_from_the_recogniser_or_a_dropped_connection_mid_turn_means_listen_again() -> None:
+    erroring = _FakeStream(
         lambda total: [StreamError("INTERNAL_SERVER_ERROR", "oops")] if total >= CHUNK else []
     )
     assert _run(erroring, _mic(3)) == NoTurn("again")
-    closing = _FakeFlux(lambda total: [None] if total >= CHUNK else [])  # Flux hangs up
+    closing = _FakeStream(lambda total: [None] if total >= CHUNK else [])  # the recogniser hangs up
     assert _run(closing, _mic(3)) == NoTurn("again")
 
 
 def test_the_mic_thread_is_stopped_once_the_turn_is_decided() -> None:
     stopped = threading.Event()
-    fake = _FakeFlux(lambda total: [TurnEnded("done", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("done", 0.9, "model")] if total >= CHUNK else [])
 
     def listen(
         _device: object,
@@ -484,40 +481,11 @@ def test_the_mic_gate_returns_false_when_it_is_stopped_before_any_speech(
     assert got == []
 
 
-def test_the_connection_goes_to_the_regional_endpoint_that_was_chosen() -> None:
-    from dataclasses import replace
-
-    urls: list[str] = []
-
-    def make(url: str, _key: str) -> _FakeFlux:
-        urls.append(url)
-        return _FakeFlux(open_errors=[SttStreamError("stop here")])
-
-    async def go(region: str) -> object:
-        return await stream_turn(
-            settings=RecogniserSettings(
-                replace(STT, deepgram=replace(STT.deepgram, region=region))
-            ),
-            listen=ONE_VOICED,
-            mic=ScriptedMic(),
-            quit_requested=threading.Event(),
-            stop=threading.Event(),
-            make_stream=make,
-            listen_fn=_mic(1),
-        )
-
-    for region in ("global", "eu"):
-        assert isinstance(asyncio.run(go(region)), StreamFallback)
-    assert urls[0].startswith("wss://api.deepgram.com/v2/listen?")
-    assert urls[1].startswith("wss://api.eu.deepgram.com/v2/listen?")
-    assert all("mip_opt_out=true" in url for url in urls)  # whichever region, nothing is kept
-
-
 def test_key_clicks_while_typing_open_no_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     install_detector(monkeypatch, lambda _frame: True)  # the clicks pass the voice detector
     clicks = ScriptedMic([level_frame(2000)] * 40)
     for typing, connects in ((True, 0), (False, 1)):
-        fake = _FakeFlux()
+        fake = _FakeStream()
         _run(fake, stream_utterance, mic=clicks, held=lambda typing=typing: typing)
         assert fake.opens == connects
 
@@ -525,7 +493,7 @@ def test_key_clicks_while_typing_open_no_connection(monkeypatch: pytest.MonkeyPa
 def test_a_knock_or_a_cough_is_dropped_before_anything_is_connected_or_sent() -> None:
     needs_voice = ListenTune(min_voiced_frames=4)
     for voiced in (False, [True, False, True, False, False]):  # no voice, or too little of it
-        fake = _FakeFlux()
+        fake = _FakeStream()
         assert _run(fake, _mic(5, local_end=True, voiced=voiced), listen=needs_voice) == NoTurn(
             "noise"
         )
@@ -543,7 +511,7 @@ def test_a_wrap_up_after_words_ends_the_turn_with_them() -> None:
             wrap_up.set()  # the user mutes once the words are in
         return []
 
-    fake = _FakeFlux(answers, on_force=[TurnEnded("Hello there.", 0.7, "forced")])
+    fake = _FakeStream(answers, on_force=[TurnEnded("Hello there.", 0.7, "forced")])
     result = _run(fake, _mic(6), wrap_up=wrap_up)
     assert isinstance(result, Transcript)
     assert result.text == "Hello there."
@@ -558,7 +526,7 @@ def test_a_wrap_up_before_any_words_is_a_stop() -> None:
             wrap_up.set()
         return []
 
-    fake = _FakeFlux(answers)
+    fake = _FakeStream(answers)
     assert _run(fake, _mic(6), wrap_up=wrap_up) == NoTurn("stopped")
     assert fake.forced == 0
 
@@ -566,14 +534,14 @@ def test_a_wrap_up_before_any_words_is_a_stop() -> None:
 def test_stopping_while_the_first_frames_are_held_is_not_noise() -> None:
     stop = threading.Event()
     stop.set()
-    fake = _FakeFlux()
+    fake = _FakeStream()
     result = _run(fake, _mic(2, voiced=False), listen=ListenTune(min_voiced_frames=4), stop=stop)
     assert result == NoTurn("stopped")
     assert fake.opens == 0
 
 
 def test_once_there_is_enough_voice_the_held_pre_roll_goes_first_and_in_order() -> None:
-    fake = _FakeFlux(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK * 2 else [])
+    fake = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK * 2 else [])
     pattern = [False, False, True, True, True, True]  # two quiet pre-roll frames, then speech
     result = _run(fake, _mic(6, voiced=pattern), listen=ListenTune(min_voiced_frames=3))
     assert isinstance(result, Transcript)
@@ -588,12 +556,12 @@ def test_the_audio_sent_is_saved_as_a_wav_only_when_a_folder_is_set(
 ) -> None:
     from dataclasses import replace
 
-    fake = _FakeFlux(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
     assert isinstance(_run(fake, _mic(3)), Transcript)
     assert not list(tmp_path.iterdir())  # nothing is written unless asked
 
     folder = tmp_path / "heard"
-    fake = _FakeFlux(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
     assert isinstance(_run(fake, _mic(3), stt=replace(STT, save_dir=str(folder))), Transcript)
     (saved,) = folder.glob("stt-*.wav")
     with wave.open(str(saved)) as clip:
@@ -602,7 +570,7 @@ def test_the_audio_sent_is_saved_as_a_wav_only_when_a_folder_is_set(
 
     blocked = tmp_path / "a-file"
     blocked.write_text("x")  # a folder cannot be made under a file: it warns and the turn goes on
-    fake = _FakeFlux(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
     result = _run(fake, _mic(3), stt=replace(STT, save_dir=str(blocked / "sub")))
     assert isinstance(result, Transcript)
 
@@ -613,7 +581,7 @@ def test_an_early_end_of_turn_and_a_resumed_turn_are_passed_on_as_they_happen() 
         CHUNK: [EagerTurnEnd("so I was"), TurnResumed(), EagerTurnEnd("so I was saying")],
         CHUNK * 2: [TurnEnded("so I was saying", 0.9, "model")],
     }
-    fake = _FakeFlux(lambda total: script.get(total, []))
+    fake = _FakeStream(lambda total: script.get(total, []))
     result = _run(
         fake,
         _mic(6),
@@ -628,7 +596,7 @@ def test_a_short_barge_in_clip_counts_as_speech_in_full_and_is_not_dropped_as_no
     # The interrupt gate already accepted 4 voiced frames, which is fewer than the 12 a fresh
     # utterance needs. The batch path credits them, and so must this one.
     prefix = FRAME * 5
-    fake = _FakeFlux(lambda total: [TurnEnded("stop", 0.9, "model")] if total >= CHUNK else [])
+    fake = _FakeStream(lambda total: [TurnEnded("stop", 0.9, "model")] if total >= CHUNK else [])
     result = _run(
         fake,
         _mic(5, voiced=[True, True, True, True, False]),
@@ -640,7 +608,7 @@ def test_a_short_barge_in_clip_counts_as_speech_in_full_and_is_not_dropped_as_no
 
 
 def test_a_short_clip_with_no_barge_in_is_still_dropped_as_noise() -> None:
-    fake = _FakeFlux()
+    fake = _FakeStream()
     result = _run(
         fake,
         _mic(5, voiced=[True, True, True, True, False], local_end=True),
@@ -650,12 +618,12 @@ def test_a_short_clip_with_no_barge_in_is_still_dropped_as_noise() -> None:
     assert fake.opens == 0
 
 
-def test_a_turn_with_no_words_from_flux_is_given_up_on_early_as_noise(
+def test_a_turn_with_no_words_from_the_recogniser_is_given_up_on_early_as_noise(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(streaming, "_NO_WORDS_S", 0.05)
     monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 5.0)  # it must not come to this
-    fake = _FakeFlux()  # taps: audio goes in, no words come back
+    fake = _FakeStream()  # taps: audio goes in, no words come back
     started = time.monotonic()
     assert _run(fake, _mic(3)) == NoTurn("noise")  # the mic is never ended: it gave up by itself
     assert time.monotonic() - started < 2.0
@@ -668,7 +636,7 @@ def test_a_turn_whose_words_arrive_in_time_is_not_given_up_on(
 ) -> None:
     monkeypatch.setattr(streaming, "_NO_WORDS_S", 0.3)
     script = {CHUNK: [TurnUpdate("hello")], CHUNK * 2: [TurnEnded("hello there", 0.9, "model")]}
-    fake = _FakeFlux(lambda total: script.get(total, []))
+    fake = _FakeStream(lambda total: script.get(total, []))
     result = _run(fake, _mic(6))
     assert isinstance(result, Transcript)
     assert result.text == "hello there"
@@ -711,9 +679,9 @@ def test_fish_realtime_connects_to_the_fish_base_with_the_fish_key_and_the_eager
 
     made: list[tuple[str, str]] = []
 
-    def make(url: str, key: str) -> _FakeFlux:
+    def make(url: str, key: str) -> _FakeStream:
         made.append((url, key))
-        return _FakeFlux(open_errors=[SttStreamError("stop here")])
+        return _FakeStream(open_errors=[SttStreamError("stop here")])
 
     async def go(fish_key: str = "", fish_base: str = "https://api.fish.audio") -> object:
         return await stream_turn(
@@ -752,7 +720,7 @@ def test_fish_realtime_connects_to_the_fish_base_with_the_fish_key_and_the_eager
 
 
 def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None:
-    fake = _FakeFlux(
+    fake = _FakeStream(
         on_audio=lambda sent: [TurnUpdate("mm-hmm"), TurnDropped()] if sent == CHUNK else []
     )
     events, stop_events = _events()
@@ -767,11 +735,11 @@ def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None
 def test_fish_realtime_keeps_the_local_silence_limit_behind_fishs_own_end_of_turn() -> None:
     def heard_tune(provider: SttProvider, frames: int) -> ListenTune:
         seen: dict[str, Any] = {}
-        fake = _FakeFlux(on_audio=lambda sent: [TurnEnded("hi", 1.0, "model")] if sent else [])
+        fake = _FakeStream(on_audio=lambda sent: [TurnEnded("hi", 1.0, "model")] if sent else [])
         _run(
             fake,
             _mic(6, seen=seen),
-            stt=SttTune(provider=provider, deepgram=DeepgramTune(key="k")),
+            stt=SttTune(provider=provider),
             listen=ListenTune(min_voiced_frames=1, end_silence_frames=frames),
             fish_key="k",
         )
@@ -780,7 +748,6 @@ def test_fish_realtime_keeps_the_local_silence_limit_behind_fishs_own_end_of_tur
     # 25 frames is 750 ms, and Fish needs about 1.3 s, so the limit is raised to 3 s.
     assert heard_tune("fish-realtime", 25).end_silence_frames == 100
     assert heard_tune("fish-realtime", 120).end_silence_frames == 120  # a longer one is kept
-    assert heard_tune("deepgram", 25).end_silence_frames == 25  # Flux answers well inside it
 
 
 def test_an_outage_hands_over_where_the_mic_was_read_up_to_so_nothing_is_lost() -> None:
@@ -802,7 +769,7 @@ def test_an_outage_hands_over_where_the_mic_was_read_up_to_so_nothing_is_lost() 
         return False
 
     outage = _run(
-        _FakeFlux(open_errors=[SttStreamError("no route")]), listen, mic=ScriptedMic([FRAME] * 3)
+        _FakeStream(open_errors=[SttStreamError("no route")]), listen, mic=ScriptedMic([FRAME] * 3)
     )
     assert isinstance(outage, StreamFallback)
     # Read from position 0, and the batch listen goes on right after the last frame handed
@@ -816,12 +783,12 @@ def test_a_mic_that_cannot_open_is_fatal_as_it_is_on_the_batch_path() -> None:
     def listen(*_args: object, **_kwargs: object) -> bool:
         raise PortAudioMissingError("no PortAudio")
 
-    fake = _FakeFlux()
+    fake = _FakeStream()
     assert _run(fake, listen) == NoTurn("fatal")
     assert fake.opens == 0
 
 
-class _LateWords(_FakeFlux):
+class _LateWords(_FakeStream):
     """Says speech started at once, and sends the turn's words only after ``delay_s``."""
 
     def __init__(self, delay_s: float | None) -> None:

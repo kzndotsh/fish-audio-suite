@@ -305,7 +305,6 @@ def test_the_voice_session_reports_through_events_and_never_writes_to_the_termin
     ("package", "extra"),
     [
         ("textual", "tui"),
-        ("websockets", "deepgram"),
         ("websockets", "fish-realtime"),
         ("pysilero-vad", "silero"),
     ],

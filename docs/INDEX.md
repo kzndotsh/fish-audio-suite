@@ -31,12 +31,12 @@ Every doc in this repository, what is in it, and who it is for. Start with the r
 | [README.md](../README.md) | What the project is, the three packages, and a quick start |
 | [packages/kit/README.md](../packages/kit/README.md) | The text helpers: every function group and its settings |
 | [packages/proxy/README.md](../packages/proxy/README.md) | The OpenAI-compatible server: the request field map, text options, retries and every setting |
-| [packages/voice/README.md](../packages/voice/README.md) | The library and `fish-voice`: LLM providers, characters, streaming, echo and barge-in, the full-screen app, Deepgram, the extras, the voice detectors, and every setting |
+| [packages/voice/README.md](../packages/voice/README.md) | The library and `fish-voice`: LLM providers, characters, streaming, echo and barge-in, the full-screen app, Fish realtime, the extras, the voice detectors, and every setting |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, the checks, docstrings, the public API, env-var names, versioning, releases and commits |
 | [SECURITY.md](../SECURITY.md) | Supported versions and how to report a vulnerability privately |
 | [AGENTS.md](../AGENTS.md) | The short list of rules for coding agents, with pointers to the docs above |
 | [examples/README.md](../examples/README.md) | Short runnable scripts: cleaning LLM text, captions, Fish errors, speaking to a file or a custom sink, streaming a reply, and the OpenAI SDK against the proxy |
-| [scripts/README.md](../scripts/README.md) | The developer tools in `scripts/`: comparing chat models and Fish voices, measuring a mic, comparing voice detectors on a recording, and trying Deepgram Flux |
+| [scripts/README.md](../scripts/README.md) | The developer tools in `scripts/`: comparing chat models and Fish voices, measuring a mic, and comparing voice detectors on a recording |
 | [.env.example](../.env.example) | Every setting, with its default |
 
 ## Keeping the docs true

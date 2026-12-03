@@ -77,7 +77,7 @@ class Heard:
         The transcript, or the typed text.
     asr_ms : float
         How long recognition took: the Fish ASR request, or from the last speech until
-        Deepgram's text was final. 0 for typed text.
+        the recogniser's text was final. 0 for typed text.
     at : float
         ``time.monotonic()`` when the event was made. Not part of equality.
     """

@@ -43,7 +43,7 @@ uv run --package fish-audio-suite-voice --extra cli fish-voice --smoke
 | `stdout` | Raw chunks on stdout |
 | `mpv` | Optional. Plays mp3 from stdin. Not required for the other sinks |
 
-Duplex is mic, then Fish ASR (or Deepgram Flux, see below), then an LLM, then one Fish turn. Settings are environment variables. Process env wins over `--env-file`. Without `--env-file`, `./.env` is read when it exists. See [Command line](#command-line) for the flags and exit codes.
+Duplex is mic, then Fish ASR (or Fish realtime, see below), then an LLM, then one Fish turn. Settings are environment variables. Process env wins over `--env-file`. Without `--env-file`, `./.env` is read when it exists. See [Command line](#command-line) for the flags and exit codes.
 
 `--debug` logs VAD, barge-in, Fish websocket metadata, and LLM metadata on stderr. What was said stays on stdout. To keep a whole run, set `FISH_VOICE_LOG_DIR=logs` (or pass `--log-dir logs`). Each run then writes a complete log there, with what you said and what the model answered, to a file only you can read.
 
@@ -311,25 +311,41 @@ While it runs, the app asks the sound card for a bigger playback buffer (`FISH_V
 
 ### Streaming speech recognition (Fish realtime)
 
-`FISH_VOICE_STT=fish-realtime` streams your speech to Fish's own realtime speech to text
-(`transcribe-stream-2`) on your Fish key, with no second account.
+By default `fish-voice` waits for a pause, then sends the whole utterance to Fish ASR. With
+`FISH_VOICE_STT=fish-realtime` it streams your speech to Fish's own realtime speech to text
+(`transcribe-stream-2`) while you talk instead, on your Fish key. Fish says for itself when you
+have finished, so there is no upload and transcribe step afterwards. The words also appear in
+the full-screen app as you say them.
 
 ```bash
 uv sync --extra fish-realtime     # or pip install 'fish-audio-suite-voice[fish-realtime]'
 FISH_VOICE_STT=fish-realtime fish-voice
 ```
 
-It runs the same way as the Deepgram path described next: no audio is sent until you speak, an
-outage hands that turn to Fish ASR, and a transcript is judged the same. What differs:
+What happens, and what leaves your machine:
 
-- Fish ends the turn from what you said and how you said it. There is no threshold to set, so
-  `FISH_VOICE_EOT_THRESHOLD` does nothing here, and any `FISH_VOICE_EAGER_EOT_THRESHOLD` above
-  0 turns Fish's early end of turn on.
+- Nothing is sent while the mic waits for you. The same voice detector as before decides when
+  speech starts, and then the first frames are held until there is as much voiced audio as the
+  batch path asks for (`FISH_VOICE_MIN_VOICED_FRAMES`), so a knock or a cough never leaves your
+  machine. Only then is audio sent, beginning with the held pre-roll so the first word is not
+  clipped. A barge-in sends its saved clip first. The audio goes to `FISH_BASE`.
+- Fish ends the turn from what you said and how you said it. There is no threshold to set, and
+  any `FISH_VOICE_EAGER_EOT_THRESHOLD` above 0 turns Fish's early end of turn on.
 - Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it
   judges not to be yours (noise, another voice) is dropped without an answer.
+- If Fish has returned no words 1.2 s after streaming starts, the turn is dropped as noise
+  straight away instead of being sent until you stop (a run of taps or knocks, for instance).
+  When Fish has said speech started, it gets 1.2 s more for its words first.
 - You can talk as long as you like. Fish cuts a turn at about 52 s of speech and starts a new
   one for the rest; the app joins the two, so you are answered once, when you have finished.
-- `FISH_VOICE_SILENCE_FRAMES` is raised to at least 3 s on this path. Fish ends a finished sentence about 1 s after you stop and waits about 2 s when you trail off, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
+- `FISH_VOICE_SILENCE_FRAMES` is still a limit, raised to at least 3 s on this path: if Fish has not ended the turn by then, it is asked to. Fish ends a finished sentence about 1 s after you stop and waits about 2 s when you trail off, so a shorter limit would end every turn first and Fish's judgment would never be used. Turns end a little later than with a short fixed silence; `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the reply earlier.
+- If Fish cannot be reached when you start speaking, that turn is heard with Fish ASR from
+  the speech already captured, with a warning, so nothing you said is lost. A refused key or a
+  missing `websockets` stops the app at the start instead (it is a base dependency of the
+  package, so only a broken install lacks it).
+- `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the model's reply early. Nothing is shown, spoken or
+  added to the history until Fish confirms the same words; if you carried on, or the words
+  differ, the early reply is thrown away and asked for again.
 - One connection serves the whole conversation. It opens when you first speak and stays open
   between turns, so later turns skip the connect. Only your speech is sent as audio; between
   turns the app sends keepalives and nothing else.
@@ -354,46 +370,7 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   hears and finishes over the reply without barge-in stopping it, such as a few said near its
   end, are your next turn: they are answered once the reply is over, and a lone "mm-hmm" is
   skipped. Words Fish finishes after the next listen began go in front of what you say next.
-- The `FISH_VOICE_DEEPGRAM_*` settings and the Deepgram privacy options do not apply. The audio
-  goes to `FISH_BASE`.
-
-### Streaming speech recognition (Deepgram)
-
-By default `fish-voice` waits for a pause, then sends the whole utterance to Fish ASR. With
-`FISH_VOICE_STT=deepgram` it streams your speech to [Deepgram's Flux](https://developers.deepgram.com/docs/flux/quickstart)
-while you talk instead. Flux says for itself when you have finished, so the reply starts
-sooner: there is no fixed silence to wait out and no upload and transcribe step afterwards. The
-words also appear in the full-screen app as you say them.
-
-```bash
-uv sync --extra deepgram          # or pip install 'fish-audio-suite-voice[deepgram]'
-export DEEPGRAM_API_KEY=...
-FISH_VOICE_STT=deepgram fish-voice
-```
-
-What happens, and what leaves your machine:
-
-- Nothing is sent while the mic waits for you. The same voice detector as before decides when
-  speech starts, and then the first frames are held until there is as much voiced audio as the
-  batch path asks for (`FISH_VOICE_MIN_VOICED_FRAMES`), so a knock or a cough never leaves your
-  machine. Only then is the connection opened and audio sent, beginning with the held pre-roll so
-  the first word is not clipped. A barge-in sends its saved clip first. (Deepgram
-  closes a connection that sits without audio, so none is held open while you are quiet.)
-- Every connection asks Deepgram not to keep the audio or the transcript (`mip_opt_out=true`).
-  `FISH_VOICE_DEEPGRAM_REGION` picks a regional endpoint that processes it in the EU, Australia or
-  India.
-- If Flux has returned no words 1.2 s after streaming starts, the turn is dropped as noise
-  straight away instead of being sent until you stop (a run of taps or knocks, for instance).
-  When the recogniser has said speech started, it gets 1.2 s more for its words first.
-- `FISH_VOICE_SILENCE_FRAMES` is still a limit: if Flux has not ended the turn by then, it is
-  asked to.
-- If Deepgram cannot be reached when you start speaking, that turn is heard with Fish ASR from
-  the speech already captured, with a warning, so nothing you said is lost. A missing key,
-  a refused key or a missing `websockets` stops the app at the start instead (it is a base dependency of the package, so only a broken install lacks it).
-- `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the model's reply early. Nothing is shown, spoken or
-  added to the history until Flux confirms the same words; if you carried on, or the words
-  differ, the early reply is thrown away and asked for again.
-- Fish's OpenAI-compatible realtime socket is not an alternative: it returns the transcript once, after a `commit`, with no words while you speak, and it refuses server-side voice detection. Fish's native realtime socket is one: see [Fish realtime](#streaming-speech-recognition-fish-realtime) below.
+- Fish's OpenAI-compatible realtime socket is not used: it returns the transcript once, after a `commit`, with no words while you speak, and it refuses server-side voice detection.
 - A transcript is judged exactly as a Fish one is: quit words, stray "mm-hmm" over a reply, and
   stale copies of the last line are dropped.
 - Only the PortAudio microphone path streams. Typed lines, mute and interrupt work as before.
@@ -419,7 +396,7 @@ A clip that ends with a full stop, a question mark, an exclamation mark or a sho
 - Quit words, mute, a typed line and Ctrl+C work while it waits. Mute closes the mic and drops the
   turn, and a muted mic is never reopened for a continuation.
 - The judgement reads English. Text in another language is judged by its punctuation alone.
-  Deepgram has its own turn detection, so the check does nothing with `FISH_VOICE_STT=deepgram`.
+  Fish realtime has its own turn detection, so the check does nothing with `FISH_VOICE_STT=fish-realtime`.
 - The log (`--debug`) shows `turn.extend` with the reason each time it waits for more.
 
 **Tone as context** (`FISH_VOICE_HEAR_TONE=1`, experimental, Fish speech recognition only).
@@ -458,7 +435,6 @@ arrives and brings it to `FISH_VOICE_LOUDNESS_TARGET_DB` (-18 dBFS while speakin
 | `cli` | the three above, plus `openrouter` |
 | `silero` | `pysilero-vad`, for `FISH_VOICE_VAD_ENGINE=silero` |
 | `tui` | `textual`, for `fish-voice --tui` |
-| `deepgram` | `websockets`, for `FISH_VOICE_STT=deepgram` (also a base dependency, so it adds nothing now) |
 | `fish-realtime` | `websockets`, for `FISH_VOICE_STT=fish-realtime` (the same) |
 
 `import fish_audio_suite_voice` works without them. The heavy imports happen inside the functions that need them.
@@ -494,7 +470,7 @@ To compare detectors on your own room and keyboard, record once and play it thro
 
 - `FISH_API_KEY`, `FISH_VOICE_ID`, the LLM key or the model is missing,
 - the playback sink cannot play a reply (`file`, an unknown name, or `mpv` not on `PATH`),
-- the voice detector cannot load, or Deepgram is chosen without its key,
+- the voice detector cannot load, or the streaming recogniser cannot be used,
 - `--prompt-file` cannot be read, or `--tui` is used without the `tui` extra,
 - `--resume` finds no chat, more than one, or a file it cannot read,
 - PortAudio is missing,
@@ -503,7 +479,7 @@ To compare detectors on your own room and keyboard, record once and play it thro
 
 ## Settings
 
-Every variable is read once at startup into frozen settings objects. A `FISH_VOICE_*`, `FISH_LLM_*` or Deepgram value that is not a number, not one of the listed words, or out of range is ignored with a warning on stderr, and the default is used. The Fish speech numbers in the Speech table are clamped into their range instead, and one that is not a number falls back to its default without a warning.
+Every variable is read once at startup into frozen settings objects. A `FISH_VOICE_*` or `FISH_LLM_*` value that is not a number, not one of the listed words, or out of range is ignored with a warning on stderr, and the default is used. The Fish speech numbers in the Speech table are clamped into their range instead, and one that is not a number falls back to its default without a warning.
 
 Required:
 
@@ -558,19 +534,15 @@ LLM:
 | `FISH_TTS_MOOD_LEAD`, `FISH_TTS_DROP_NARRATION` | off | See roleplay helpers |
 | `FISH_TTS_CUES` | `official` | `official` keeps only Fish's own cues and maps the rest to the nearest one (`[smiling]` becomes `[happy]`) or drops them. `free` sends every cue as written. Ignored with `drama-3`, which always gets them as written. See cues in replies |
 
-Speech recognition. See [Streaming speech recognition](#streaming-speech-recognition-deepgram).
+Speech recognition. See [Streaming speech recognition](#streaming-speech-recognition-fish-realtime).
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `deepgram` streams your speech to Deepgram Flux. `fish-realtime` streams it to Fish's realtime speech to text |
-| `DEEPGRAM_API_KEY` | none | Your Deepgram key. Required when `FISH_VOICE_STT=deepgram` |
-| `FISH_VOICE_DEEPGRAM_MODEL` | `flux-general-en` | `flux-general-multi` for ten languages. Only Flux models stream turns, so any other name uses the default |
-| `FISH_VOICE_DEEPGRAM_REGION` | `global` | `eu`, `au` or `in` to have Deepgram process the audio inside the European Union, Australia or India. A regional request fails instead of going elsewhere |
-| `FISH_VOICE_EOT_THRESHOLD` | `0.7` | How sure Flux must be that you have finished, 0.5 to 1. Higher waits a little longer and cuts in less often |
-| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | 0.3 to 0.9, and with Deepgram no higher than `FISH_VOICE_EOT_THRESHOLD`. Flux says when a turn is probably over a little before it is sure, and the reply starts being written then, held back until Flux confirms it. Saves about 150 to 250 ms, and costs 50 to 70 percent more model calls. See the streaming section |
+| `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `fish-realtime` streams your speech to Fish's realtime speech to text |
+| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | 0.3 to 0.9; any value turns it on. Fish says when a turn is probably over a little before it is sure, and the reply starts being written then, held back until Fish confirms it. Starts the reply sooner, and costs 50 to 70 percent more model calls. See the streaming section |
 | `FISH_VOICE_STT_TERMS` | unset | `fish-realtime` only. Comma-separated words to listen out for, such as names. At most 100, each at most 32 characters; others are dropped with a warning |
 | `FISH_VOICE_STT_IDLE` | `120` | `fish-realtime` only. Seconds without a turn before the connection kept open between turns is closed, since Fish bills it while open. `0` closes it after every turn. 0 to 3000 |
-| `FISH_VOICE_STT_SAVE_DIR` | unset | A folder. Each streamed turn's audio, as Deepgram was sent it, is saved there as a 16 kHz WAV, to find out why it heard nothing. Only for debugging: it writes your voice to disk |
+| `FISH_VOICE_STT_SAVE_DIR` | unset | A folder. Each streamed turn's audio, as the recogniser was sent it, is saved there as a 16 kHz WAV, to find out why it heard nothing. Only for debugging: it writes your voice to disk |
 
 Sounding more human. All off by default. See [Sounding more human](#sounding-more-human-opt-in).
 

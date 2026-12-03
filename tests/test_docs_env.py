@@ -40,7 +40,7 @@ ENV_EXAMPLE = ROOT / ".env.example"
 DEV_SH = ROOT / "packages" / "voice" / "dev.sh"
 
 ENV_NAME = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
-OURS = re.compile(r"^(FISH|OPENROUTER|OPENAI|EXPLABS|DEEPGRAM)_[A-Z0-9_]+$")
+OURS = re.compile(r"^(FISH|OPENROUTER|OPENAI|EXPLABS)_[A-Z0-9_]+$")
 SHELL_REF = re.compile(r"\$\{?(FISH_[A-Z0-9_]+)")
 TICKED = re.compile(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`")
 ENV_LINE = re.compile(r"^(#\s*)?([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=(.*)$", re.MULTILINE)

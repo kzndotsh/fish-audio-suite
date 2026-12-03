@@ -100,7 +100,6 @@
             fish-audio-suite-voice = [
               "cli"
               "tui"
-              "deepgram"
               "fish-realtime"
               "silero"
             ];

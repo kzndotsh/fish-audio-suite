@@ -60,8 +60,7 @@ __all__ = [
     "stream_turn",
 ]
 
-# Audio goes to the recogniser in pieces of about 80 ms, which Deepgram strongly recommends for
-# Flux. That is not a whole number of our 30 ms frames, so the audio is re-cut into exact pieces
+# Audio goes to the recogniser in pieces of about 80 ms. That is not a whole number of our 30 ms frames, so the audio is re-cut into exact pieces
 # of it as it is sent.
 _SEND_MS: Final = 80
 _SEND_BYTES: Final = BYTES_PER_S * _SEND_MS // MS_PER_S

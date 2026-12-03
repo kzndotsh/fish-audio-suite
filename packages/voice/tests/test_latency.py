@@ -23,7 +23,7 @@ def test_the_wait_after_the_last_word_adds_the_silence_to_the_first_audio() -> N
     snapshot = LatencySnapshot(first_audio_ms=900, end_wait_ms=360)
     assert snapshot.since_stop_ms == 1260
     assert "end_wait=360ms" in snapshot.log_line()
-    assert LatencySnapshot(first_audio_ms=900).since_stop_ms is None  # Flux ended the turn
+    assert LatencySnapshot(first_audio_ms=900).since_stop_ms is None  # Fish ended the turn
     assert LatencySnapshot(end_wait_ms=360).since_stop_ms is None  # no sound was heard
 
 

@@ -117,7 +117,7 @@ llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
 ```mermaid
 flowchart LR
     mic["microphone"] --> ear["mic cleanup: echo cancel, gain, noise suppression<br/>then voice detection"]
-    ear --> asr["Fish ASR<br/>or Deepgram Flux, streamed while you speak"]
+    ear --> asr["Fish ASR<br/>or Fish realtime, streamed while you speak"]
     asr --> llm["LLM<br/>OpenRouter, Experiential, or any OpenAI-compatible server"]
     llm --> kit["kit: scrub, cues, sentence cuts"]
     kit --> tts["Fish TTS websocket"]

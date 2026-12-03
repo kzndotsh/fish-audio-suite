@@ -10,7 +10,6 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
-from fish_audio_suite_voice.asr.deepgram import DEEPGRAM
 from fish_audio_suite_voice.asr.fish_realtime import FISH_REALTIME
 from fish_audio_suite_voice.asr.turn_stream import Recogniser, RecogniserSettings
 
@@ -21,7 +20,7 @@ __all__ = [
 ]
 
 RECOGNISERS: Final[Mapping[str, Recogniser]] = MappingProxyType(
-    {spec.name: spec for spec in (DEEPGRAM, FISH_REALTIME)}
+    {spec.name: spec for spec in (FISH_REALTIME,)}
 )
 
 

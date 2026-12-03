@@ -323,28 +323,6 @@ def _starts(monkeypatch: pytest.MonkeyPatch, c: VoiceCliConfig) -> int:
     return asyncio.run(run_loop(c))
 
 
-def test_choosing_deepgram_needs_its_key_and_its_extra(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from fish_audio_suite_voice.config.tune import DeepgramTune, SttTune
-
-    base = _configured(monkeypatch)
-    fish = replace(base, stt=SttTune(provider="fish"))
-    assert _starts(monkeypatch, fish) == ExitCode.OK  # the default needs nothing from Deepgram
-    assert "BLOCKER" not in capsys.readouterr().err
-    keyless = replace(base, stt=SttTune(provider="deepgram"))
-    assert _starts(monkeypatch, keyless) == ExitCode.FATAL
-    err = capsys.readouterr().err
-    assert "BLOCKER" in err
-    assert "DEEPGRAM_API_KEY" in err
-    ready = replace(base, stt=SttTune(provider="deepgram", deepgram=DeepgramTune(key="k")))
-    # websockets is installed in the test environment
-    assert _starts(monkeypatch, ready) == ExitCode.OK
-    monkeypatch.setattr("importlib.util.find_spec", lambda name, *_a: None)
-    assert _starts(monkeypatch, ready) == ExitCode.FATAL
-    assert "deepgram extra" in capsys.readouterr().err
-
-
 def test_choosing_fish_realtime_needs_only_its_extra(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
