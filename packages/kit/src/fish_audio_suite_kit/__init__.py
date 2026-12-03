@@ -81,6 +81,7 @@ from fish_audio_suite_kit.tts.cues import (
     official_cue,
     split_cues,
     strip_cue_tags,
+    trailing_cue_run,
     unclosed_cue_start,
 )
 from fish_audio_suite_kit.tts.cuts import (
@@ -238,6 +239,7 @@ __all__ = [
     "strip_cue_tags",
     "takes_directions",
     "trace_id_of",
+    "trailing_cue_run",
     "tts_hold_at",
     "unclosed_cue_start",
     "utf8_text",

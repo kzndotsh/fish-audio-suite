@@ -20,12 +20,15 @@ from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
     "CLEAR_CUE",
+    "MAX_CUE_RUN",
     "MoodCarry",
+    "cap_cue_runs",
     "last_emotion",
     "normalize_cues",
     "official_cue",
     "split_cues",
     "strip_cue_tags",
+    "trailing_cue_run",
     "unclosed_cue_start",
 ]
 
@@ -259,6 +262,86 @@ def split_cues(text: str) -> list[tuple[str, bool]]:
     if last < len(text):
         pieces.append((text[last:], False))
     return pieces
+
+
+# Bracketed cues in a row with no word between them that Fish is sent. A model that loses
+# its words can write nothing but cues, which are silent, for a whole reply.
+MAX_CUE_RUN: Final = 2
+
+
+def _has_word(piece: str) -> bool:
+    return any(ch.isalnum() for ch in piece)
+
+
+def trailing_cue_run(text: str) -> int:
+    """Return how many bracketed cues end ``text`` with no word after them.
+
+    Parameters
+    ----------
+    text : str
+        Model text, whole or the start of a reply still being written.
+
+    Returns
+    -------
+    int
+        The bracketed cues after the last word. Paired tags such as ``<whisper>`` and
+        punctuation neither count nor end the run. A cue still being written at the end
+        is left out, so it neither counts nor ends the run.
+
+    Examples
+    --------
+    >>> trailing_cue_run("Hi. [soft] [slow], [low]")
+    3
+    >>> trailing_cue_run("[soft] Hi.")
+    0
+    """
+    run = 0
+    for piece, is_cue in reversed(split_cues(text[: unclosed_cue_start(text)])):
+        if is_cue:
+            run += piece.startswith("[")
+        elif _has_word(piece):
+            break
+    return run
+
+
+def cap_cue_runs(text: str, *, before: str = "") -> str:
+    """Drop each bracketed cue past ``MAX_CUE_RUN`` in a row with no word between them.
+
+    Parameters
+    ----------
+    text : str
+        Shaped text, a whole reply or one chunk of a streamed one.
+    before : str, optional
+        Text already sent before ``text``. The cues that end it start the run.
+
+    Returns
+    -------
+    str
+        ``text`` with the extra cues removed and the spaces they leave inside it closed up.
+        Paired tags are kept.
+
+    Examples
+    --------
+    >>> cap_cue_runs("[low] [soft] [slow] [wet] Hello. [a] [b] [c]")
+    '[low] [soft] Hello. [a] [b]'
+    >>> cap_cue_runs("[c] Hi.", before="Well. [a] [b] ")
+    'Hi.'
+    """
+    run = trailing_cue_run(before)
+    kept: list[str] = []
+    for piece, is_cue in split_cues(text):
+        if is_cue and piece.startswith("["):
+            run += 1
+            if run > MAX_CUE_RUN:
+                continue
+        elif not is_cue and _has_word(piece):
+            run = 0
+        kept.append(piece)
+    capped = "".join(kept)
+    if len(capped) == len(text):
+        return text
+    # ``CueStyle.shape`` puts back the edge gap a neighbour needs.
+    return _DOUBLE_SPACE_RE.sub(" ", capped).strip(" \t")
 
 
 _PAIRED_TAG_FORMS: Final = tuple(form for tag in PAIRED_TAGS for form in (f"<{tag}>", f"</{tag}>"))

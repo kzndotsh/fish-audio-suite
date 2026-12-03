@@ -14,6 +14,7 @@ from fish_audio_suite_kit import (
     split_cues,
     strip_cue_tags,
     takes_directions,
+    trailing_cue_run,
     tts_hold_at,
 )
 from fish_audio_suite_kit.tts.cues import is_paren_cue
@@ -528,3 +529,28 @@ def test_strip_cue_tags_drops_paired_tags_too() -> None:
     assert strip_cue_tags("[calm] It is <emphasis>late</emphasis>, <whisper>shh</whisper>.") == (
         "It is late, shh."
     )
+
+
+@pytest.mark.parametrize("model", ["drama-3", "s3-pro", "s2.1-pro"])
+def test_a_reply_of_only_cues_sends_two_in_a_row(model: str) -> None:
+    # A model that lost its words wrote nothing but silent cues for a whole reply.
+    style = CueStyle.for_model(model, official=True, lead=False)
+    looped = "[sad] " * 3 + "[calm] [sad] " * 20
+    assert style.shape(looped) == "[sad] [sad]"
+    shaped = style.shape("[sad] [calm] [happy] Fine. [sad] [calm] [happy] [sad] Bye.")
+    assert shaped == "[sad] [calm] Fine. [sad] [calm] Bye."
+
+
+def test_a_cue_run_carries_from_the_text_before() -> None:
+    style = CueStyle.for_model("drama-3", official=False, lead=False)
+    assert style.shape("[slow] Hi.", before="Ok. [soft] [low] ", line_start=False) == "Hi."
+    assert style.shape("[slow] Hi.", before="Ok. [soft] ", line_start=False) == "[slow] Hi."
+
+
+def test_trailing_cue_run_counts_only_cues_after_the_last_word() -> None:
+    assert trailing_cue_run("") == 0
+    assert trailing_cue_run("[soft] [low]") == 2
+    # Paired tags and punctuation neither count nor end the run.
+    assert trailing_cue_run("Hi. [soft] <emphasis></emphasis> ... [low]") == 2
+    # A cue still being written neither counts nor ends the run.
+    assert trailing_cue_run("Hi [soft] [lo") == 1

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from fish_audio_suite_kit.tts.cues import normalize_cues
+from fish_audio_suite_kit.tts.cues import cap_cue_runs, normalize_cues
 from fish_audio_suite_kit.tts.dialogue import extract_quoted_speech
 from fish_audio_suite_kit.tts.scrub_tts import scrub_tts
 from fish_audio_suite_kit.tts.stream_holds import tts_hold_at
@@ -126,8 +126,9 @@ class CueStyle:
         -------
         str
             ``scrub_tts``, then ``extract_quoted_speech`` when ``dialogue_only``, then
-            ``normalize_cues``, each with this style's flags. An edge space that scrub kept
-            for a neighbour is still there.
+            ``normalize_cues``, each with this style's flags, then ``cap_cue_runs``, which
+            keeps at most ``MAX_CUE_RUN`` cues in a row, counting those that end ``before``.
+            An edge space that scrub kept for a neighbour is still there.
         """
         directed = self.mode == "directed"
         paired_tags = directed or self.paired_tags
@@ -150,6 +151,7 @@ class CueStyle:
             directed=directed,
             paired_tags=paired_tags,
         )
+        spoken = cap_cue_runs(spoken, before=before)
         # Scrub keeps the gap a neighbour needs (a space, even one it decoded from
         # ``&#160;``, or the tab after a removed "*"), and cue shaping strips it. At the
         # start of a line there is no word before it to part.
