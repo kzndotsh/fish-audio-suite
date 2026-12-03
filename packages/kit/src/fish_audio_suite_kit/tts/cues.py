@@ -265,7 +265,8 @@ def split_cues(text: str) -> list[tuple[str, bool]]:
 
 
 # Bracketed cues in a row with no word between them that Fish is sent. A model that loses
-# its words can write nothing but cues, which are silent, for a whole reply.
+# its words can write nothing but cues for a whole reply, which Fish reads as near silence.
+# Every bracketed cue counts, a sound effect or a break too: three in a row is a loop.
 MAX_CUE_RUN: Final = 2
 
 
@@ -326,6 +327,8 @@ def cap_cue_runs(text: str, *, before: str = "") -> str:
     '[low] [soft] Hello. [a] [b]'
     >>> cap_cue_runs("[c] Hi.", before="Well. [a] [b] ")
     'Hi.'
+    >>> cap_cue_runs("Hi [a] [b] [c].")
+    'Hi [a] [b].'
     """
     run = trailing_cue_run(before)
     kept: list[str] = []
@@ -333,6 +336,8 @@ def cap_cue_runs(text: str, *, before: str = "") -> str:
         if is_cue and piece.startswith("["):
             run += 1
             if run > MAX_CUE_RUN:
+                if kept and not kept[-1].strip():
+                    kept.pop()  # its space too, so a stop after it stays on the word
                 continue
         elif not is_cue and _has_word(piece):
             run = 0

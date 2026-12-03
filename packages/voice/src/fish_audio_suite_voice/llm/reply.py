@@ -19,6 +19,7 @@ from fish_audio_suite_kit import (
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.turn_stream import BargeJudge
 from fish_audio_suite_voice.capture.barge_in import BargeGate
+from fish_audio_suite_voice.capture.mic import KEPT_S
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
@@ -36,7 +37,13 @@ from fish_audio_suite_voice.session.events import (
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 from fish_audio_suite_voice.session.state import Chat, DuplexContext
 from fish_audio_suite_voice.tts.playback import PlaybackSink, SounddeviceSink, make_sink
-from fish_audio_suite_voice.tts.played_text import Unheard, heard_chars, heard_written, unheard
+from fish_audio_suite_voice.tts.played_text import (
+    Unheard,
+    as_recorded,
+    heard_chars,
+    heard_written,
+    unheard,
+)
 from fish_audio_suite_voice.tts.websocket import TtsResult
 
 __all__ = [
@@ -52,6 +59,9 @@ _HEARD_EVERY_S: Final = 0.1
 # The barge watch notices its stop flag within one mic poll (0.2 s). The join
 # waits that out, so the watch has stopped reading before the next listen starts.
 _BARGE_JOIN_S: Final = 1.0
+# How long the model may go on writing after the user stopped the voice. Well under the
+# mic's ``KEPT_S``, so the words said meanwhile are still there for the next listen.
+_FINISH_AFTER_CUT_S: Final = KEPT_S - 10
 # A reply that writes this many cues in a row with no word between them has stopped
 # talking: a model can fall into writing nothing but silent cues until its token limit.
 _CUE_LOOP_RUN: Final = 6
@@ -247,9 +257,13 @@ def _after_speech(
         result.bytes_played // 1000,
         " ".join(note for note in notes if note),
     )
-    stopped = result.cancelled and not ctx.turn_input.session.quit_requested.is_set()
+    stopped = (
+        result.cancelled
+        and not result.failed
+        and not ctx.turn_input.session.quit_requested.is_set()
+    )
     if record and stopped:
-        ctx.chat.history.add_reply(written, interrupted=False)
+        ctx.chat.history.add_reply(as_recorded(written), interrupted=False)
     elif record and (result.got_audio or not result.cancelled):
         # Fish was sent cues the model never wrote: the mood carried into each sentence and
         # the default lead. Kept, they would teach the model to open every reply the same way.
@@ -427,11 +441,14 @@ async def speak_reply(
 def _end_llm_when_tts_stops(task: asyncio.Future[TtsResult], llm_cancel: asyncio.Event) -> None:
     # A dead sink or a fatal Fish error ends the reply, so the model stops too. A
     # barge-in stops only the voice: the model writes the reply in full and it is
-    # recorded whole (quit sets ``llm_cancel`` itself). A Fish failure before any
-    # audio leaves the model running, and the finished reply is spoken afterwards on
-    # the whole-string path.
+    # recorded whole (quit sets ``llm_cancel`` itself), but for no more than
+    # ``_FINISH_AFTER_CUT_S``, because nothing reads the mic until the turn ends and the
+    # mic keeps only ``KEPT_S`` of audio. A Fish failure before any audio leaves the
+    # model running, and the finished reply is spoken afterwards on the whole-string path.
     if task.cancelled() or task.exception() is not None or task.result().fatal:
         llm_cancel.set()
+    elif task.result().cancelled:
+        asyncio.get_running_loop().call_later(_FINISH_AFTER_CUT_S, llm_cancel.set)
 
 
 async def stream_turn(

@@ -47,6 +47,28 @@ def _without_clear(text: str) -> str:
     return _CUE_SPAN_RE.sub(lambda m: " " if m.group().lower() == _CLEAR else m.group(), text)
 
 
+def as_recorded(written: str) -> str:
+    """Return a reply as the conversation records it when all of it is kept.
+
+    Parameters
+    ----------
+    written : str
+        The reply as the model wrote it, shaped for Fish.
+
+    Returns
+    -------
+    str
+        ``written`` without ``[clear]`` and with its spaces collapsed, as ``heard_written``
+        returns a reply that was heard in full.
+
+    Examples
+    --------
+    >>> as_recorded("[calm] Hi. [clear]  Bye.")
+    '[calm] Hi. Bye.'
+    """
+    return " ".join(_without_clear(written).split())
+
+
 def heard_chars(seconds: float, speed: float) -> int:
     """Return how many characters of a reply take ``seconds`` to speak.
 
@@ -359,7 +381,7 @@ def heard_written(written: str, heard: str) -> str:
     if not keys.startswith(heard_key):
         return strip_cue_tags(heard)
     cut = len(written) if count == len(keys) else _heard_end(written, origin, count)
-    return " ".join(_without_clear(written[:cut]).split())
+    return as_recorded(written[:cut])
 
 
 @dataclass(frozen=True, slots=True)

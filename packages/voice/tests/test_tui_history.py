@@ -915,20 +915,21 @@ def test_the_words_of_a_reply_not_heard_yet_are_dim_until_they_play() -> None:
     _drive(harness, scenario)
 
 
-def test_a_reply_talked_over_keeps_only_the_words_that_were_heard() -> None:
+def test_a_reply_talked_over_is_shown_whole_as_the_model_writes_on() -> None:
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(Heard("Name the cat", 0.0))
         harness.bus.emit(ReplyHeard(0))
-        harness.bus.emit(ReplyToken("Bart it is. Does he look like a Bart?"))
-        harness.bus.emit(ReplyHeard(14))
+        harness.bus.emit(ReplyToken("Bart it is. "))
+        harness.bus.emit(ReplyHeard(6))
         harness.bus.emit(BargedIn())
-        harness.bus.emit(ReplyHeard(40))  # the rest, spoken again after a false alarm
+        harness.bus.emit(ReplyToken("Does he look like a Bart?"))  # written after the cut
+        harness.bus.emit(ReplyHeard(2))  # the rest, spoken again after a false alarm
         await pilot.pause(0.1)
         live = _live(harness)[-1]
-        assert str(live.content) == "Bart it is.…"
-        assert _dim(live) == "…"  # only the mark of the cut: no unheard words left
+        assert str(live.content) == "Bart it is. Does he look like a Bart?"
+        assert _dim(live) == ""  # nothing dim: all of it is there to read
 
     _drive(harness, scenario)
 

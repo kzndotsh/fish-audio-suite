@@ -185,7 +185,7 @@ def test_square_brackets_are_never_read_as_markup() -> None:
     assert _drive(harness, scenario) == 0
 
 
-def test_a_reply_the_user_talks_over_ends_in_an_ellipsis() -> None:
+def test_a_reply_the_user_talks_over_has_no_cut_mark() -> None:
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
@@ -194,7 +194,8 @@ def test_a_reply_the_user_talks_over_ends_in_an_ellipsis() -> None:
         harness.bus.emit(Speaking())
         harness.bus.emit(BargedIn())
         await pilot.pause(0.1)
-        assert harness.messages() == ["you: hi", "ai: Well, let me think…"]
+        # Only the voice stopped: the reply is written out and kept whole.
+        assert harness.messages() == ["you: hi", "ai: Well, let me think"]
         await pilot.press("ctrl+q")
 
     assert _drive(harness, scenario) == 0

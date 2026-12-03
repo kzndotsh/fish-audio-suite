@@ -50,7 +50,7 @@ You get these without changing any settings.
 
 ### Listening
 
-- **One mic for the whole session.** The mic opens once. A reader thread cleans each frame and keeps the last 2 s, so the listen after a barge-in reads on from the frame after the clip that tripped it and loses no words.
+- **One mic for the whole session.** The mic opens once. A reader thread cleans each frame and keeps the last 30 s, so the listen after a barge-in reads on from the frame after the clip that tripped it and loses no words.
 - **Mic cleanup.** WebRTC's audio processor runs on every frame: a high-pass filter, automatic gain (`FISH_VOICE_AGC`) and noise suppression (`FISH_VOICE_NOISE_SUPPRESSION`, 18 dB), so a quiet voice reaches the detectors and speech recognition at a steady level.
 - **Echo cancellation.** While the bot talks, the same processor adds AEC3, which removes the bot's own voice from the mic. The barge-in gate can then listen 0.3 s into a reply instead of 0.9 s.
 - **Barge-in resume.** If a noise interrupts a reply and Fish hears no words in it (a cough, a tap, a lone "mm-hmm"), the reply picks up where it was cut, with the mood cue that was active.

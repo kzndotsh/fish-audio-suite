@@ -2,7 +2,7 @@
 
 A reader thread runs every frame through the session's ``EchoCanceller`` (gain,
 noise suppression, and echo cancellation while the speaker plays) and keeps
-about two seconds, so readers that take turns miss nothing.
+``KEPT_S`` seconds, so readers that take turns miss nothing.
 """
 
 from __future__ import annotations
@@ -23,16 +23,20 @@ from fish_audio_suite_voice.config.tune import AecTune
 from fish_audio_suite_voice.session.cancel import StopFlag
 
 __all__ = [
+    "KEPT_S",
     "Mic",
     "SessionMic",
 ]
 
 # How long a read waits for audio before it checks the stop flag again.
 _POLL_S: Final = 0.2
-# About two seconds, both of cleaned frames kept for readers and of PortAudio
-# blocks queued for the reader thread. Anything older is the past, so the
-# oldest makes room for the newest.
+# About two seconds of PortAudio blocks queued for the reader thread. Anything
+# older is the past, so the oldest makes room for the newest.
 _MAX_BACKLOG: Final = 2 * MS_PER_S // FRAME_MS
+#: Seconds of cleaned frames kept for readers. A barge-in lets the model finish
+#: its reply before the next listen reads on, so this covers that wait (about 1 MB).
+KEPT_S: Final = 30
+_KEPT_FRAMES: Final = KEPT_S * MS_PER_S // FRAME_MS
 
 
 class Mic(Protocol):
@@ -105,7 +109,7 @@ class SessionMic:
     Notes
     -----
     The input opens on the first read and stays open until ``close``. One
-    thread cleans every frame in order and keeps the last two seconds, so a
+    thread cleans every frame in order and keeps the last ``KEPT_S`` seconds, so a
     reader that starts late, or picks up where another stopped, misses
     nothing. Opening and closing it per read would lose the audio between
     readers, such as the start of the words that tripped a barge-in.
@@ -114,7 +118,7 @@ class SessionMic:
     def __init__(self, device: str | int | None = None, aec: EchoCanceller | None = None) -> None:
         self.device = device
         self.aec: EchoCanceller = aec if aec is not None else _no_aec()
-        self._ring: deque[bytes] = deque(maxlen=_MAX_BACKLOG)
+        self._ring: deque[bytes] = deque(maxlen=_KEPT_FRAMES)
         self._next = 0
         self._ready = threading.Condition()
         self._failure: Exception | None = None
@@ -147,7 +151,7 @@ class SessionMic:
             Ends the stream when set.
         since : int or None, optional
             The ``position`` to read from. None reads from now. A frame older than
-            the two seconds kept is skipped.
+            the ``KEPT_S`` seconds kept is skipped.
 
         Yields
         ------
@@ -190,7 +194,7 @@ class SessionMic:
         Parameters
         ----------
         since : int
-            A ``position``. Frames older than the two seconds kept are left out.
+            A ``position``. Frames older than the ``KEPT_S`` seconds kept are left out.
 
         Returns
         -------
