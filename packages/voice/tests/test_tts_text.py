@@ -891,3 +891,19 @@ def test_an_emphasis_mark_cut_from_its_word_is_not_spoken(
     streamed, whole = _streamed_and_whole(tokens, CueStyle(mode))
     assert streamed == whole
     assert streamed == expected
+
+
+def test_a_streamed_cue_run_sends_two_in_a_row() -> None:
+    tokens = [
+        "[low] ",
+        "[soft",
+        "] [slow] ",
+        "[wet] ",
+        "Hello there",
+        " friend. ",
+        "[a] [b]",
+        " [c] ",
+        "Bye.",
+    ]
+    streamed = stream_text(tokens, 24)
+    assert " ".join(streamed.split()) == "[low] [soft] Hello there friend. [a] [b] Bye."

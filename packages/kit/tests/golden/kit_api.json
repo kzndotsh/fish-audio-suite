@@ -106,6 +106,7 @@
     "strip_cue_tags",
     "takes_directions",
     "trace_id_of",
+    "trailing_cue_run",
     "tts_hold_at",
     "unclosed_cue_start",
     "utf8_text",
@@ -191,6 +192,7 @@
     "strip_base": "def(url: str) -> str",
     "strip_cue_tags": "def(text: str) -> str",
     "trace_id_of": "def(traceparent: str) -> str | None",
+    "trailing_cue_run": "def(text: str) -> int",
     "unclosed_cue_start": "def(text: str) -> int",
     "utf8_text": "def(text: str) -> str"
   }
