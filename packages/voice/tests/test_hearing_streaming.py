@@ -319,14 +319,54 @@ def test_an_acknowledgement_heard_over_the_reply_is_not_a_turn(
     assert asyncio.run(hear_line(ctx, "")).kind == "noise"
 
 
-def test_with_a_barge_in_clip_the_words_heard_over_the_reply_are_that_speech(
+def test_with_a_barge_in_clip_the_same_words_kept_over_the_reply_are_not_said_twice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = _stream_returns(monkeypatch, _turn())
-    shared = _SharedWithUnread("wait")
+    shared = _SharedWithUnread("What is the weather?")  # Fish's copy of the clip's speech
     ctx = replace(_ctx(provider="fish-realtime"), stt_turns=shared)
     ctx.turn_input.carry.keep(barge_clip(), None)
     heard = asyncio.run(hear_line(ctx, ""))
-    assert heard.text == "what is the weather"  # the clip's turn, streamed
+    assert heard.text == "what is the weather"  # the clip's turn, streamed, once
     assert calls[0]["carried"] is not None
-    assert shared.words == ""  # and the words are not answered twice
+    assert shared.words == ""
+
+
+class _SharedLateUnread(_SharedWithUnread):
+    """Has nothing when the listen begins, and words once it has heard."""
+
+    def __init__(self, words: str) -> None:
+        super().__init__("")
+        self.late = words
+        self.asked = 0
+
+    def take_unread(self) -> str:
+        self.asked += 1
+        if self.asked == 1:
+            return ""
+        words, self.late = self.late, ""
+        return words
+
+
+def test_words_kept_before_a_barge_in_go_in_front_of_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stream_returns(monkeypatch, _turn("what is the weather"))
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("one more thing"))
+    ctx.turn_input.carry.keep(barge_clip(), None)
+    heard = asyncio.run(hear_line(ctx, ""))
+    assert heard.text == "one more thing what is the weather"
+
+
+def test_words_fish_finished_while_the_listen_waited_go_in_front_of_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stream_returns(monkeypatch, _turn("what is the weather"))
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedLateUnread("hold on"))
+    assert asyncio.run(hear_line(ctx, "")).text == "hold on what is the weather"
+
+
+def test_kept_words_alone_are_the_turn_when_the_listen_hears_only_noise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stream_returns(monkeypatch, NoTurn("noise"))
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedLateUnread("hold on"))
+    assert asyncio.run(hear_line(ctx, "")).text == "hold on"

@@ -12,7 +12,7 @@ import functools
 import time
 from dataclasses import replace
 
-from fish_audio_suite_kit import is_asr_hallucination, split_cues
+from fish_audio_suite_kit import is_asr_hallucination, is_same_utterance, split_cues
 from fish_audio_suite_voice.asr.backends import recogniser
 from fish_audio_suite_voice.asr.outcome import Circumstances, HeardLine, heard_line
 from fish_audio_suite_voice.asr.result import (
@@ -93,9 +93,10 @@ async def hear_line(
     outcome: Transcript | NoTurn | None = None
     ended = opened
     # Words the recogniser committed while no turn was open: said over the reply without
-    # tripping barge-in, or going on as it ended. A barge-in clip already holds that speech.
-    unread = ctx.stt_turns.take_unread() if ctx.stt_turns is not None else ""
-    if unread and barge is None:
+    # tripping barge-in, or going on as it ended. With nothing else to hear, they are the turn.
+    unread = _take_unread(ctx)
+    only_unread = bool(unread) and barge is None
+    if only_unread:
         debug("listen.unread took {} words heard over the reply as the turn", len(unread.split()))
         outcome = Transcript(unread, started=time.perf_counter())
         if not quit_requested.is_set():
@@ -116,6 +117,11 @@ async def hear_line(
         outcome, ended = await _hear_batch(
             ctx, carried, stopper if wrap_up is None else any_of(stopper, wrap_up)
         )
+    if not only_unread:
+        # Words kept before a barge-in, or committed while this listen waited for speech, go
+        # first, so none is lost or answered on its own later.
+        held = " ".join(words for words in (unread, _take_unread(ctx)) if words)
+        outcome, only_unread = _with_unread(held, outcome)
     line = heard_line(
         outcome,
         Circumstances(
@@ -124,13 +130,38 @@ async def hear_line(
             opened=opened,
             ended=ended,
             repeat_window_s=ctx.config.repeat_window_s,
-            unread=bool(unread) and barge is None,
+            unread=only_unread and barge is None,
         ),
         quit_requested=quit_requested,
     )
     if line.kind != "line":
         drop_speculation(ctx.chat)  # no turn to answer, so a reply started for one is no use
     return line
+
+
+def _take_unread(ctx: DuplexContext) -> str:
+    return ctx.stt_turns.take_unread() if ctx.stt_turns is not None else ""
+
+
+def _with_unread(held: str, outcome: Transcript | NoTurn) -> tuple[Transcript | NoTurn, bool]:
+    """Put words heard while no turn was open in front of what the listen heard.
+
+    Returns
+    -------
+    tuple of (Transcript or NoTurn) and bool
+        The outcome, and whether its words are only the held ones.
+    """
+    if not held:
+        return outcome, False
+    if isinstance(outcome, Transcript):
+        if is_same_utterance(held, outcome.text):  # the same speech, heard twice
+            return outcome, False
+        debug("listen.unread put {} earlier words before the turn", len(held.split()))
+        return replace(outcome, text=f"{held} {outcome.text}"), False
+    if outcome.reason in ("noise", "again"):
+        debug("listen.unread took {} words heard with no turn open", len(held.split()))
+        return Transcript(held, started=time.perf_counter()), True
+    return outcome, False  # stopped, quit or fatal: no turn to answer
 
 
 def _recogniser_settings(ctx: DuplexContext) -> RecogniserSettings:

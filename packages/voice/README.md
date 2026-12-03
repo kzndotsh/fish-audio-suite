@@ -353,7 +353,7 @@ outage hands that turn to Fish ASR, and a transcript is judged the same. What di
   the reply a little later than with `local` (the default), which stops it at once. Words Fish
   hears and finishes over the reply without barge-in stopping it, such as a few said near its
   end, are your next turn: they are answered once the reply is over, and a lone "mm-hmm" is
-  skipped.
+  skipped. Words Fish finishes after the next listen began go in front of what you say next.
 - The `FISH_VOICE_DEEPGRAM_*` settings and the Deepgram privacy options do not apply. The audio
   goes to `FISH_BASE`.
 
