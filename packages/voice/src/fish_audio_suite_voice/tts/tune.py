@@ -57,7 +57,7 @@ class TtsTune:
     Attributes
     ----------
     latency : {"normal", "balanced", "low"}
-        Fish's latency mode. ``low`` is sent as ``balanced``, the fastest the SDK accepts.
+        Fish's latency mode. ``low`` is faster on ``s3-pro`` only.
     speed : float
         Speaking rate, kept in 0.5 to 2.
     sample_rate : int

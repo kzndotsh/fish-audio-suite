@@ -84,7 +84,7 @@ In normal use, scrubbing costs about 50 µs per token. Per-frame mic work stays 
 | `FISH_SAMPLE_RATE` | `44100` | `24000` | About 45% less audio over the wire. Fish documents no difference in time to first audio |
 
 > [!NOTE]
-> `FISH_LATENCY=low` is a real, faster mode on `s3-pro` only. On the voice path, 2026-12-02, nine replies each: `s3-pro` first audio median 475 ms at `low` against 540 ms at `balanced`; `s2.1-pro` 618 against 613 ms, no change. `s3-pro-free` refuses `low`.
+> `FISH_LATENCY=low` is a real, faster mode on `s3-pro` only. On the voice path, 2026-12-02, nine replies each: `s3-pro` first audio median 475 ms at `low` against 540 ms at `balanced`; `s2.1-pro` 618 against 613 ms, no change. Fish says `low` is not available on `s3-pro-free`; it is accepted there, and three tries each gave about 850–920 ms at `low` against 930–1010 ms at `balanced`.
 
 ### Fish speech-to-text
 
