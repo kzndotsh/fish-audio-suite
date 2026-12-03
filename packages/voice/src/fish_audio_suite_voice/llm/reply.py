@@ -385,7 +385,7 @@ async def speak_reply(
     started: float,
     trace_id: str | None,
 ) -> tuple[LatencySnapshot, ExitCode | None]:
-    """Speak a finished reply through one TTS turn on a private loop.
+    """Speak a finished reply through one TTS turn on the TTS loop.
 
     ``reply`` is the model's text, or the rest of a reply a false barge-in cut off. That
     rest is not recorded again: the reply it came from was recorded whole.
