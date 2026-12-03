@@ -228,6 +228,21 @@ def test_turn_failure_classifies_socket_validation_and_groups() -> None:
         cancel=cancel,
     )
     assert socket.retry is True
+    unknown_voice = turn_failure(
+        WebSocketError("WebSocket stream failed: Reference not found"),
+        sent_text="hello",
+        got_audio=False,
+        cancel=cancel,
+    )
+    assert unknown_voice.retry is False
+    assert unknown_voice.error_message == "WebSocket stream failed: Reference not found"
+    busy = turn_failure(
+        WebSocketError("WebSocket stream failed: Max concurrency reached"),
+        sent_text="hello",
+        got_audio=False,
+        cancel=cancel,
+    )
+    assert busy.retry is True
     invalid = turn_failure(
         ValidationError("bad voice"),
         sent_text="hello",
