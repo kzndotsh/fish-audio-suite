@@ -69,7 +69,7 @@ DEFAULT_STT: Final[SttProvider] = "fish"
 # listed in ``asr.backends.RECOGNISERS``, which a test keeps this in step with.
 STREAMING_STT_PROVIDERS: Final[tuple[SttProvider, ...]] = ("fish-realtime",)
 STT_PROVIDERS: Final[tuple[SttProvider, ...]] = (DEFAULT_STT, *STREAMING_STT_PROVIDERS)
-# The early end of turn: 0 is off, else this range and no higher than the end of turn.
+# The early end of turn: 0 is off, else this range.
 _EAGER_EOT_OFF: Final = 0.0
 _EAGER_EOT_LO: Final = 0.3
 _EAGER_EOT_HI: Final = 0.9
