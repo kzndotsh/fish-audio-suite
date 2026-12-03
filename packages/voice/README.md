@@ -16,9 +16,9 @@ tts = FishSpeaker(api_key=key, voice_id=voice_id)
 result = tts.speak("Hello there.", FileSink(Path("turn.wav")))
 ```
 
-`speak` runs the websocket on a private thread and event loop, so it is safe under `asyncio.run` or `to_thread`. Retry of 429 and 5xx happens only before the first audio byte. There is no default `voice_id`.
+`speak` runs the websocket on a thread and event loop of its own, shared by every turn of the process so the socket can stay open, and so it is safe under `asyncio.run` or `to_thread`. Retry of 429, 5xx and a dropped socket happens only before the first audio byte. An error event from Fish about the request itself (an unknown voice id, say) fails the turn at once and is retried only when it is about concurrency. A barge-in or a failure closes the socket, and the next turn opens a new one. There is no default `voice_id`.
 
-`FishSpeaker(api_key=..., voice_id=..., model=..., tune=TtsTune(...), cue_style=..., base_url=...)` takes the Fish TTS settings as one `TtsTune` (latency, speed, sample rate, sampling, chunking, volume, the cut window, and the fade and loudness applied before the sink); `TtsTune.from_env()` reads them from the `FISH_*` variables below. The audio format is the sink's: a sink may set `audio_format` (`pcm`, `wav`, `mp3` or `opus`), the shipped ones do (`mp3` for `MpvSink`, `pcm` for the rest), and a sink without it is sent 16-bit mono PCM. `speak(text, sink, *, cancel=None, on_first_audio=None, trace_headers=None)` takes `cancel` (a `threading.Event`) and the turn's `traceparent` header by keyword. An error the sink raises (opening, writing or closing) is raised from `speak`; a Fish failure is not. The returned `TtsResult` carries `error`, a kit error such as `FishAuthError` (401, 402, 403), `FishRateLimitError` (429) or `FishUpstreamError` (5xx), when the turn failed with a status; `error_status` and `error_message` stay for display. `failed` says whether Fish failed the turn (a status, or a message for a dropped socket), and `fatal` whether the failure is the key's, which no later turn can pass. Its timings use the names of `fish_audio_suite_voice.session.latency.LatencySnapshot`, the record of one `fish-voice` turn: `tts_first_text_ms` (TTS start to the first text sent to Fish) and `tts_first_audio_ms` (TTS start to the first audio from Fish, Fish's time-to-first-audio). `speak_stream(deltas, sink, ...)` does the same for a token stream while the model is still writing. Both shape the text for Fish with the speaker's `cue_style`, a kit `CueStyle` (by default `CueStyle.for_model(model, official=False, lead=False)`: cues as written, or directions as written for `drama-3`). `speak_shaped(text, sink, ...)` speaks a reply you already shaped with that style, so it is not shaped twice. The package root exports the types its signatures use: `FishSpeaker`, `TtsTune`, `TtsResult`, `PlaybackSink`, `PlaybackKind`, `make_sink`, the four sinks (`SounddeviceSink`, `FileSink`, `StdoutSink`, `MpvSink`), `BargeGate` with `Mic` (the microphone protocol it reads from), `EchoCanceller`, `DuplexSession` with `TurnSignals` (the type of its `turn`), `ChatBackend`, `ListenTune`, `BargeTune`, `AecTune`, `LlmTune` and `PortAudioMissingError`, and `load_dotenv(path)`, which copies a `.env` file into `os.environ` without replacing a variable already set, as the examples do. Each module lists its own exports in `__all__`.
+`FishSpeaker(api_key=..., voice_id=..., model=..., tune=TtsTune(...), cue_style=..., base_url=...)` takes the Fish TTS settings as one `TtsTune` (latency, speed, sample rate, sampling, chunking, volume, the cut window, and the fade and loudness applied before the sink); `TtsTune.from_env()` reads them from the `FISH_*` variables below. The audio format is the sink's: a sink may set `audio_format` (`pcm`, `wav`, `mp3` or `opus`), the shipped ones do (`mp3` for `MpvSink`, `pcm` for the rest), and a sink without it is sent 16-bit mono PCM. `speak(text, sink, *, cancel=None, on_first_audio=None, trace_headers=None)` takes `cancel` (a `threading.Event`) and the turn's `traceparent` header by keyword. The header goes out when a turn opens a socket: the speaker keeps the socket open after a turn Fish finished, so the next turn reuses it and starts sooner. An error the sink raises (opening, writing or closing) is raised from `speak`; a Fish failure is not. The returned `TtsResult` carries `error`, a kit error such as `FishAuthError` (401, 402, 403), `FishRateLimitError` (429) or `FishUpstreamError` (5xx), when the turn failed with a status; `error_status` and `error_message` stay for display. `failed` says whether Fish failed the turn (a status, or a message for a dropped socket), and `fatal` whether the failure is the key's, which no later turn can pass. Its timings use the names of `fish_audio_suite_voice.session.latency.LatencySnapshot`, the record of one `fish-voice` turn: `tts_first_text_ms` (TTS start to the first text sent to Fish) and `tts_first_audio_ms` (TTS start to the first audio from Fish, Fish's time-to-first-audio). `speak_stream(deltas, sink, ...)` does the same for a token stream while the model is still writing. Both shape the text for Fish with the speaker's `cue_style`, a kit `CueStyle` (by default `CueStyle.for_model(model, official=False, lead=False)`: cues as written, or directions as written for `drama-3`). `speak_shaped(text, sink, ...)` speaks a reply you already shaped with that style, so it is not shaped twice. The package root exports the types its signatures use: `FishSpeaker`, `TtsTune`, `TtsResult`, `PlaybackSink`, `PlaybackKind`, `make_sink`, the four sinks (`SounddeviceSink`, `FileSink`, `StdoutSink`, `MpvSink`), `BargeGate` with `Mic` (the microphone protocol it reads from), `EchoCanceller`, `DuplexSession` with `TurnSignals` (the type of its `turn`), `ChatBackend`, `ListenTune`, `BargeTune`, `AecTune`, `LlmTune` and `PortAudioMissingError`, and `load_dotenv(path)`, which copies a `.env` file into `os.environ` without replacing a variable already set, as the examples do. Each module lists its own exports in `__all__`.
 
 ```bash
 cp .env.example .env
@@ -194,7 +194,7 @@ to the model, and `FISH_LLM_REFERER`, `FISH_LLM_TITLE`, `FISH_LLM_CATEGORIES` se
 ### Streaming the reply
 
 By default the reply is spoken after the model finishes. Set `FISH_VOICE_STREAM_TTS=1` to speak
-while the model is still writing. The Fish socket opens with the request and the first
+while the model is still writing. The Fish turn starts with the request and the first
 sentence is flushed at once, so audio starts about when that sentence is done instead of when
 the whole reply is. The socket then gets one more flush at the end.
 
@@ -384,7 +384,7 @@ What happens, and what leaves your machine:
   asked to.
 - If Deepgram cannot be reached when you start speaking, that turn is heard with Fish ASR from
   the speech already captured, with a warning, so nothing you said is lost. A missing key,
-  a refused key or a missing `deepgram` extra stops the app at the start instead.
+  a refused key or a missing `websockets` stops the app at the start instead (it is a base dependency of the package, so only a broken install lacks it).
 - `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the model's reply early. Nothing is shown, spoken or
   added to the history until Flux confirms the same words; if you carried on, or the words
   differ, the early reply is thrown away and asked for again.
@@ -453,8 +453,8 @@ arrives and brings it to `FISH_VOICE_LOUDNESS_TARGET_DB` (-18 dBFS while speakin
 | `cli` | the three above, plus `openrouter` |
 | `silero` | `pysilero-vad`, for `FISH_VOICE_VAD_ENGINE=silero` |
 | `tui` | `textual`, for `fish-voice --tui` |
-| `deepgram` | `websockets`, for `FISH_VOICE_STT=deepgram` |
-| `fish-realtime` | `websockets`, for `FISH_VOICE_STT=fish-realtime` |
+| `deepgram` | `websockets`, for `FISH_VOICE_STT=deepgram` (also a base dependency, so it adds nothing now) |
+| `fish-realtime` | `websockets`, for `FISH_VOICE_STT=fish-realtime` (the same) |
 
 `import fish_audio_suite_voice` works without them. The heavy imports happen inside the functions that need them.
 
@@ -489,7 +489,7 @@ To compare detectors on your own room and keyboard, record once and play it thro
 
 - `FISH_API_KEY`, `FISH_VOICE_ID`, the LLM key or the model is missing,
 - the playback sink cannot play a reply (`file`, an unknown name, or `mpv` not on `PATH`),
-- the voice detector cannot load, or Deepgram is chosen without its key or extra,
+- the voice detector cannot load, or Deepgram is chosen without its key,
 - `--prompt-file` cannot be read, or `--tui` is used without the `tui` extra,
 - `--resume` finds no chat, more than one, or a file it cannot read,
 - PortAudio is missing,
@@ -520,7 +520,7 @@ Speech:
 | `FISH_VOLUME` | `0` (dB) |
 | `FISH_TEMPERATURE`, `FISH_TOP_P` | `0.7`, `0.7`. 0 to 1. `s3-pro` accepts them and sets its own |
 | `FISH_REPETITION_PENALTY` | `1.2` |
-| `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's websocket refuses more than 300. `s3-pro` chunks by itself |
+| `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's `TTSConfig` refuses more than 300. `s3-pro` chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50`. 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` |
 | `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language |

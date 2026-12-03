@@ -14,7 +14,7 @@ A turn starts when you stop talking and ends when you hear the first word of the
 | First sentence written | about 0.2 s | The model's tokens per second |
 | Fish text-to-speech first audio | about 0.4 s | `FISH_LATENCY` |
 
-The Fish websocket opens while the LLM is still thinking, so its setup time (about 0.3 s) is hidden. The LLM is usually the step that varies most from one turn to the next.
+The Fish websocket opens while the LLM is still thinking, so its connect time (about 0.3 s) is hidden, and after the first turn a kept socket is already open. Fish's own setup on a socket's first reply is not hidden: see [the kept TTS socket](#speaking). The LLM is usually the step that varies most from one turn to the next.
 
 With `FISH_VOICE_STT=deepgram` the first two rows change. Your speech is recognised while you talk, so there is no clip to upload, and Deepgram Flux decides when you have finished instead of waiting out the full silence. If Flux is not sure by the silence limit, the app asks it to end the turn. In our logs the `asr` step took 0.6 to 1.1 s, and the slower turns were the ones the silence limit ended. `FISH_VOICE_EAGER_EOT_THRESHOLD` goes further and starts the model on Flux's early guess, which saves roughly another 150 to 250 ms for about 50 to 70 percent more model calls.
 
@@ -60,7 +60,7 @@ You get these without changing any settings.
 
 - **Warm connections.** The ASR and LLM clients keep idle connections open for 120 s, so a new turn skips the TLS handshake. The httpx default of 5 s is shorter than the gap between turns, so every turn used to reconnect. On a live run this cut ASR from about 0.3–0.7 s to about 0.2 s, and the LLM's first token from about 1.0 s to about 0.5 s.
 - **Latency routing.** On OpenRouter, every request sends `provider.sort: "latency"`, so a model served by several providers goes to the one with the fastest first token.
-- **Retries only where they help.** A rate-limited (429) LLM request is retried once, after the provider's `Retry-After` (up to 15 s) or about 1 s, but not when the account's quota is exhausted. Fish retries 429 and 5xx errors only before the first audio byte, so a retry never replays words you already heard.
+- **Retries only where they help.** A rate-limited (429) LLM request is retried once, after the provider's `Retry-After` (up to 15 s) or about 1 s, but not when the account's quota is exhausted. Fish retries 429 and 5xx errors, and an error event only when it is about concurrency, and only before the first audio byte, so a retry never replays words you already heard.
 
 ### Text processing
 
@@ -196,7 +196,7 @@ turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · ttft 0
 - **first audio:** from the end of your speech to the first sound, not counting the end-of-speech silence. This is the wait you feel.
 - **asr:** Fish speech-to-text.
 - **ttft:** time to first token, from the model request to its first token.
-- **tts first audio:** from opening the Fish socket to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
+- **tts first audio:** from the start of the TTS turn (which opens the Fish socket unless one is kept from the last turn) to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
 - **total:** until the reply finished playing.
 
 When the session ends, one line sums up all its turns: the middle value (p50) and the slow one in ten (p90) of each wait. With `--debug` it is the `session summary` log line instead.
@@ -222,6 +222,7 @@ Lines worth watching:
 | `listen reject too_little_voice` | A sound too short to be a turn. If real words show up here, lower `FISH_VOICE_MIN_VOICED_FRAMES` |
 | `listen speech_start` right after `listen waiting for you`, with no one talking | Echo after the reply. Raise `FISH_VOICE_COOLDOWN` |
 | `asr skip backchannel` / `hallucination` | A clip was dropped after transcription, on purpose |
+| `tts.socket opened` / `reused` / `the reused one had closed, opening another` | Whether the turn used the Fish socket kept from the last one. `opened` on every turn means it is not being kept (a barge-in or error closes it); the last line is a kept socket Fish had closed, replaced before any audio |
 | `llm stream_end ... provider=X` | Which provider served the reply |
 | `listen cooldown frames=... speech_like=N start_needs=M` | What the mic heard during the cooldown after a reply. `speech_like` counts frames loud and voiced enough to start a turn. If it stays well under `start_needs` on every reply, the bot's echo never comes close, and a shorter `FISH_VOICE_COOLDOWN` is safe on this setup |
 | `llm stream_end ... cached=N` | How many prompt tokens the provider read from its cache. 0 on every turn means the cache is not being used |

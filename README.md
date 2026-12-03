@@ -27,7 +27,7 @@ llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
 
 > • <img height="14" src="https://octicons-col.vercel.app/typography/22D3EE"> **[`kit`](packages/kit/README.md)**: Pure text. Cue tags, markdown and thought scrubbing, sentence cuts, caption files, the Fish error types. No network, no audio, no dependencies. Reach for it when you build your own Fish client and want the text handling right.<br />
 > • <img height="14" src="https://octicons-col.vercel.app/server/22D3EE"> **[`proxy`](packages/proxy/README.md)**: An OpenAI-compatible speech and transcription server in front of Fish, on `127.0.0.1:8849`. Reach for it with Open WebUI, or any app that already speaks the OpenAI audio API.<br />
-> • <img height="14" src="https://octicons-col.vercel.app/comment-discussion/22D3EE"> **[`voice`](packages/voice/README.md)**: One Fish websocket per turn, playback sinks, and `fish-voice`. Reach for it when you want to talk to a model, or play one Fish turn from Python.
+> • <img height="14" src="https://octicons-col.vercel.app/comment-discussion/22D3EE"> **[`voice`](packages/voice/README.md)**: Fish speech over a websocket kept open between turns, playback sinks, and `fish-voice`. Reach for it when you want to talk to a model, or play one Fish turn from Python.
 
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/rocket/ffffff" alt="rocket-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/rocket/000000" alt="rocket"></a>&nbsp;&nbsp;Getting Started
 
@@ -61,7 +61,7 @@ llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
 > result = tts.speak("Hello there.", FileSink(Path("turn.wav")))
 > ```
 >
-> `speak` runs the websocket on a private thread, so it is safe under `asyncio.run`.
+> `speak` runs the websocket on a thread and event loop of its own, so it is safe under `asyncio.run`.
 >
 > </details>
 >
