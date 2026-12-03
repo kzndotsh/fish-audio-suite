@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -75,13 +75,13 @@ async def as_async(deltas: Iterable[str] | AsyncIterable[str]) -> AsyncIterator[
         async for item in deltas:
             yield item
         return
-    if isinstance(deltas, Sequence):  # already in memory: reading it never blocks
+    if isinstance(deltas, (list, tuple)):  # already in memory: reading it never blocks
         for item in deltas:
             yield item
         return
-    # A generator may block until its next token arrives. Each read waits on a worker
-    # thread, so the TTS loop every speaker shares goes on meanwhile.
-    pieces = iter(deltas)
+    # Anything else, a generator above all, may block until its next token arrives. Each
+    # step waits on a worker thread, so the TTS loop every speaker shares goes on meanwhile.
+    pieces = await asyncio.to_thread(iter, deltas)
     while True:
         item = await asyncio.to_thread(next, pieces, _DONE)
         if not isinstance(item, str):
