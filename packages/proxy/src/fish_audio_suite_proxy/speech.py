@@ -22,6 +22,7 @@ from fish_audio_suite_kit import (
     known_latency,
     known_mp3_bitrate,
     known_opus_bitrate,
+    latency_for,
     parse_number,
     trace_id_of,
     utf8_text,
@@ -391,11 +392,12 @@ def _speech_controls(body: dict[str, Any], settings: ProxySettings) -> SpeechCon
     defaults = settings.defaults
     # The request's speed multiplies FISH_SPEED.
     raw_speed = _body_float(body, "speed", _REQUEST_SPEED) * defaults.speed
+    model = resolve_tts_model(body.get("model"), defaults.tts_model, settings.model_aliases)
     return SpeechControls(
-        model=resolve_tts_model(body.get("model"), defaults.tts_model, settings.model_aliases),
+        model=model,
         speed=clamp_number(raw_speed, *TTS_RANGES.speed, defaults.speed, float),
         fmt=_read_format(body, settings.tts_format),
-        latency=_read_latency(body, defaults.latency),
+        latency=latency_for(model, _read_latency(body, defaults.latency)),
         chunk_length=_clamped_int(
             body,
             "chunk_length",
