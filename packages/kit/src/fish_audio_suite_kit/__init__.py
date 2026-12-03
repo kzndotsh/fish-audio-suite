@@ -109,6 +109,7 @@ from fish_audio_suite_kit.types.catalog import (
     known_latency,
     known_mp3_bitrate,
     known_opus_bitrate,
+    latency_for,
     normalize_tts_model,
     takes_directions,
 )
@@ -219,6 +220,7 @@ __all__ = [
     "known_mp3_bitrate",
     "known_opus_bitrate",
     "last_emotion",
+    "latency_for",
     "make_traceparent",
     "next_tts_cut",
     "normalize_cues",

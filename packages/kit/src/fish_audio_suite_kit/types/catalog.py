@@ -23,6 +23,7 @@ __all__ = [
     "known_latency",
     "known_mp3_bitrate",
     "known_opus_bitrate",
+    "latency_for",
     "normalize_tts_model",
     "takes_directions",
     "takes_paired_tags",
@@ -79,6 +80,8 @@ class _ModelTraits:
     takes_directions: bool = False
     # Tags it reads around the words they change, such as <emphasis>...</emphasis>.
     paired_tags: tuple[str, ...] = ()
+    # Takes ``latency: low``. The free tier of S3 Pro does not.
+    takes_low_latency: bool = True
 
 
 _FISH_PAIRED_TAGS: Final = ("whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful")
@@ -86,7 +89,7 @@ _FISH_PAIRED_TAGS: Final = ("whisper", "emphasis", "soft", "fast", "slow", "stre
 _TRAITS: Final[dict[str, _ModelTraits]] = {
     **{model: _ModelTraits() for model in FISH_TTS_MODEL_IDS},
     "s3-pro": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS),
-    "s3-pro-free": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS),
+    "s3-pro-free": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS, takes_low_latency=False),
     "drama-3": _ModelTraits(takes_directions=True, paired_tags=_FISH_PAIRED_TAGS),
 }
 # Every tag a model reads in pairs, which the scrubber keeps for a model that takes them.
@@ -212,6 +215,33 @@ def known_latency(name: str, default: FishLatency) -> FishLatency:
     'normal'
     """
     return _LATENCY_BY_NAME.get(name.strip().lower(), default)
+
+
+def latency_for(model: str, latency: FishLatency) -> FishLatency:
+    """Return the latency mode to send ``model``: ``balanced`` where ``low`` is not offered.
+
+    Parameters
+    ----------
+    model : str
+        A TTS model id. Compared after strip and lowercase.
+    latency : FishLatency
+        The configured or requested mode.
+
+    Returns
+    -------
+    FishLatency
+        ``latency``, except ``low`` on ``s3-pro-free``, which Fish does not offer it on,
+        becomes ``balanced``, the next fastest. A model the catalog does not list keeps it.
+
+    Examples
+    --------
+    >>> latency_for("s3-pro-free", "low"), latency_for("s3-pro", "low")
+    ('balanced', 'low')
+    """
+    traits = _TRAITS.get(model.strip().lower())
+    if latency == "low" and traits is not None and not traits.takes_low_latency:
+        return "balanced"
+    return latency
 
 
 _MP3_BITRATES: Final[dict[int, Literal[64, 128, 192]]] = {64: 64, 192: 192}
