@@ -10,7 +10,12 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from fish_audio_suite_kit.tts.cuts import ABBREVIATION_LOOKBACK, ends_sentence, sentence_cuts
+from fish_audio_suite_kit.tts.cuts import (
+    ABBREVIATION_LOOKBACK,
+    PAIRED_TAG_SOURCE,
+    ends_sentence,
+    sentence_cuts,
+)
 from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
@@ -204,11 +209,10 @@ _KNOWN_CUE_TAG_RE: Final = re.compile(
 )
 
 
-# A directed model's paired tag, opening or closing, such as <whisper> or </emphasis>.
-_PAIRED_TAG_SOURCE: Final = r"<\s{0,8}/?\s{0,8}(?:" + "|".join(PAIRED_TAGS) + r")\s{0,8}>"
 # What a display shows as a cue: a [cue], or a paired tag Fish performs and does not speak.
+_PAIRED_TAG_RE: Final = re.compile(PAIRED_TAG_SOURCE, re.IGNORECASE)
 _SHOWN_CUE_RE: Final = re.compile(
-    rf"{cue_pattern(_MAX_CUE_CHARS, capture=False)}|{_PAIRED_TAG_SOURCE}", re.IGNORECASE
+    rf"{cue_pattern(_MAX_CUE_CHARS, capture=False)}|{PAIRED_TAG_SOURCE}", re.IGNORECASE
 )
 
 
@@ -219,7 +223,7 @@ def split_cues(text: str) -> list[tuple[str, bool]]:
     ----------
     text : str
         Text that may contain bracketed cues such as ``[calm]`` or
-        ``[smothering affection]``, or a directed model's paired tags such as
+        ``[smothering affection]``, or the paired tags a model reads, such as
         ``<whisper>`` and ``</whisper>``.
 
     Returns
@@ -297,17 +301,18 @@ def unclosed_cue_start(text: str) -> int:
 
 
 def strip_cue_tags(text: str) -> str:
-    """Remove known ``[cue]`` tags, leaving the words that are spoken.
+    """Remove known ``[cue]`` tags and paired tags, leaving the words that are spoken.
 
     Parameters
     ----------
     text : str
-        Text that may contain Fish cues such as ``[happy]`` or ``[clear]``.
+        Text that may contain Fish cues such as ``[happy]`` or ``[clear]``, or paired tags
+        such as ``<emphasis>``.
 
     Returns
     -------
     str
-        The text with each known cue removed and whitespace collapsed to
+        The text with each known cue and paired tag removed and whitespace collapsed to
         single spaces. A bracket that is not a known cue, such as the index in
         ``a[i]``, is kept because the speaker said it. A cue nested in a larger
         bracket expression, such as ``[[happy]]``, is kept too.
@@ -318,8 +323,12 @@ def strip_cue_tags(text: str) -> str:
     'Hello there'
     >>> strip_cue_tags("keep [1-2] and [[happy]]")
     'keep [1-2] and [[happy]]'
+    >>> strip_cue_tags("It is <emphasis>late</emphasis>.")
+    'It is late.'
     """
-    return " ".join(_KNOWN_CUE_TAG_RE.sub(" ", text).split())
+    # A paired tag sits against the words it colors, so it leaves no space behind.
+    spoken = _PAIRED_TAG_RE.sub("", _KNOWN_CUE_TAG_RE.sub(" ", text))
+    return " ".join(spoken.split())
 
 
 def is_paren_cue(label: str) -> bool:

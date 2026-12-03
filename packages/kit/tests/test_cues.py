@@ -522,3 +522,9 @@ def test_ordinary_words_are_not_taken_for_a_bare_cue(text: str) -> None:
 
 def test_a_bare_cue_word_is_left_alone_mid_sentence_in_a_stream() -> None:
     assert normalize_cues("happy Hi there.", continued=True) == "happy Hi there."
+
+
+def test_strip_cue_tags_drops_paired_tags_too() -> None:
+    assert strip_cue_tags("[calm] It is <emphasis>late</emphasis>, <whisper>shh</whisper>.") == (
+        "It is late, shh."
+    )

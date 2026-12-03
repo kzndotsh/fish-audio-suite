@@ -17,6 +17,7 @@ from fish_audio_suite_kit import (
     SENTENCE_CLOSERS,
     cue_pattern,
     is_cjk,
+    split_cues,
     strip_cue_tags,
 )
 from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES
@@ -230,9 +231,20 @@ _CLOSERS: Final = SENTENCE_AND_CLAUSE_MARKS | SENTENCE_CLOSERS | frozenset("]}ï¼
 _MIN_RESUME_CHARS: Final = 8
 
 
+def _silent_spans(text: str) -> list[tuple[int, int]]:
+    """Return where ``text`` holds a cue or a paired tag, which Fish does not speak, in order."""
+    spans = [(m.start(), m.end()) for m in _CUE_SPAN_RE.finditer(text)]
+    at = 0
+    for piece, is_cue in split_cues(text):
+        if is_cue and piece.startswith("<"):
+            spans.append((at, at + len(piece)))
+        at += len(piece)
+    return sorted(spans)
+
+
 def _folded(text: str) -> tuple[str, list[int]]:
     """Return ``text`` as case-folded letters and digits, with where each came from."""
-    cues = [(m.start(), m.end()) for m in _CUE_SPAN_RE.finditer(text)]
+    cues = _silent_spans(text)
     keys: list[str] = []
     origin: list[int] = []
     cue = 0
@@ -249,10 +261,16 @@ def _folded(text: str) -> tuple[str, list[int]]:
 
 
 def _heard_end(text: str, origin: list[int], count: int) -> int:
-    """Return where the ``count`` heard letters of ``text`` end, with the stops after them."""
+    """Return where the ``count`` heard letters of ``text`` end, with the stops and tags after."""
     cut = origin[count - 1] + 1
-    while cut < len(text) and text[cut] in _CLOSERS:
-        cut += 1
+    closing = {start: end for start, end in _silent_spans(text) if text[start : start + 2] == "</"}
+    while cut < len(text):
+        if text[cut] in _CLOSERS:
+            cut += 1
+        elif cut in closing:
+            cut = closing[cut]
+        else:
+            break
     return cut
 
 
