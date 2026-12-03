@@ -17,7 +17,6 @@ __all__ = [
     "is_cancel_noise",
     "is_own_cancel",
     "never",
-    "quiet_shutdown",
     "reap",
 ]
 
@@ -204,20 +203,3 @@ async def reap(task: asyncio.Task[Any], *, wait_s: float | None = None) -> None:
     done, _pending = await asyncio.wait({task}, timeout=wait_s)
     if task in done and not task.cancelled():
         task.exception()
-
-
-async def quiet_shutdown(loop: asyncio.AbstractEventLoop) -> None:
-    """Cancel leftover tasks on a private loop before it is closed.
-
-    Parameters
-    ----------
-    loop : asyncio.AbstractEventLoop
-        The loop ``run_isolated`` created. The current task is left running
-        so this coroutine can finish the gather.
-    """
-    current = asyncio.current_task()
-    pending = [task for task in asyncio.all_tasks(loop) if task is not current]
-    for task in pending:
-        task.cancel()
-    if pending:
-        await asyncio.gather(*pending, return_exceptions=True)

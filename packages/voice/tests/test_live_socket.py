@@ -1,0 +1,314 @@
+"""The Fish TTS socket kept open between turns, against a scripted Fish over a Unix socket."""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+import tempfile
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import ormsgpack
+import pytest
+from fishaudio.exceptions import APIError, WebSocketError
+from fishaudio.types import FlushEvent, TextEvent
+from websockets.asyncio.client import unix_connect
+from websockets.asyncio.server import ServerConnection, unix_serve
+from websockets.datastructures import Headers
+from websockets.http11 import Request, Response
+from wire_helpers import RecordingSink, make_run
+
+from fish_audio_suite_voice.tts.live_socket import FishLink, LiveSocket, start_request
+from fish_audio_suite_voice.tts.speaker import FishSpeaker
+from fish_audio_suite_voice.tts.turn import _tts_loop  # pyright: ignore[reportPrivateUsage]
+from fish_audio_suite_voice.tts.websocket import TurnSpec
+
+AUDIO = b"\x01\x02" * 8
+
+
+@dataclass
+class FakeFish:
+    """Fish's side of the socket: audio and a finish for each session, unless told otherwise.
+
+    ``fail`` names what the session at that index does instead: ``error`` sends an error
+    event, ``finish-error`` a finish with reason error, and ``drop`` closes the socket as
+    soon as the session starts.
+    """
+
+    fail: dict[int, str] = field(default_factory=dict[int, str])
+    refuse: int | None = None
+    connections: int = 0
+    sessions: list[list[str]] = field(default_factory=list[list[str]])
+    headers: list[Headers] = field(default_factory=list[Headers])
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def handle(self, ws: ServerConnection) -> None:
+        self.connections += 1
+        self.headers.append(ws.request.headers if ws.request else Headers())
+        try:
+            async for frame in ws:
+                assert isinstance(frame, bytes)
+                message = ormsgpack.unpackb(frame)
+                event = message["event"]
+                if event == "start":
+                    self.sessions.append([])
+                    assert message["request"]["reference_id"] == "v"
+                    if self.fail.get(len(self.sessions) - 1) == "drop":
+                        await ws.close()
+                        return
+                elif event == "text":
+                    self.sessions[-1].append(message["text"])
+                elif event == "stop":
+                    await self._finish(ws, len(self.sessions) - 1)
+        finally:
+            self.closed.set()
+
+    async def _finish(self, ws: ServerConnection, index: int) -> None:
+        how = self.fail.get(index)
+        if how == "error":
+            await ws.send(ormsgpack.packb({"event": "error", "error": "Reference not found"}))
+            return
+        await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
+        reason = "error" if how == "finish-error" else "stop"
+        await ws.send(ormsgpack.packb({"event": "finish", "reason": reason}))
+
+    def process_request(self, ws: ServerConnection, request: Request) -> Response | None:
+        del request
+        if self.refuse is None:
+            return None
+        response = ws.respond(self.refuse, "busy\n")
+        response.headers["Retry-After"] = "4"
+        return response
+
+
+@pytest.fixture
+def sock_dir() -> Iterator[Path]:
+    # A Unix socket path is limited to about 100 characters, which pytest's tmp_path can pass.
+    path = Path(tempfile.mkdtemp(prefix="fl"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _spec() -> TurnSpec:
+    run, _sink = make_run()
+    return replace(run.spec, base_url="http://fish.test")
+
+
+async def _texts(*pieces: str) -> AsyncIterator[Any]:
+    for piece in pieces:
+        yield TextEvent(text=piece)
+    yield FlushEvent()
+
+
+async def _turn(socket: LiveSocket, *pieces: str) -> bytes:
+    audio = b""
+    async for chunk in socket.stream(_texts(*pieces), _spec()):
+        audio += chunk
+    return audio
+
+
+async def _with_fish(
+    fish: FakeFish, sock_dir: Path, monkeypatch: pytest.MonkeyPatch, scene: Any
+) -> Any:
+    path = str(sock_dir / "fish")
+
+    async def connect_over_unix(url: str, **kwargs: Any) -> Any:
+        assert url == "ws://fish.test/v1/tts/live"
+        kwargs.pop("ssl")
+        return await unix_connect(path, uri=url, **kwargs)
+
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.connect", connect_over_unix)
+    async with unix_serve(fish.handle, path, process_request=fish.process_request):
+        return await scene()
+
+
+def test_a_second_turn_uses_the_socket_the_first_kept(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    link = FishLink()
+
+    async def scene() -> list[bytes]:
+        first = await _turn(LiveSocket({"traceparent": "t1"}, link), "Hello ", "there.")
+        second = await _turn(LiveSocket({"traceparent": "t2"}, link), "Again.")
+        await link.aclose()
+        return [first, second]
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == [AUDIO, AUDIO]
+    assert fish.connections == 1
+    assert fish.sessions == [["Hello ", "there."], ["Again."]]
+    # The key is a header, never in the address, and the socket keeps its first trace.
+    (opened,) = fish.headers
+    assert opened["Authorization"] == "Bearer k"
+    assert opened["model"] == "s2.1-pro"
+    assert opened["traceparent"] == "t1"
+
+
+def test_without_a_link_the_socket_closes_after_the_turn(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+
+    async def scene() -> None:
+        await _turn(LiveSocket({}), "Hello.")
+        await asyncio.wait_for(fish.closed.wait(), 2)
+        await _turn(LiveSocket({}), "Again.")
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 2
+
+
+@pytest.mark.parametrize(
+    ("how", "message"),
+    [
+        ("error", "WebSocket stream failed: Reference not found"),
+        ("finish-error", "WebSocket stream ended with error"),
+    ],
+)
+def test_a_failed_session_raises_as_the_sdk_does_and_is_not_kept(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch, how: str, message: str
+) -> None:
+    fish = FakeFish(fail={0: how})
+    link = FishLink()
+
+    async def scene() -> bytes:
+        socket = LiveSocket({}, link)
+        with pytest.raises(WebSocketError) as raised:
+            await _turn(socket, "Hello.")
+        assert str(raised.value) == message
+        await socket.close()  # what the turn does after a failed attempt
+        audio = await _turn(LiveSocket({}, link), "Again.")
+        await link.aclose()
+        return audio
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == AUDIO
+    assert fish.connections == 2
+
+
+def test_a_kept_socket_that_closed_is_replaced_and_the_text_sent_again(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={1: "drop"})
+    link = FishLink()
+
+    async def scene() -> bytes:
+        await _turn(LiveSocket({}, link), "Hello.")
+        audio = await _turn(LiveSocket({}, link), "Second ", "turn.")
+        await link.aclose()
+        return audio
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == AUDIO
+    assert fish.connections == 2
+    assert fish.sessions[-1] == ["Second ", "turn."]
+
+
+def test_a_fresh_socket_that_drops_is_not_retried_here(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "drop"})
+
+    async def scene() -> None:
+        with pytest.raises(WebSocketError, match="disconnected"):
+            await _turn(LiveSocket({}, FishLink()), "Hello.")
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 1
+
+
+def test_a_turn_stopped_mid_session_closes_its_socket(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    link = FishLink()
+
+    async def scene() -> None:
+        socket = LiveSocket({}, link)
+        async for _chunk in socket.stream(_texts("Hello."), _spec()):
+            break  # a barge-in: the pump stops reading and closes the socket
+        await socket.close()
+        await asyncio.wait_for(fish.closed.wait(), 2)
+        await _turn(LiveSocket({}, link), "Again.")
+        await link.aclose()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 2
+
+
+def test_a_refused_upgrade_raises_its_status_and_retry_after(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(refuse=429)
+
+    async def scene() -> None:
+        with pytest.raises(APIError) as raised:
+            await _turn(LiveSocket({}, FishLink()), "Hello.")
+        assert raised.value.status == 429
+        assert raised.value.headers is not None
+        assert raised.value.headers.get("Retry-After") == "4"
+        # The body is not shown: it can name internals.
+        assert "busy" not in str(raised.value)
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+
+
+def test_the_text_source_error_goes_up_as_itself(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+
+    async def broken() -> AsyncIterator[Any]:
+        yield TextEvent(text="Hello ")
+        raise RuntimeError("llm stream broke")
+
+    async def scene() -> None:
+        socket = LiveSocket({}, FishLink())
+        with pytest.raises(RuntimeError, match="llm stream broke"):
+            async for _chunk in socket.stream(broken(), _spec()):
+                pass
+        await socket.close()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+
+
+def test_the_start_event_is_the_sdks() -> None:
+    start = start_request(_spec())
+    assert start["event"] == "start"
+    request = start["request"]
+    assert (request["text"], request["reference_id"], request["format"]) == ("", "v", "pcm")
+    assert request["latency"] == "balanced"
+    assert request["prosody"]["speed"] == 1.0
+
+
+def test_two_replies_from_one_speaker_share_one_socket(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    path = str(sock_dir / "fish")
+
+    async def connect_over_unix(url: str, **kwargs: Any) -> Any:
+        kwargs.pop("ssl")
+        return await unix_connect(path, uri=url, **kwargs)
+
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.connect", connect_over_unix)
+    # The server runs on the TTS loop, where every turn of the speaker runs.
+    loop = _tts_loop()
+
+    async def serve() -> Any:
+        return await unix_serve(fish.handle, path)
+
+    server = asyncio.run_coroutine_threadsafe(serve(), loop).result()
+    try:
+        tts = FishSpeaker(api_key="k", voice_id="v", base_url="http://fish.test")
+        first = tts.speak("Hello there.", RecordingSink())
+        second = tts.speak("And again.", RecordingSink())
+    finally:
+        server.close()
+        asyncio.run_coroutine_threadsafe(server.wait_closed(), loop).result()
+    assert first.got_audio
+    assert second.got_audio
+    assert not first.failed
+    assert not second.failed
+    assert fish.connections == 1
+    assert len(fish.sessions) == 2

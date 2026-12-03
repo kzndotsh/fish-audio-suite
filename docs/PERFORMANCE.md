@@ -43,7 +43,7 @@ You get these without changing any settings.
 ### Speaking
 
 - **Streamed replies.** With `FISH_VOICE_STREAM_TTS=1`, tokens go to Fish as they arrive. The first sentence is flushed as soon as it ends, so you hear it while the model is still writing the rest. The flush waits for a real sentence end ("Dr." is not one), because an earlier flush makes Fish say half a sentence as if it were finished.
-- **The TTS socket opens alongside the LLM.** The Fish websocket connects while the LLM is producing its first token, so its handshake costs nothing.
+- **The TTS socket stays open between turns.** Fish keeps a socket open after a reply finishes, and its next reply starts sooner: Fish does some setup on the first reply of each socket, not when it connects. Measured on `drama-3` (2026-12-03, eight runs), with the text sent 700 ms after the turn began, as from an LLM: first audio a median 1204 ms after the text on a new socket, 890 ms on a kept one. With the text ready at once, a new socket took 1309 ms including the 300 ms connect, a kept one 735 ms. A socket left idle for 45 s was still fast and still open. Opening a socket early, or sending an empty session to warm it, does not help. A barge-in or an error closes the socket, so the reply after one pays the setup again, and a kept socket Fish closed meanwhile is replaced before any audio, with the text sent again.
 - **Playback runs on its own thread.** Writing audio to the speaker blocks for as long as the chunk plays. It runs on a worker thread, so the TTS loop keeps sending text to Fish and receiving audio during playback. Before this change, each chunk arrived only 20 to 40 ms before the previous one ran out, which could be heard as a click at sentence ends.
 - **One chunk of read-ahead.** The audio reader stays one chunk ahead of the speaker and no further, so a long reply does not pile up in memory, and a barge-in stops quickly.
 - **Nothing polls.** Tokens reach the TTS thread through a wake-up rather than a 5 ms check. <kbd>Ctrl</kbd>+<kbd>C</kbd> and barge-in wake the TTS loop at once rather than on a 250 ms timer.
@@ -255,7 +255,6 @@ Transcribing an hour-long file spends about 0.2 s of CPU building the captions, 
 
 These are known and left alone for now:
 
-- **One Fish websocket per turn.** Fish's protocol allows several utterances on one socket, but the setup cost is already hidden behind the LLM, so reuse would gain little.
 - **The reply is not turned down while Fish judges an interruption.** With `FISH_VOICE_BARGE_JUDGE=fish` it plays on at full volume for up to `FISH_VOICE_BARGE_JUDGE_WAIT`; playback has no gain hook to lower it yet.
 - **A real interruption reopens the Fish realtime connection.** Fish is left with the interrupting turn open, so the next turn opens a new connection and sends the barge-in clip again rather than reading on from that turn.
 - **Speech in the cooldown is not used.** The mic stays open for the session, and the listen after a barge-in reads on from the frame after the clip that tripped it, so nothing is lost there. Words said during `FISH_VOICE_COOLDOWN` still are, because the cooldown keeps the bot's echo from starting a turn.

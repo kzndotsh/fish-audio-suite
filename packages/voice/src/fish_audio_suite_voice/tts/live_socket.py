@@ -1,0 +1,372 @@
+"""Fish's realtime TTS websocket, kept open between turns.
+
+Fish keeps the socket open after a session ends with ``finish`` (reason ``stop``), and the
+next session on it starts sooner: on 2026-12-03, ``drama-3`` gave its first audio about
+300 ms sooner from the first text, and about 575 ms sooner counting the connect. A
+``FishLink`` holds that one idle socket for a speaker. ``LiveSocket`` runs one attempt of
+one turn on it and gives it back only after a clean finish. A barge-in, an error, or any
+session that did not finish closes it, so a socket is never reused mid-session.
+
+The messages are the SDK's own (``StartEvent``, ``TextEvent``, ``FlushEvent``,
+``CloseEvent``), MessagePacked as the SDK sends them, and a failure is raised as the SDK
+raises it, so ``turn_failure`` classifies both paths alike. A socket lives on the loop
+that opened it, so every turn of one speaker must run on the same loop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+import ormsgpack
+from fishaudio.exceptions import APIError, AuthenticationError, WebSocketError
+from fishaudio.types import CloseEvent, FlushEvent, StartEvent, TextEvent, TTSRequest
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.protocol import State
+
+from fish_audio_suite_kit import is_header_safe
+from fish_audio_suite_voice.asr.turn_stream import tls_context
+from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.tts.websocket import TurnSpec
+
+__all__ = ["FishLink", "LiveSocket", "start_request"]
+
+_LIVE_PATH: Final = "/v1/tts/live"
+_OPEN_TIMEOUT_S: Final = 10.0
+# A barge-in closes the socket. Waiting long for Fish's close frame would hold the turn.
+_CLOSE_TIMEOUT_S: Final = 1.0
+# One audio message of a long sentence is larger than websockets' 1 MiB default.
+_MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
+# How the SDK words each failure (fish-audio-sdk 1.9.0). ``turn_failure`` reads the first.
+_ERROR_EVENT: Final = "WebSocket stream failed: {}"
+_FINISH_ERROR: Final = "WebSocket stream ended with error"
+_DROPPED: Final = "WebSocket disconnected unexpectedly"
+
+
+def start_request(spec: TurnSpec) -> dict[str, Any]:
+    """Return the start event for ``spec``, as the SDK builds it, ready to MessagePack.
+
+    Parameters
+    ----------
+    spec : TurnSpec
+        Voice and audio settings for the turn.
+
+    Returns
+    -------
+    dict
+        ``StartEvent(request=TTSRequest(...)).model_dump()``: every ``TTSConfig`` field,
+        empty text, and the voice as ``reference_id``.
+    """
+    # Every TTSConfig field is a TTSRequest field of the same name.
+    fields = {**spec.config.model_dump(), "text": "", "reference_id": spec.voice_id}
+    return StartEvent(request=TTSRequest.model_validate(fields)).model_dump()
+
+
+def _ws_url(base_url: str) -> str:
+    scheme, sep, rest = base_url.partition("://")
+    secure = {"https": "wss", "http": "ws"}.get(scheme.lower(), scheme)
+    return f"{secure}{sep}{rest}{_LIVE_PATH}" if sep else f"wss://{base_url}{_LIVE_PATH}"
+
+
+@dataclass(frozen=True, slots=True)
+class _Key:
+    """What a socket was opened with. A turn with another key cannot use it."""
+
+    url: str
+    token: str
+    model: str
+
+
+@dataclass(slots=True)
+class _Conn:
+    key: _Key
+    ws: ClientConnection
+
+    @property
+    def open(self) -> bool:
+        return self.ws.state is State.OPEN
+
+
+@dataclass(slots=True)
+class _Outbox:
+    """Frames already sent this turn, and whether the text has ended, for a resend."""
+
+    sent: list[bytes] = field(default_factory=list[bytes])
+    ended: bool = False
+
+
+async def _close(conn: _Conn) -> None:
+    # A socket that is already gone, or a close frame Fish never answers, is not an error.
+    with contextlib.suppress(Exception):
+        await conn.ws.close()
+
+
+class FishLink:
+    """The idle Fish TTS socket one speaker reuses, or none.
+
+    Notes
+    -----
+    Holds at most one socket. ``take`` hands it out, or opens a new one, and ``give_back``
+    returns it after a clean finish. A second turn that runs while the first holds the
+    socket opens its own, and only one of the two is kept.
+    """
+
+    def __init__(self) -> None:
+        self._idle: _Conn | None = None
+
+    async def take(self, key: _Key, headers: Mapping[str, str]) -> tuple[_Conn, bool]:
+        """Return an open socket for ``key`` and whether it was reused.
+
+        Parameters
+        ----------
+        key : _Key
+            Address, key and model the socket must have been opened with.
+        headers : Mapping
+            Sent on the upgrade when a socket is opened, such as the trace headers.
+
+        Returns
+        -------
+        tuple
+            The socket and True when it is the idle one, or a new socket and False.
+        """
+        idle, self._idle = self._idle, None
+        if idle is not None:
+            if idle.key == key and idle.open:
+                debug("tts.socket reused")
+                return idle, True
+            await _close(idle)
+        return await _open(key, headers), False
+
+    async def give_back(self, conn: _Conn) -> None:
+        """Keep ``conn`` for the next turn, or close it when one is already kept or it shut."""
+        if self._idle is None and conn.open:
+            self._idle = conn
+            return
+        await _close(conn)
+
+    async def aclose(self) -> None:
+        """Close the idle socket, if any."""
+        idle, self._idle = self._idle, None
+        if idle is not None:
+            await _close(idle)
+
+
+async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
+    """Open a socket, raising what the SDK raises when Fish refuses it."""
+    upgrade = {**headers, "Authorization": f"Bearer {key.token}", "model": key.model}
+    try:
+        ws = await connect(
+            key.url,
+            ssl=tls_context() if key.url.startswith("wss:") else None,
+            additional_headers=upgrade,
+            open_timeout=_OPEN_TIMEOUT_S,
+            close_timeout=_CLOSE_TIMEOUT_S,
+            max_size=_MAX_MESSAGE_BYTES,
+        )
+    except InvalidStatus as exc:
+        response = exc.response
+        # The status decides the retry and whether the key is at fault; Retry-After rides
+        # along in the headers. The body can name internals, so the reason phrase is kept.
+        raise APIError(
+            response.status_code, response.reason_phrase, headers=dict(response.headers)
+        ) from exc
+    except (OSError, TimeoutError) as exc:
+        raise WebSocketError(f"could not reach Fish: {exc}") from exc
+    debug("tts.socket opened")
+    return _Conn(key, ws)
+
+
+def _pack(event: Any) -> bytes:
+    if isinstance(event, str):
+        event = TextEvent(text=event)
+    return ormsgpack.packb(event.model_dump())
+
+
+class LiveSocket:
+    """One turn's ``FishSocket`` over a ``FishLink``'s socket.
+
+    Parameters
+    ----------
+    headers : dict of str to str
+        Sent on the upgrade when this turn opens a socket, such as its trace headers. A
+        reused socket keeps the headers it was opened with.
+    link : FishLink or None, optional
+        Where the idle socket is kept. None opens a socket for this turn alone, closed at
+        its end.
+    """
+
+    def __init__(self, headers: dict[str, str], link: FishLink | None = None) -> None:
+        self.headers = headers
+        self.link = link
+        self._conn: _Conn | None = None
+
+    def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
+        """Run one session on the link's socket. See ``FishSocket.stream``.
+
+        Parameters
+        ----------
+        events : AsyncIterator
+            Text and flush events for this attempt.
+        spec : TurnSpec
+            Voice, model, format and key.
+
+        Returns
+        -------
+        AsyncIterator
+            Audio chunks, ending at Fish's ``finish``.
+
+        Raises
+        ------
+        AuthenticationError
+            The key is empty or holds a character a header cannot carry.
+        """
+        # A newline in the key would make the upgrade fail before Fish could answer, so
+        # every later turn would fail the same way instead of stopping on 401.
+        token = spec.api_key.strip()
+        if not token or not is_header_safe(token):
+            raise AuthenticationError(401, "Invalid Token")
+        key = _Key(_ws_url(spec.base_url), token, spec.model)
+        return self._session(events, key, start_request(spec))
+
+    async def _session(
+        self, events: AsyncIterator[Any], key: _Key, start: dict[str, Any]
+    ) -> AsyncIterator[bytes]:
+        link = self.link or FishLink()
+        conn, reused = await link.take(key, self.headers)
+        self._conn = conn
+        # The text is read once, by one task, whatever happens to the socket: cancelling a
+        # read of the LLM stream would end that stream.
+        frames: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue()
+        feeder = asyncio.ensure_future(_feed(events, frames))
+        outbox = _Outbox()
+        heard = False
+        try:
+            while True:
+                writer = asyncio.ensure_future(_write(conn, start, outbox, frames))
+                try:
+                    async for chunk in _receive(conn, writer):
+                        heard = True
+                        if chunk:
+                            yield chunk
+                    break
+                except WebSocketError:
+                    # A kept socket Fish closed while it sat idle fails before any reply.
+                    # Nothing was played, so the same text goes again on a new socket.
+                    if not reused or heard or conn.open:
+                        raise
+                    debug("tts.socket the reused one had closed, opening another")
+                    await _close(conn)
+                    conn = await _open(key, self.headers)
+                    self._conn = conn
+                    reused = False
+                finally:
+                    await _stop(writer)
+        finally:
+            await _stop(feeder)
+        # Fish finished the session, so the socket can carry the next one.
+        self._conn = None
+        if self.link is None:
+            await _close(conn)
+        else:
+            await link.give_back(conn)
+
+    async def close(self) -> None:
+        """Close the socket of a session that did not finish. Safe to call more than once."""
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            await _close(conn)
+
+
+async def _stop(task: asyncio.Future[None]) -> None:
+    if not task.done():
+        task.cancel()
+    with contextlib.suppress(BaseException):
+        await task
+
+
+async def _feed(
+    events: AsyncIterator[Any], frames: asyncio.Queue[bytes | BaseException | None]
+) -> None:
+    """Pack each text and flush event into ``frames``, then None, or the source's error."""
+    try:
+        async for event in events:
+            if isinstance(event, (str, TextEvent, FlushEvent)):
+                await frames.put(_pack(event))
+    except asyncio.CancelledError:
+        raise
+    except (Exception, BaseExceptionGroup) as exc:  # noqa: BLE001 - raised by the reader
+        await frames.put(exc)
+    else:
+        await frames.put(None)
+
+
+async def _write(
+    conn: _Conn,
+    start: dict[str, Any],
+    outbox: _Outbox,
+    frames: asyncio.Queue[bytes | BaseException | None],
+) -> None:
+    """Start a session on ``conn``, resend what ``outbox`` holds, then the rest and the stop."""
+    try:
+        await conn.ws.send(ormsgpack.packb(start))
+        for frame in outbox.sent:
+            await conn.ws.send(frame)
+        while not outbox.ended:
+            item = await frames.get()
+            if item is None:
+                outbox.ended = True
+                break
+            if isinstance(item, BaseException):
+                raise item
+            outbox.sent.append(item)
+            await conn.ws.send(item)
+        await conn.ws.send(ormsgpack.packb(CloseEvent().model_dump()))
+    except ConnectionClosed as exc:
+        raise WebSocketError(_DROPPED) from exc
+
+
+async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
+    """Yield audio until ``finish``. An empty chunk marks any other message heard."""
+    recv: asyncio.Future[Any] | None = None
+    try:
+        while True:
+            if recv is None:
+                recv = asyncio.ensure_future(conn.ws.recv())
+            waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
+            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            failed = sender.exception() if sender in done and not sender.cancelled() else None
+            if failed is not None:
+                # The text source failed (the LLM stream, say), or a send found the socket
+                # closed. Its own error goes up.
+                raise failed
+            if recv not in done:
+                continue
+            try:
+                frame = recv.result()
+            except ConnectionClosed as exc:
+                raise WebSocketError(_DROPPED) from exc
+            finally:
+                recv = None
+            if not isinstance(frame, bytes):
+                continue
+            message = ormsgpack.unpackb(frame)
+            event = message.get("event") if isinstance(message, dict) else None
+            if event == "audio":
+                audio = message.get("audio")
+                yield audio if isinstance(audio, bytes) else b""
+            elif event == "finish":
+                if message.get("reason") == "error":
+                    raise WebSocketError(_FINISH_ERROR)
+                return
+            elif event == "error":
+                raise WebSocketError(_ERROR_EVENT.format(message.get("error")))
+            else:
+                yield b""
+    finally:
+        if recv is not None and not recv.done():
+            # Cancelling a websockets recv() loses no data.
+            recv.cancel()

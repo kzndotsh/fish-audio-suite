@@ -1,29 +1,26 @@
-"""Fish websocket turn: retry before the first audio byte, on a private loop.
+"""Fish websocket turn: retry before the first audio byte, on the TTS loop.
 
 ``run_turn`` plays one turn through the shared Fish retry loop (``session.pause.fish_retries``), and
-``turn_failure`` decides which failure of an attempt is worth another one.
+``turn_failure`` decides which failure of an attempt is worth another one. ``run_on_tts_loop``
+runs every turn on one long-lived loop, so the Fish socket a turn leaves open (``FishLink``)
+is still usable by the next.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from typing import Any, Final
 
 import httpx
-from fishaudio import AsyncFishAudio, WebSocketOptions
-from fishaudio.exceptions import APIError, AuthenticationError, ValidationError, WebSocketError
-from fishaudio.types import Model
-from httpx_ws import WebSocketUpgradeError
+from fishaudio.exceptions import APIError, ValidationError, WebSocketError
 
 from fish_audio_suite_kit import (
     FISH_RETRY_ATTEMPTS,
     ensure_trace_headers,
-    is_header_safe,
     retry_after_s,
     should_retry_fish_status,
 )
@@ -33,9 +30,9 @@ from fish_audio_suite_voice.session.cancel import (
     first_real_error,
     is_cancel_noise,
     is_own_cancel,
-    quiet_shutdown,
 )
 from fish_audio_suite_voice.session.pause import Retry, fish_retries
+from fish_audio_suite_voice.tts.live_socket import FishLink, LiveSocket
 from fish_audio_suite_voice.tts.playback import PlaybackSink
 from fish_audio_suite_voice.tts.text import WholeText
 from fish_audio_suite_voice.tts.websocket import (
@@ -50,96 +47,17 @@ from fish_audio_suite_voice.tts.websocket import (
     tts_result,
 )
 
-_WS_TIMEOUT_S: Final = 240.0
-# How the SDK words Fish's standalone ``error`` event (fish-audio-sdk 1.9.0). Fish sends it
-# for an error in the request itself, such as an unknown voice, which a retry repeats. Only
-# a concurrency refusal can pass on a later attempt.
+# How Fish's standalone ``error`` event is worded, by ``LiveSocket`` as by the SDK
+# (fish-audio-sdk 1.9.0). Fish sends it for an error in the request itself, such as an
+# unknown voice, which a retry repeats. Only a concurrency refusal can pass on a later attempt.
 _FISH_ERROR_EVENT: Final = "WebSocket stream failed:"
-# httpx-ws 0.10 closes the socket on any message over its 64 KiB default, and one
-# Fish audio message of a long sentence is larger, so every reply would fail.
-_WS_MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
 
 __all__ = [
-    "SdkSocket",
     "TtsFailure",
-    "run_isolated",
+    "run_on_tts_loop",
     "run_turn",
     "turn_failure",
 ]
-
-
-class SdkSocket:
-    """The Fish SDK's realtime websocket, with a fresh client for each attempt.
-
-    Parameters
-    ----------
-    headers : dict of str to str
-        Sent on the websocket upgrade, such as the trace headers.
-    """
-
-    def __init__(self, headers: dict[str, str]) -> None:
-        self.headers = headers
-        self.client: AsyncFishAudio | None = None
-
-    def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
-        """Open a client and its websocket for one attempt. See ``FishSocket.stream``.
-
-        Parameters
-        ----------
-        events : AsyncIterator
-            Text and flush events for this attempt.
-        spec : TurnSpec
-            Voice, model, format and key.
-
-        Returns
-        -------
-        AsyncIterator
-            Audio chunks from the SDK.
-
-        Raises
-        ------
-        AuthenticationError
-            The key is empty or holds a character a header cannot carry.
-        """
-        # The SDK copies the key into Authorization. A newline makes the
-        # websocket client raise before Fish can answer, so every later
-        # turn fails the same way instead of stopping on 401.
-        token = spec.api_key.strip()
-        if not token or not is_header_safe(token):
-            raise AuthenticationError(401, "Invalid Token")
-        http = httpx.AsyncClient(
-            base_url=spec.base_url,
-            headers=self.headers,
-            timeout=httpx.Timeout(_WS_TIMEOUT_S),
-            http2=False,
-        )
-        self.client = AsyncFishAudio(
-            api_key=token,
-            base_url=spec.base_url,
-            httpx_client=http,
-        )
-        # TTSConfig has no features. Quality-guard stays on the proxy HTTP path. The format,
-        # latency and speed travel in the config only: the SDK's keyword overrides would
-        # send the same values again.
-        return self.client.tts.stream_websocket(
-            events,
-            reference_id=spec.voice_id,
-            config=spec.config,
-            model=cast(Model, spec.model),
-            ws_options=WebSocketOptions(max_message_size_bytes=_WS_MAX_MESSAGE_BYTES),
-        )
-
-    async def close(self) -> None:
-        """Close the attempt's client, which ends its websocket."""
-        client = self.client
-        if client is None:
-            return
-        self.client = None
-        # A task group of CancelledError is a BaseException, so Exception
-        # does not catch it. Escaping after the audio has played, it would
-        # make the next turn repeat the line.
-        with contextlib.suppress(Exception, BaseExceptionGroup):
-            await client.close()
 
 
 @dataclass(slots=True)
@@ -220,6 +138,7 @@ async def run_turn(
     *,
     on_first_audio: Callable[[], None] | None = None,
     socket: FishSocket | None = None,
+    link: FishLink | None = None,
 ) -> TtsResult:
     """Play one Fish turn, retrying a retryable failure only before the first audio byte.
 
@@ -238,7 +157,10 @@ async def run_turn(
         Called once, on the websocket's thread, when the first audio chunk
         arrives. It must not block.
     socket : FishSocket or None, optional
-        Where each attempt streams. The Fish SDK when omitted.
+        Where each attempt streams. A ``LiveSocket`` over ``link`` when omitted.
+    link : FishLink or None, optional
+        Keeps the socket open for the next turn after a clean finish. None opens one for
+        this turn alone. Every turn on one link must run on the same loop.
 
     Returns
     -------
@@ -262,7 +184,9 @@ async def run_turn(
         on_first_audio=on_first_audio,
     )
     headers = _turn_headers(spec, sent_text)
-    turn = _Turn(run=run, socket=SdkSocket(headers) if socket is None else socket, source=source)
+    turn = _Turn(
+        run=run, socket=LiveSocket(headers, link) if socket is None else socket, source=source
+    )
 
     try:
         # start() can open the DAC and then raise. finish() still has to
@@ -280,46 +204,68 @@ async def run_turn(
     return tts_result(run)
 
 
-def run_isolated(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
-    """Run ``coro`` on a new event loop and close that loop.
+@dataclass(frozen=True, slots=True)
+class _Escaped:
+    """A ``KeyboardInterrupt`` or ``SystemExit`` from a turn, carried out of the loop."""
+
+    error: BaseException
+
+
+async def _guarded(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult | _Escaped:
+    try:
+        return await coro
+    except (KeyboardInterrupt, SystemExit) as exc:
+        # Raised in a task, these stop the loop itself, and every later turn would hang.
+        return _Escaped(exc)
+
+
+_loop_lock = threading.Lock()
+_loop: asyncio.AbstractEventLoop | None = None
+_loop_thread: threading.Thread | None = None
+
+
+def _tts_loop() -> asyncio.AbstractEventLoop:
+    """Return the loop every TTS turn runs on, starting its thread on first use."""
+    global _loop, _loop_thread
+    with _loop_lock:
+        if _loop is None or _loop_thread is None or not _loop_thread.is_alive():
+            loop = asyncio.new_event_loop()
+            thread = threading.Thread(target=loop.run_forever, name="fish-tts", daemon=True)
+            thread.start()
+            _loop, _loop_thread = loop, thread
+        return _loop
+
+
+def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
+    """Run ``coro`` on the TTS loop and wait for it on the calling thread.
 
     Parameters
     ----------
     coro : Coroutine
-        One turn, as ``FishSpeaker`` builds it. It must close its own httpx client.
+        One turn, as ``FishSpeaker`` builds it.
 
     Returns
     -------
     TtsResult
         Whatever ``coro`` returns.
 
+    Raises
+    ------
+    KeyboardInterrupt
+        Raised by the turn. It is raised here, on the caller's thread, and the loop keeps
+        running for the next turn. ``SystemExit`` the same.
+
     Notes
     -----
-    The loop is built and torn down by hand, not with ``asyncio.Runner`` or
-    ``asyncio.run``. Both finish with ``shutdown_asyncgens``, which calls
-    ``aclose()`` on the Fish websocket iterator. That iterator holds an anyio
-    task group, so closing it from another task raises "cancel scope in a
-    different task" and logs an error on every cancelled turn.
-
-    ``asyncio.wait_for`` must not wrap the websocket read. A timeout cancels
-    the generator, and ``aclose()`` on that iterator raises. Poll with
-    ``asyncio.wait`` and close the client instead.
+    The loop lives on its own daemon thread for the whole process, so the Fish socket a
+    turn keeps open stays usable: a socket belongs to the loop that opened it. Turns never
+    share the caller's loop, so the LLM stream is not held up. Do not call this from the
+    TTS loop itself, which would wait on its own work.
     """
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        try:
-            if not loop.is_closed() and not loop.is_running():
-                # KeyboardInterrupt and SystemExit are not suppressed here, but
-                # the loop is still closed below.
-                with contextlib.suppress(Exception, BaseExceptionGroup, asyncio.CancelledError):
-                    loop.run_until_complete(quiet_shutdown(loop))
-        finally:
-            if not loop.is_closed():
-                loop.close()
-            asyncio.set_event_loop(None)
+    outcome = asyncio.run_coroutine_threadsafe(_guarded(coro), _tts_loop()).result()
+    if isinstance(outcome, _Escaped):
+        raise outcome.error
+    return outcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,13 +357,6 @@ def _classify_fish_exc(exc: BaseException) -> tuple[bool, int | None, str, float
     """Return whether to retry, the status, the message and the ``Retry-After`` wait."""
     if is_cancel_noise(exc):
         return False, None, "", None
-    if isinstance(exc, WebSocketUpgradeError):
-        # Fish refused the socket (401, 402, 429, 5xx). The SDK lets httpx-ws's error up
-        # for speech, unmapped, and its body is already closed.
-        status = exc.response.status_code
-        reason = httpx.codes.get_reason_phrase(status) or "connection refused"
-        retry_after = retry_after_s(exc.response.headers)
-        return should_retry_fish_status(status), status, reason, retry_after
     if isinstance(exc, APIError):
         retry_after = retry_after_s(exc.headers)
         return should_retry_fish_status(exc.status), exc.status, exc.message, retry_after

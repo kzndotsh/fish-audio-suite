@@ -23,8 +23,9 @@ classifiers = [
 dependencies = [
     "fish-audio-sdk>=1.9.0,<2",
     "httpx>=0.28",
-    # The Fish SDK's speech socket. A refused connection comes up from it as its own error.
-    "httpx-ws>=0.10",
+    # The Fish TTS socket, kept open between turns (tts.live_socket), and the streaming
+    # speech-to-text sockets. The asyncio client starts at 14.
+    "websockets>=14",
     "numpy>=2.0",
     "fish-audio-suite-kit>=0.1,<0.2",
     "loguru>=0.7.3",
