@@ -252,8 +252,8 @@ def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
     Raises
     ------
     KeyboardInterrupt
-        Raised by the turn. It is raised here, on the caller's thread, and the loop keeps
-        running for the next turn. ``SystemExit`` the same.
+        Raised by the turn, or on the calling thread while it waits, which cancels the turn.
+        Either way the loop keeps running for the next turn. ``SystemExit`` the same.
 
     Notes
     -----
@@ -262,7 +262,14 @@ def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
     share the caller's loop, so the LLM stream is not held up. Do not call this from the
     TTS loop itself, which would wait on its own work.
     """
-    outcome = asyncio.run_coroutine_threadsafe(_guarded(coro), _tts_loop()).result()
+    future = asyncio.run_coroutine_threadsafe(_guarded(coro), _tts_loop())
+    try:
+        outcome = future.result()
+    except BaseException:
+        # Ctrl+C on the caller's thread: the turn would go on playing on the TTS loop, and
+        # keep its socket, unless it is cancelled too.
+        future.cancel()
+        raise
     if isinstance(outcome, _Escaped):
         raise outcome.error
     return outcome

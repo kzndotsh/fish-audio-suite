@@ -33,8 +33,9 @@ class FakeFish:
     """Fish's side of the socket: audio and a finish for each session, unless told otherwise.
 
     ``fail`` names what the session at that index does instead: ``error`` sends an error
-    event, ``finish-error`` a finish with reason error, and ``drop`` closes the socket as
-    soon as the session starts.
+    event, ``finish-error`` a finish with reason error, ``drop`` closes the socket as soon
+    as the session starts, ``chatter-drop`` sends a message that is not audio and then
+    closes it, and ``echo`` sends audio for each text and never finishes.
     """
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
@@ -55,11 +56,16 @@ class FakeFish:
                 if event == "start":
                     self.sessions.append([])
                     assert message["request"]["reference_id"] == "v"
-                    if self.fail.get(len(self.sessions) - 1) == "drop":
+                    how = self.fail.get(len(self.sessions) - 1)
+                    if how in ("drop", "chatter-drop"):
+                        if how == "chatter-drop":
+                            await ws.send(ormsgpack.packb({"event": "log", "message": "ready"}))
                         await ws.close()
                         return
                 elif event == "text":
                     self.sessions[-1].append(message["text"])
+                    if self.fail.get(len(self.sessions) - 1) == "echo":
+                        await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
                 elif event == "stop":
                     await self._finish(ws, len(self.sessions) - 1)
         finally:
@@ -80,6 +86,9 @@ class FakeFish:
             return None
         response = ws.respond(self.refuse, "busy\n")
         response.headers["Retry-After"] = "4"
+        # Repeated, as a load balancer may send them.
+        response.headers["Set-Cookie"] = "a=1"
+        response.headers["Set-Cookie"] = "b=2"
         return response
 
 
@@ -204,6 +213,47 @@ def test_a_kept_socket_that_closed_is_replaced_and_the_text_sent_again(
     assert fish.sessions[-1] == ["Second ", "turn."]
 
 
+def test_a_kept_socket_that_says_something_then_closes_is_still_replaced(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={1: "chatter-drop"})
+    link = FishLink()
+
+    async def scene() -> bytes:
+        await _turn(LiveSocket({}, link), "Hello.")
+        audio = await _turn(LiveSocket({}, link), "Second.")
+        await link.aclose()
+        return audio
+
+    # Nothing played, so the text goes again on a new socket.
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == AUDIO
+    assert fish.sessions[-1] == ["Second."]
+
+
+def test_a_source_that_fails_while_the_caller_holds_audio_is_not_lost(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "echo"})
+    played = asyncio.Event()
+
+    async def source() -> AsyncIterator[Any]:
+        yield TextEvent(text="Hello ")
+        await played.wait()
+        raise RuntimeError("llm stream broke")
+
+    async def scene() -> None:
+        socket = LiveSocket({}, FishLink())
+        stream = socket.stream(source(), _spec())
+        assert await anext(stream) == AUDIO
+        played.set()
+        await asyncio.sleep(0.05)  # the caller is busy with the chunk while the source fails
+        with pytest.raises(RuntimeError, match="llm stream broke"):
+            await asyncio.wait_for(anext(stream), 2)
+        await socket.close()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+
+
 def test_a_fresh_socket_that_drops_is_not_retried_here(
     sock_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,6 +297,7 @@ def test_a_refused_upgrade_raises_its_status_and_retry_after(
         assert raised.value.status == 429
         assert raised.value.headers is not None
         assert raised.value.headers.get("Retry-After") == "4"
+        assert raised.value.headers.get_list("Set-Cookie") == ["a=1", "b=2"]
         # The body is not shown: it can name internals.
         assert "busy" not in str(raised.value)
 

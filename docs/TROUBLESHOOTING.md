@@ -56,7 +56,7 @@ Fish does not know `FISH_VOICE_ID`. Copy the id again from the voice's page on f
 
 ### `[tts] could not reach Fish: ...`, `WebSocket disconnected unexpectedly` or `WebSocket stream ended with error`
 
-The speech connection to Fish failed: it could not be opened (the text after `reach Fish:` is the network error), or it dropped or ended with an error. Before the first audio byte the turn is retried. After it, the turn ends, since a retry would repeat what you already heard. Check the network, and Fish's status page if it repeats.
+The speech connection to Fish failed: it could not be opened (the text after `reach Fish:` is the network error), or it dropped or ended with an error. Before the first audio byte a reply whose whole text was ready is retried while attempts remain; a reply streamed from the model cannot be sent again, so it ends. After the first audio byte the turn ends either way, since a retry would repeat what you already heard. Check the network, and Fish's status page if it repeats.
 
 ### `fish-voice: s3-pro-free does not offer FISH_LATENCY=low, using balanced`
 
