@@ -379,3 +379,60 @@ def test_the_warm_up_waits_as_long_as_a_reply_would(monkeypatch: pytest.MonkeyPa
 
     asyncio.run(run())
     assert timeouts[0]["read"] == 77.0
+
+
+def test_a_reply_waits_for_a_warm_up_in_flight_then_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            await asyncio.sleep(0.05)
+            order.append("head done")
+            return httpx.Response(200)
+        order.append("reply sent")
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> str:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.01)  # the warm-up is in flight
+            return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+
+    assert asyncio.run(run()) == "Hello there"
+    assert order == ["head done", "reply sent"]
+
+
+def test_a_reply_cancels_a_warm_up_that_hangs_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Over HTTP/2 a warm-up that later timed out would fail the reply's connection. A
+    # cancelled one does not, so the reply cancels it rather than share the wait.
+    cancelled: list[bool] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+            return httpx.Response(200)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_JOIN_S", 0.05)
+
+    async def run() -> tuple[str, float]:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.01)
+            started = time.monotonic()
+            text = "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+            return text, time.monotonic() - started
+
+    text, took = asyncio.run(run())
+    assert text == "Hello there"
+    assert cancelled == [True]
+    assert took < 1.0

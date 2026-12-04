@@ -81,6 +81,9 @@ _CONT_BARE: Final = 80
 # this many seconds without a request. Servers and balancers drop an idle connection after
 # about a minute, and the next reply would pay DNS, TCP and TLS again (100-500 ms).
 _WARM_EVERY_S: Final = 45.0
+# How long a reply waits for a warm-up still in flight before cancelling it. The warm-up
+# is usually opening the very connection the reply will use, so waiting a moment is free.
+_WARM_JOIN_S: Final = 1.0
 
 
 def _delta_content(chunk: ChatChunk, *, already: bool) -> str:
@@ -272,6 +275,7 @@ class _Backend:
         self._warmer: asyncio.Task[None] | None = None
         self._last_used = time.monotonic()
         self._streaming = 0
+        self._warming: asyncio.Task[None] | None = None
 
     def keep_warm(self, http: httpx.AsyncClient) -> None:
         """Open the connection ``http`` sends on now, and keep it open while the session idles.
@@ -285,7 +289,7 @@ class _Backend:
         self._warmer = asyncio.create_task(self._keep_warm(), name="llm-keep-warm")
 
     async def _keep_warm(self) -> None:
-        await self._warm()
+        await self._warm_now()
         while True:
             # Due one interval after the last traffic, not one after the last check.
             due_s = self._last_used + _WARM_EVERY_S - time.monotonic()
@@ -296,7 +300,18 @@ class _Backend:
                 # runs, and its end counts as traffic.
                 await asyncio.sleep(_WARM_EVERY_S)
             else:
-                await self._warm()
+                await self._warm_now()
+
+    async def _warm_now(self) -> None:
+        # Its own task, so a reply that starts meanwhile can cancel it (``_in_use``).
+        task = asyncio.ensure_future(self._warm())
+        self._warming = task
+        try:
+            await asyncio.wait({task})
+        finally:
+            if not task.done():
+                task.cancel()
+            self._warming = None
 
     async def _warm(self) -> None:
         http = self._warm_http
@@ -344,10 +359,27 @@ class _Backend:
             )
         )
 
+    async def _join_warm_up(self) -> None:
+        """Let a warm-up in flight finish, or cancel it, before the reply sends.
+
+        Over HTTP/2 a read timeout on any stream fails the whole connection, so a warm-up
+        still waiting when the reply starts could end the reply. A cancelled read is not
+        such a failure: httpcore resets that one stream and keeps the connection.
+        """
+        pending = self._warming
+        if pending is None or pending.done():
+            return
+        await asyncio.wait({pending}, timeout=_WARM_JOIN_S)
+        if not pending.done():
+            debug("llm.warm cancelled: a reply started")
+            pending.cancel()
+            await asyncio.wait({pending})
+
     async def _in_use(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
         """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
         self._streaming += 1
         try:
+            await self._join_warm_up()
             async for token in tokens:
                 yield token
         finally:
