@@ -122,14 +122,21 @@ def test_the_cli_flag_loads_the_file_and_a_bad_path_exits_2(
     )
 
 
-def test_a_directory_or_a_fifo_is_refused_without_reading_it(
+def test_a_directory_is_refused_without_reading_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert system_prompt_from_file(str(tmp_path), "RULES") is None
+    assert "is not a regular file" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no FIFOs")
+def test_a_fifo_is_refused_without_reading_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo)
     assert system_prompt_from_file(str(fifo), "RULES") is None
-    assert capsys.readouterr().err.count("is not a regular file") == 2
+    assert "is not a regular file" in capsys.readouterr().err
 
 
 class _CountingFile:

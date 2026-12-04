@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import stat
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, tzinfo
@@ -97,6 +98,7 @@ def test_a_failed_write_leaves_the_last_good_file_whole(
     assert [path.name for path in tmp_path.iterdir()] == [file.path.name]  # no temp file left
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX mode bits")
 def test_the_folder_and_the_file_are_private(tmp_path: Path) -> None:
     path = _saved(tmp_path / "chats", "a1", ("hi", "Hello."))
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
