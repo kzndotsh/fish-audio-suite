@@ -125,7 +125,7 @@ As Fish documents them in October 2026; check Fish's pricing page for today's nu
 | `FISH_VOICE_AEC` | on | Leave it on. Barge-in waits out the speaker's bleed before it listens: `FISH_VOICE_AEC_BLEED_DELAY` (0.3 s) with echo cancellation, `FISH_VOICE_BLEED_DELAY` (0.9 s) without |
 | `FISH_VOICE_BARGE_JUDGE` | `local` | `fish` (with `FISH_VOICE_STT=fish-realtime`) lets Fish tell an "mm-hmm" from an interruption, so an acknowledgement no longer stops and restarts the reply. The cost is time: a real interruption stops the reply when Fish says so, usually 0.3 to 0.8 s after the gate trips; meanwhile the reply plays turned down by `FISH_VOICE_BARGE_DUCK_DB` |
 | `FISH_VOICE_BARGE_JUDGE_WAIT` | `1.0` | With the Fish judge, the longest the gate waits for Fish after it trips; with no word by then the reply goes on. An interruption stops when Fish calls it your turn, so this does not make one faster; lower, a wordless sound ends its wait sooner and the gate watches again |
-| `FISH_VOICE_BARGE_DUCK_DB` | `12` | How far the reply drops while Fish decides. It does not stop the reply sooner, but you hear at once that you were noticed. `0` keeps full volume |
+| `FISH_VOICE_BARGE_DUCK_DB` | `12` | How far the reply drops while Fish decides, on the sound card sink only. It does not stop the reply sooner, but you hear that you were noticed as soon as the audio already in the playback buffer has played (tens of milliseconds, more with `FISH_VOICE_OUTPUT_LATENCY=high`). `0`, or another sink, keeps full volume |
 
 ### LLM
 
@@ -219,7 +219,7 @@ Lines worth watching:
 | `stt session closed: <reason>` | Why the kept connection closed: `no turn for 120 s` (idle), `the turn ended before Fish committed it`, `the conversation changed under it`, `Fish has a turn open that no one is reading` (after an interruption) or `it is near Fish's hour limit` |
 | `stt unread Fish committed N words with no turn open` then `listen unread took N words ...` | With `fish-realtime`: Fish finished a turn while none was open, such as words said over the reply that never tripped barge-in. The next listen answers them at once. In `--trace`, `stt recv <type> {...} words=N` lines show each of Fish's messages without its words, so a stretch with no words shows whether Fish sent nothing |
 | `barge judge waiting ...` then `barge go_on ...` or `barge judged turn` | With `FISH_VOICE_BARGE_JUDGE=fish`: the gate tripped and asked Fish, which heard an acknowledgement (the reply went on) or an interruption. `barge go_on Fish heard no word in time` means Fish said nothing by `FISH_VOICE_BARGE_JUDGE_WAIT` (a sound with no words, such as typing), so the reply went on |
-| `barge duck the reply plays quieter ...` / `... at full volume again` | The reply was turned down by `FISH_VOICE_BARGE_DUCK_DB` while Fish decided, then back up when it went on |
+| `barge duck the reply plays quieter ...` / `... at full volume again` | The reply was turned down by `FISH_VOICE_BARGE_DUCK_DB` while Fish decided, then back up when Fish let it go on. A reply Fish stops stays down and logs no restore |
 | `llm speculate hit` / `miss` / `dropped` | With the early reply on: the reply written ahead of time was used, replaced because the words changed, or thrown away |
 | `listen reject too_little_voice` | A sound too short to be a turn. If real words show up here, lower `FISH_VOICE_MIN_VOICED_FRAMES` |
 | `listen speech_start` right after `listen waiting for you`, with no one talking | Echo after the reply. Raise `FISH_VOICE_COOLDOWN` |

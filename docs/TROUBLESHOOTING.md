@@ -184,7 +184,7 @@ These help:
 
 ### With `FISH_VOICE_BARGE_JUDGE=fish`, the bot keeps talking for a moment after I interrupt
 
-That is the judge waiting for Fish: the reply plays on, turned down by `FISH_VOICE_BARGE_DUCK_DB` (12 dB) while Fish decides. It stops when Fish says you took the turn, and goes back to full volume when Fish hears an acknowledgement or says nothing in time. `barge judged turn` in `--debug` means Fish said so. `barge go_on Fish heard no word in time` means Fish said nothing within `FISH_VOICE_BARGE_JUDGE_WAIT` (1 s), so the reply went on, and the gate stops it when you keep talking and Fish calls it your turn. Set `FISH_VOICE_BARGE_JUDGE=local` to stop at once and let an "mm-hmm" be caught after the stop instead.
+That is the judge waiting for Fish: the reply plays on while Fish decides, turned down by `FISH_VOICE_BARGE_DUCK_DB` (12 dB) when playing on the sound card and the setting is above 0; otherwise it plays on at full volume. It stops when Fish says you took the turn, and goes back to full volume when Fish hears an acknowledgement or says nothing in time. `barge judged turn` in `--debug` means Fish said so. `barge go_on Fish heard no word in time` means Fish said nothing within `FISH_VOICE_BARGE_JUDGE_WAIT` (1 s), so the reply went on, and the gate stops it when you keep talking and Fish calls it your turn. Set `FISH_VOICE_BARGE_JUDGE=local` to stop at once and let an "mm-hmm" be caught after the stop instead.
 
 ### With `FISH_VOICE_BARGE_JUDGE=fish`, saying "mm-hmm" still stops the bot
 

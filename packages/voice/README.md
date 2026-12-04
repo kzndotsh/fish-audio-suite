@@ -364,7 +364,8 @@ What happens, and what leaves your machine:
 - `FISH_VOICE_BARGE_JUDGE=fish` lets Fish judge speech over a reply. Fish is told the reply is
   playing and hears the echo-cancelled mic all through it. When barge-in trips, the reply keeps
   playing for up to `FISH_VOICE_BARGE_JUDGE_WAIT` seconds (1) while Fish decides, turned down by
-  `FISH_VOICE_BARGE_DUCK_DB` (12 dB) so you hear you were noticed: an
+  `FISH_VOICE_BARGE_DUCK_DB` (12 dB; on the sound card sink, and not at 0) so you hear you were
+  noticed: an
   acknowledgement such as "mm-hmm" or "right" lets it go on without a stop, and you taking the
   turn stops it as usual. No word from Fish in time lets it go on too, so typing or a knock does
   not cut it off, and if you keep talking the gate trips again and Fish calls it your turn. This sends audio Fish would

@@ -649,6 +649,17 @@ def test_a_watch_that_ends_while_the_judge_decides_leaves_the_reply_at_full_volu
     assert ducked == [True, False]
 
 
+def test_a_reply_fish_stops_stays_ducked_and_logs_no_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [level_frame(500 + n) for n in range(10)]
+    ducked: list[bool] = []
+    gate, cancel = _judged_gate(monkeypatch, frames, _ScriptedJudge("turn", after=6), ducked)
+    gate.watch(cancel)
+    assert cancel.is_set()
+    assert ducked == [True]
+
+
 def test_without_a_judge_the_gate_never_ducks(monkeypatch: pytest.MonkeyPatch) -> None:
     install_detector(monkeypatch, lambda _frame: True)
     ducked: list[bool] = []

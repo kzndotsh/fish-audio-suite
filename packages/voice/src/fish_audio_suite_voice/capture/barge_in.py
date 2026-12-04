@@ -244,8 +244,9 @@ class BargeGate:
             self._off_for_this_reply(lambda: self._watch(cancel))
         finally:
             # A watch that ends while the judge decides (the mic muted, a failure) must not
-            # leave the rest of the reply quiet.
-            self._duck(False)
+            # leave the rest of the reply quiet. A stopped reply has no rest to restore.
+            if not cancel.is_set():
+                self._duck(False)
 
     def _watch(self, cancel: threading.Event) -> None:
         scorer = FrameScorer(
