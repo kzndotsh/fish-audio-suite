@@ -67,6 +67,48 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: uv run pytest
+  other-os:
+    # The gates run on Linux only. This job checks that the locked dependencies install on
+    # macOS and Windows, that the native audio libraries load there, and that the tests
+    # pass. The runners have no sound card, so it cannot show that audio plays.
+    name: Tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Sync
+        shell: bash
+        run: uv sync --frozen --all-packages --extra cli --group test
+      - name: Load the native audio libraries
+        # Each extra wraps a C library. A missing wheel fails the sync above; a wheel that
+        # installs but cannot load its library fails here.
+        shell: bash
+        run: >-
+          uv run python -c "import sounddevice, webrtcvad, pywebrtc_audio, pysilero_vad;
+          print('PortAudio', sounddevice.get_portaudio_version()[1])"
+      - name: Tests
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run pytest
+      - name: Prune uv cache for CI
+        if: always()
+        shell: bash
+        run: uv cache prune --ci
   workflows:
     name: Workflow lint
     runs-on: ubuntu-latest
