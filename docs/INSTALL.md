@@ -80,8 +80,8 @@ Each release attaches builds for every platform to its [GitHub release](https://
 The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
 
 Every download carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, the licenses of the
-Python runtime, PortAudio and each library inside it; the installers append the notices to
-their license. CI writes the notices from the environment it packages, and fails the build
+Python runtime, PortAudio and each library inside it; the installers install the notices
+with the app. CI writes the notices from the environment it packages, and fails the build
 if a GPL-family license appears.
 
 Check a download against the release's checksums and its build attestation (the second
@@ -144,10 +144,9 @@ The files land in `build/binary/release`. For the installers:
 
 ```bash
 uv build --all --out-dir packaging/briefcase/wheels
-cp CHANGELOG.md packaging/briefcase/
+cp CHANGELOG.md LICENSE packaging/briefcase/
 uv run --isolated --frozen --no-dev --package fish-audio-suite-voice --extra cli --extra tui \
-  python packaging/third_party_notices.py packaging/briefcase/notices.txt
-cat LICENSE packaging/briefcase/notices.txt > packaging/briefcase/LICENSE
+  python packaging/third_party_notices.py packaging/briefcase/src/fish_voice/THIRD_PARTY_NOTICES.txt
 uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
   --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
 # A clean build: Briefcase would otherwise reuse the app, and the wheels, of an earlier one.

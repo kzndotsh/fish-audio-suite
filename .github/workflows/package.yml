@@ -169,15 +169,16 @@ jobs:
           - {arch: x86_64, os: ubuntu-24.04, target: linux-x86_64, images: "ubuntu:20.04 debian:12 fedora:43", rolling: "archlinux:latest fedora:latest"}
           - {arch: aarch64, os: ubuntu-24.04-arm, target: linux-arm64, images: "ubuntu:20.04 debian:12 fedora:43", rolling: "fedora:latest"}
     steps:
+      # Checked out first: a checkout empties the workspace, the download with it.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: binary-${{ matrix.target }}
           path: release
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Start the tarball and the AppImage in pinned distros
         env:
           IMAGES: ${{ matrix.images }}
@@ -240,14 +241,16 @@ jobs:
           name: wheels
           path: packaging/briefcase/wheels
       - name: Copy the changelog, license and third-party notices
-        # Briefcase reads them from next to its pyproject.toml; a .deb must ship a changelog.
-        # The installer's license is LICENSE followed by the notices of everything it ships.
+        # Briefcase reads the changelog and license from next to its pyproject.toml; a .deb
+        # must ship a changelog. The notices go in with the app's own files, so every
+        # installer carries them: appended to LICENSE they broke the .msi, whose license
+        # dialog only takes Windows-1252 text.
         working-directory: .
         run: |
-          cp CHANGELOG.md packaging/briefcase/
+          cp CHANGELOG.md LICENSE packaging/briefcase/
           uv run --isolated --quiet --frozen --no-dev --package fish-audio-suite-voice --extra cli \
-            --extra tui python packaging/third_party_notices.py packaging/briefcase/notices.txt
-          cat LICENSE packaging/briefcase/notices.txt > packaging/briefcase/LICENSE
+            --extra tui python packaging/third_party_notices.py \
+            packaging/briefcase/src/fish_voice/THIRD_PARTY_NOTICES.txt
       - name: Pin the dependencies to uv.lock
         working-directory: .
         # Kit is a workspace member, so uv leaves it out; pin it to the wheel built in this
