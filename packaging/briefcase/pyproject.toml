@@ -4,7 +4,7 @@
 # CI does this in .github/workflows/package.yml.
 [tool.briefcase]
 project_name = "fish-voice"
-bundle = "sh.kzn"
+bundle = "io.github.kzndotsh"
 # Keep equal to packages/voice/pyproject.toml. tests/test_repo_rules.py checks.
 version = "0.1.0"
 license = "MIT"
