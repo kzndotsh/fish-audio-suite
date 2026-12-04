@@ -27,10 +27,10 @@ def _script() -> ModuleType:
 class _Dist:
     """A stand-in distribution with metadata and no files."""
 
-    def __init__(self, name: str, license_: str) -> None:
+    def __init__(self, name: str, license_: str, field: str = "License-Expression") -> None:
         self.metadata = Message()
         self.metadata["Name"] = name
-        self.metadata["License-Expression"] = license_
+        self.metadata[field] = license_
         self.version = "1.0"
         self.files: list[Any] = []
 
@@ -73,6 +73,19 @@ def test_a_gpl_family_dependency_stops_the_build(
 ) -> None:
     script = _script()
     _with(monkeypatch, script, _Dist("numpy", "BSD-3-Clause"), _Dist("copyleft-lib", license_))
+    out = tmp_path / "notices.txt"
+    monkeypatch.setattr(script.sys, "argv", ["third_party_notices.py", str(out)])
+    assert script.main() == 1
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("license_", ["GPLv3", "LGPLv2+", "GNU General Public License v2"])
+def test_a_gpl_license_in_the_legacy_license_field_stops_the_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, license_: str
+) -> None:
+    # No License-Expression and no classifier: _license_of falls back to the License field.
+    script = _script()
+    _with(monkeypatch, script, _Dist("old-lib", license_, field="License"))
     out = tmp_path / "notices.txt"
     monkeypatch.setattr(script.sys, "argv", ["third_party_notices.py", str(out)])
     assert script.main() == 1

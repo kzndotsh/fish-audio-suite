@@ -205,7 +205,7 @@ def main() -> int:
     # Every file this run touches, as it was, so a failure part way leaves none of them
     # half-bumped and the same command can simply be run again.
     touched = [*PACKAGES, BRIEFCASE, ROOT / "uv.lock", CHANGELOG]
-    before = {path: path.read_text() for path in touched}
+    before = {path: path.read_bytes() for path in touched}  # bytes: line endings kept
     try:
         for path in PACKAGES:
             path.write_text(set_project_version(path.read_text(), new))
@@ -216,8 +216,8 @@ def main() -> int:
         section = changelog_section(new, _subjects_since_last_tag())
         CHANGELOG.write_text(text[: first + 1] + "\n" + section + text[first:])
     except BaseException:
-        for path, text in before.items():
-            path.write_text(text)
+        for path, data in before.items():
+            path.write_bytes(data)
         print("Failed; every file is back as it was.")
         raise
     print(

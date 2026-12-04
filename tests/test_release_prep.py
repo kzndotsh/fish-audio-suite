@@ -103,11 +103,13 @@ def test_a_failed_relock_puts_every_file_back(
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source, target)
         copies.append(target)
+    # Windows line endings in one file: the rollback must give back the same bytes.
+    copies[5].write_bytes(copies[5].read_bytes().replace(b"\n", b"\r\n"))
     monkeypatch.setattr(script, "ROOT", tmp_path)
     monkeypatch.setattr(script, "PACKAGES", copies[:3])
     monkeypatch.setattr(script, "BRIEFCASE", copies[3])
     monkeypatch.setattr(script, "CHANGELOG", copies[5])
-    originals = {path: path.read_text() for path in copies}
+    originals = {path: path.read_bytes() for path in copies}
 
     def failing_lock(*_args: object, **_kwargs: object) -> None:
         raise subprocess.CalledProcessError(2, ["uv", "lock"])
@@ -116,4 +118,4 @@ def test_a_failed_relock_puts_every_file_back(
     monkeypatch.setattr(sys, "argv", ["release_prep.py", "0.2.0"])
     with pytest.raises(subprocess.CalledProcessError):
         script.main()
-    assert {path: path.read_text() for path in copies} == originals
+    assert {path: path.read_bytes() for path in copies} == originals
