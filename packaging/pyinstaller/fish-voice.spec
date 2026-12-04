@@ -63,6 +63,14 @@ a = Analysis(  # noqa: F821
 # match the host's own libasound. A bundled one would load the plugins against the wrong
 # library, so ALSA comes from the system, as every desktop Linux has it.
 a.binaries = [entry for entry in a.binaries if not os.path.basename(entry[0]).startswith("libasound")]
+# Install records hold the install time and the build machine's wheel path, and nothing
+# reads them at run time; METADATA, which --version reads, stays.
+_INSTALL_RECORDS = {"RECORD", "INSTALLER", "REQUESTED", "direct_url.json", "uv_cache.json"}
+a.datas = [
+    entry
+    for entry in a.datas
+    if not (".dist-info" in entry[0] and os.path.basename(entry[0]) in _INSTALL_RECORDS)
+]
 pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821
     pyz,

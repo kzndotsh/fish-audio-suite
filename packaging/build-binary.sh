@@ -19,6 +19,10 @@ PYINSTALLER_VERSION="6.16.0"
 # build passes EXTRAS="cli tui" and uses the default WebRTC VAD only.
 EXTRAS="${EXTRAS:-cli tui silero}"
 WORK="build/binary"
+# Reproducible: the same commit builds the same Linux archive, byte for byte. File times
+# come from the commit, and a fixed hash seed fixes the order PyInstaller collects modules.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+export SOURCE_DATE_EPOCH PYTHONHASHSEED=0
 OUT="$WORK/release"
 rm -rf "$WORK"
 mkdir -p "$OUT"
@@ -72,7 +76,8 @@ echo "::endgroup::"
 
 case "$OS" in
   linux)
-    tar -czf "$OUT/fish-voice-$NAME.tar.gz" -C "$WORK/dist" fish-voice
+    tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+      -C "$WORK/dist" -cf - fish-voice | gzip -n -9 > "$OUT/fish-voice-$NAME.tar.gz"
     packaging/build-appimage.sh "$APP" "$OUT"
     ;;
   macos)

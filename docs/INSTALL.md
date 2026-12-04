@@ -92,6 +92,22 @@ sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify fish-voice-linux-x86_64.tar.gz --repo kzndotsh/fish-audio-suite
 ```
 
+The Linux archives and AppImages are also reproducible: the same tag builds the same
+bytes, which CI checks on every run. To rebuild one yourself and compare it with the
+release, check out the tag and run the build in the same base image:
+
+```bash
+git checkout v0.1.0
+docker run --rm -v "$PWD":/src -w /src almalinux:8 bash -c '
+  dnf install -y epel-release && dnf install -y portaudio alsa-lib binutils file git
+  git config --global --add safe.directory /src
+  curl -LsSf https://astral.sh/uv/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+  packaging/build-binary.sh linux-x86_64'
+sha256sum build/binary/release/*   # compare with SHA256SUMS on the release
+```
+
+The macOS and Windows zips are built the same way but are not byte-for-byte reproducible.
+
 #### First run with a downloaded build
 
 `fish-voice` is a terminal program: start it from a terminal, not by double-clicking it,

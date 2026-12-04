@@ -37,8 +37,8 @@ cp -a "$APP" "$APPDIR/usr/lib/fish-voice"
 cp packaging/linux/AppRun packaging/linux/fish-voice.desktop packaging/linux/fish-voice.svg "$APPDIR/"
 chmod +x "$APPDIR/AppRun"
 
-curl --fail --silent --show-error --location --output "$WORK/appimagetool" "$TOOL_URL"
-curl --fail --silent --show-error --location --output "$WORK/runtime" "$RUNTIME_URL"
+curl --fail --silent --show-error --location --retry 4 --retry-connrefused --connect-timeout 30 --output "$WORK/appimagetool" "$TOOL_URL"
+curl --fail --silent --show-error --location --retry 4 --retry-connrefused --connect-timeout 30 --output "$WORK/runtime" "$RUNTIME_URL"
 echo "$TOOL_SHA256  $WORK/appimagetool" | sha256sum --check --strict
 echo "$RUNTIME_SHA256  $WORK/runtime" | sha256sum --check --strict
 chmod +x "$WORK/appimagetool"
