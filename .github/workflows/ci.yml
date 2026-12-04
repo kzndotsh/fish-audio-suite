@@ -42,6 +42,9 @@ jobs:
           persist-credentials: false
       - name: Filter
         id: filter
+        # Only a pull request reads the filter: a push to main runs every job, and a shallow
+        # checkout has no earlier commit for the filter to compare against.
+        if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           # A workflow or action change can change any job, so .github/** is in each set.

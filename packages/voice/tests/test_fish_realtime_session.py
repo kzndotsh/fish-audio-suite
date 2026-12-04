@@ -299,8 +299,9 @@ def test_fish_closing_the_connection_ends_the_turn_and_the_next_one_reconnects()
     assert len(fish.sockets) == 2
 
 
-async def _until(ready: Callable[[], bool], timeout_s: float = 2.0) -> None:
-    # A fixed sleep is too short on Windows, whose timers tick about every 15 ms.
+async def _until(ready: Callable[[], bool], timeout_s: float = 10.0) -> None:
+    # A fixed sleep is too short on Windows, whose timers tick about every 15 ms. The limit
+    # is a tripwire for a hang, generous enough for a loaded parallel run.
     deadline = time.monotonic() + timeout_s
     while not ready():
         assert time.monotonic() < deadline, "timed out waiting"
