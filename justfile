@@ -49,9 +49,10 @@ layers:
 # Every Python gate CI runs, in CI's order (the steps of .github/actions/gates).
 check: lint docstrings types types-public layers cov
 
-# Lint the GitHub workflows. Set GH_TOKEN to include the online checks.
+# Lint the GitHub workflows with zizmor and actionlint (in Docker). Set GH_TOKEN to include zizmor's online checks.
 workflows:
     uvx zizmor==1.33.1 --no-progress .github
+    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -no-color
 
 # Check the locked dependencies for known vulnerabilities.
 audit:

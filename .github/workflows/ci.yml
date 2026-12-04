@@ -182,11 +182,32 @@ jobs:
           # Unix-socket exception in pyproject.toml does not cover it. Allowing loopback
           # keeps every other host blocked.
           ALLOW_HOSTS: ${{ runner.os == 'Windows' && '--allow-hosts=127.0.0.1,::1' || '' }}
-        run: uv run pytest -n auto $ALLOW_HOSTS
+        run: uv run pytest -n auto ${ALLOW_HOSTS:+"$ALLOW_HOSTS"}
       - name: Prune uv cache for CI
         if: always()
         shell: bash
         run: uv cache prune --ci
+  commits:
+    # just release-prep drafts the changelog from commit subjects, so one that is not a
+    # Conventional Commit would drop out of the release notes. Pull requests only: main
+    # gets these commits through them.
+    name: Commit messages
+    needs: changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check every commit on the branch
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: python3 scripts/check_commits.py "$BASE"
   workflows:
     name: Workflow lint
     needs: changes
@@ -207,6 +228,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.33.1 --no-progress .github
+      - name: Check the workflows with actionlint
+        # zizmor looks for security problems; actionlint for broken expressions, needs and
+        # outputs, and shellcheck findings in run scripts. The image is pinned by digest.
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -no-color
   build:
     name: Build wheels
     needs: changes
@@ -302,7 +330,7 @@ jobs:
     # The one check branch protection requires. Skipped jobs pass; a failed or cancelled
     # one fails it. Changes must succeed, or every job it gates would read as skipped.
     name: CI ok
-    needs: [changes, python, lowest, other-os, workflows, build, nix, docker]
+    needs: [changes, python, lowest, other-os, commits, workflows, build, nix, docker]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 2
