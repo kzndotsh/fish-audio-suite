@@ -9,7 +9,7 @@ bundle = "sh.kzn"
 version = "0.1.0"
 license = "MIT"
 # A copy of the repo root LICENSE. tests/test_repo_rules.py checks.
-license_files = ["LICENSE"]
+license-files = ["LICENSE"]
 url = "https://github.com/kzndotsh/fish-audio-suite"
 author = "Logan Honeycutt"
 
