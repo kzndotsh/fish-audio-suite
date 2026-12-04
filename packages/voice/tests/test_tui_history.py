@@ -696,7 +696,10 @@ def test_the_selected_turn_and_its_action_hint_are_scrolled_fully_into_view() ->
         harness.app.query_one("#line").focus()
         await _until(pilot, lambda: not newest.query_one(".actions").region)
         reply = _bubbles(newest)[1]
-        await _until_still(pilot, reply)  # the hint just closed, so the pane is moving
+        # The hint just closed, so the pane is moving: click once the reply is in view and
+        # has stopped, or the click lands beside it.
+        await _until(pilot, lambda: _in_view(harness, reply))
+        await _until_still(pilot, reply)
         assert await pilot.click(reply)  # clicked from the composer
         await _until(pilot, lambda: _in_view(harness, newest.query_one(".actions")))
 
