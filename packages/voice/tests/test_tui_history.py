@@ -170,6 +170,22 @@ async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float 
         await pilot.pause(0.02)
 
 
+async def _until_still(pilot: Pilot[int], widget: Widget, timeout_s: float = 15.0) -> None:
+    """Pause until ``widget`` is laid out and stays put for one frame, so a click lands on it.
+
+    A fixed pause after the layout changes is too short on a slow runner.
+    """
+    deadline = time.monotonic() + timeout_s
+    before = widget.region
+    while True:
+        await pilot.pause(0.05)
+        now = widget.region
+        if now and now == before:
+            return
+        assert time.monotonic() < deadline, f"{widget!r} never stopped moving"
+        before = now
+
+
 def _laid_out(*widgets: Widget) -> bool:
     """Whether every widget has a place on the screen, so it can be measured or clicked."""
     return all(bool(widget.region) for widget in widgets)
@@ -679,8 +695,9 @@ def test_the_selected_turn_and_its_action_hint_are_scrolled_fully_into_view() ->
         await _until(pilot, lambda: not harness.pane.editing)
         harness.app.query_one("#line").focus()
         await _until(pilot, lambda: not newest.query_one(".actions").region)
-        await pilot.pause(0.1)  # the pane settles before the click
-        assert await pilot.click(_bubbles(newest)[1])  # clicked from the composer
+        reply = _bubbles(newest)[1]
+        await _until_still(pilot, reply)  # the hint just closed, so the pane is moving
+        assert await pilot.click(reply)  # clicked from the composer
         await _until(pilot, lambda: _in_view(harness, newest.query_one(".actions")))
 
     _drive(harness, scenario)
