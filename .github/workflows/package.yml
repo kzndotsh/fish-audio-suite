@@ -32,19 +32,15 @@ jobs:
     # any distro from about 2019 on. A newer build machine would raise that floor.
     container: ${{ matrix.container }}
     timeout-minutes: 30
-    # Windows on ARM depends on every native dependency having a win_arm64 wheel. It does
-    # not block the release when one is missing.
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {target: linux-x86_64, os: ubuntu-24.04, container: "almalinux:8", experimental: false}
-          - {target: linux-arm64, os: ubuntu-24.04-arm, container: "almalinux:8", experimental: false}
-          - {target: macos-arm64, os: macos-latest, container: "", experimental: false}
-          - {target: macos-x86_64, os: macos-15-intel, container: "", experimental: false}
-          - {target: windows-x86_64, os: windows-latest, container: "", experimental: false}
-          - {target: windows-arm64, os: windows-11-arm, container: "", experimental: true}
+          - {target: linux-x86_64, os: ubuntu-24.04, container: "almalinux:8"}
+          - {target: linux-arm64, os: ubuntu-24.04-arm, container: "almalinux:8"}
+          - {target: macos-arm64, os: macos-latest, container: ""}
+          - {target: macos-x86_64, os: macos-15-intel, container: ""}
+          - {target: windows-x86_64, os: windows-latest, container: ""}
     defaults:
       run:
         shell: bash
