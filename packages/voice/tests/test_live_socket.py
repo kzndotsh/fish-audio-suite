@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import socket
 import tempfile
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -30,6 +31,9 @@ from fish_audio_suite_voice.tts.live_socket import (
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.turn import _tts_loop  # pyright: ignore[reportPrivateUsage]
 from fish_audio_suite_voice.tts.websocket import TurnSpec
+
+# The fake Fish server listens on a Unix socket, which Windows does not have.
+pytestmark = pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="needs a Unix socket")
 
 AUDIO = b"\x01\x02" * 8
 

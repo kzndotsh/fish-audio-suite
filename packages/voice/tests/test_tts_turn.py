@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 import threading
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -494,6 +495,9 @@ def test_a_plain_token_generator_that_waits_does_not_stall_the_tts_loop() -> Non
     assert asyncio.run(scene()) == ["Hello ", "there."]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="os.kill with SIGINT terminates the process on Windows"
+)
 def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
     import os
     import signal
