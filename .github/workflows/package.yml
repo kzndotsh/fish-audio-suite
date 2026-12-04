@@ -64,7 +64,8 @@ jobs:
           - {target: linux-x86_64, os: ubuntu-24.04, container: "almalinux:8"}
           - {target: linux-arm64, os: ubuntu-24.04-arm, container: "almalinux:8"}
           - {target: macos-arm64, os: macos-latest, container: ""}
-          - {target: macos-x86_64, os: macos-15-intel, container: ""}
+          # pysilero-vad publishes no Intel macOS wheel, so this build has WebRTC VAD only.
+          - {target: macos-x86_64, os: macos-15-intel, container: "", extras: "cli tui"}
           - {target: windows-x86_64, os: windows-latest, container: ""}
     defaults:
       run:
@@ -97,6 +98,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           WHEELS: build/wheels
+          EXTRAS: ${{ matrix.extras || 'cli tui silero' }}
         run: packaging/build-binary.sh "$TARGET"
       - name: Prune uv cache for CI
         if: always()

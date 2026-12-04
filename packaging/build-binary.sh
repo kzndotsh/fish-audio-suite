@@ -15,6 +15,9 @@ set -euo pipefail
 NAME="${1:?usage: packaging/build-binary.sh <name, such as linux-x86_64>}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
 PYINSTALLER_VERSION="6.16.0"
+# The voice extras to bundle. pysilero-vad (silero) has no wheel for Intel macOS, so that
+# build passes EXTRAS="cli tui" and uses the default WebRTC VAD only.
+EXTRAS="${EXTRAS:-cli tui silero}"
 WORK="build/binary"
 OUT="$WORK/release"
 rm -rf "$WORK"
@@ -36,7 +39,9 @@ else
   uv build --package fish-audio-suite-kit --out-dir "$WORK/wheels"
   uv build --package fish-audio-suite-voice --out-dir "$WORK/wheels"
 fi
-uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui --extra silero \
+extra_args=()
+for extra in $EXTRAS; do extra_args+=(--extra "$extra"); done
+uv export --frozen --package fish-audio-suite-voice "${extra_args[@]}" \
   --no-emit-workspace --no-dev --no-hashes --output-file "$WORK/requirements.txt" >/dev/null
 uv venv --quiet --python "$PYTHON_VERSION" "$WORK/venv"
 if [ "$OS" = windows ]; then PY="$WORK/venv/Scripts/python.exe"; else PY="$WORK/venv/bin/python"; fi
@@ -53,6 +58,7 @@ APP="$WORK/dist/fish-voice"
 BIN="$APP/fish-voice"
 [ "$OS" = windows ] && BIN="$BIN.exe"
 echo "::group::Self-test"
+case " $EXTRAS " in *" silero "*) ;; *) export FISH_VOICE_SELFTEST_NO_SILERO=1 ;; esac
 FISH_VOICE_SELFTEST=1 "$BIN"
 "$BIN" --help >/dev/null
 echo "::endgroup::"

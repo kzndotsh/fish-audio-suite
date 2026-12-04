@@ -2,6 +2,7 @@
 # native library, zipped or tarred per platform by .github/workflows/package.yml.
 # Build from the repo root: pyinstaller packaging/pyinstaller/fish-voice.spec
 import glob
+import importlib.util
 import os
 import sys
 
@@ -22,11 +23,13 @@ hiddenimports = [
     "webrtcvad",
     "pywebrtc_audio",
 ]
-# Silero's model file and native library sit next to its module.
-silero = collect_all("pysilero_vad")
-datas += silero[0]
-binaries += silero[1]
-hiddenimports += silero[2]
+# Silero's model file and native library sit next to its module. A build without the
+# silero extra (Intel macOS) has no pysilero_vad to collect.
+if importlib.util.find_spec("pysilero_vad") is not None:
+    silero = collect_all("pysilero_vad")
+    datas += silero[0]
+    binaries += silero[1]
+    hiddenimports += silero[2]
 
 runtime_hooks = []
 if sys.platform.startswith("linux"):
