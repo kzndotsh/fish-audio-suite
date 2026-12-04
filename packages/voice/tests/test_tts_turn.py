@@ -577,9 +577,10 @@ def test_a_turn_cancelled_as_it_starts_is_cancelled_on_its_loop() -> None:
         done.cancel()  # Ctrl+C right after the TTS thread started the turn
         for _ in range(10):
             await asyncio.sleep(0)
+        # Checked here: once scene returns, asyncio.run cancels every pending task itself.
+        assert cancelled
 
     asyncio.run(scene())
-    assert cancelled
 
 
 def test_a_custom_iterable_that_blocks_is_read_off_the_tts_loop_too() -> None:

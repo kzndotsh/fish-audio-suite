@@ -379,6 +379,11 @@ def _editor(harness: _Harness) -> TextArea:
     return harness.pane.query_one(TurnEditor).query_one(TextArea)
 
 
+def _editing(harness: _Harness) -> bool:
+    """Whether the editor is open and has the keyboard, so the next key reaches it."""
+    return harness.pane.editing and harness.app.focused is _editor(harness)
+
+
 def test_a_reply_is_rewritten_in_place_without_its_cues_and_saved_or_left_as_it_was() -> None:
     harness = _Harness()
     record = Record("be brief")
@@ -582,14 +587,14 @@ def test_clicking_a_message_selects_its_turn_and_a_second_click_edits_it() -> No
         its_reply = _bubbles(harness.rows()[1])[1]
         await _until(pilot, lambda: _laid_out(its_reply))
         assert await pilot.click(its_reply)  # its reply, now selected
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         assert _editor(harness).text == "second."
         await pilot.press("escape")
         await _until(pilot, lambda: not harness.pane.editing and _laid_out(you))
         assert await pilot.click(you)  # the first turn again, then its own line
         await _until(pilot, lambda: selected(0) and _laid_out(you))
         assert await pilot.click(you)
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         assert _editor(harness).text == "one"
 
     _drive(harness, scenario)
@@ -688,7 +693,7 @@ def test_the_selected_turn_and_its_action_hint_are_scrolled_fully_into_view() ->
         await pilot.press("G")
         await _until(pilot, lambda: _in_view(harness, _bubbles(newest)[0]))
         assert await pilot.click(_bubbles(newest)[0])  # its line, now selected
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         editor = harness.pane.query_one(TurnEditor)
         await _until(pilot, lambda: _in_view(harness, editor))
         await pilot.press("escape")

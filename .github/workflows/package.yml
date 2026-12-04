@@ -201,10 +201,15 @@ jobs:
         run: cp CHANGELOG.md LICENSE packaging/briefcase/
       - name: Pin the dependencies to uv.lock
         working-directory: .
-        run: >-
-          uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui
-          --no-emit-workspace --no-dev --no-hashes
-          --output-file packaging/briefcase/constraints.txt
+        # Kit is a workspace member, so uv leaves it out; pin it to the wheel built in this
+        # run, or pip could take a newer 0.1.x kit from PyPI.
+        run: |
+          uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
+            --no-emit-workspace --no-dev --no-hashes \
+            --output-file packaging/briefcase/constraints.txt
+          kit=$(basename packaging/briefcase/wheels/fish_audio_suite_kit-*.whl)
+          kit_version=$(echo "$kit" | cut -d- -f2)
+          echo "fish-audio-suite-kit==$kit_version" >> packaging/briefcase/constraints.txt
       - name: Package
         env:
           PYTHON: ${{ matrix.python }}
@@ -297,18 +302,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        # A rerun replaces the whole set: assets an earlier run left that this one did not
-        # build are removed, so SHA256SUMS covers every file on the release.
+        # Upload first, replacing files of the same name, then remove files an earlier run left
+        # that this one did not build. A failed upload leaves the earlier set in place, and the
+        # release ends with exactly this run's files, all covered by SHA256SUMS.
         run: |
+          # Before 1.0.0 every release is a pre-release, so GitHub never shows it as latest.
+          prerelease=()
+          case "$TAG" in v0.*) prerelease=(--prerelease) ;; esac
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' |
-              while read -r name; do
-                gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
-              done
+            if [ "${#prerelease[@]}" -gt 0 ]; then
+              gh release edit "$TAG" --repo "$REPO" --prerelease
+            fi
           else
-            # Before 1.0.0 every release is a pre-release, so GitHub never shows it as latest.
-            prerelease=()
-            case "$TAG" in v0.*) prerelease=(--prerelease) ;; esac
             gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes "${prerelease[@]}"
           fi
-          gh release upload "$TAG" assets/* --repo "$REPO"
+          gh release upload "$TAG" assets/* --repo "$REPO" --clobber
+          gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' |
+            while read -r name; do
+              [ -e "assets/$name" ] || gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
+            done

@@ -67,7 +67,7 @@ The Nix build bundles PortAudio (and PulseAudio on Linux), so nothing else is ne
 
 ### Prebuilt binaries and installers
 
-Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library the app loads are inside. On Linux the one exception is ALSA (`libasound.so.2`, the `libasound2` or `alsa-lib` package), which every desktop has and which stays the system's own so PipeWire and PulseAudio keep working; a minimal server or container may need it installed. The `.deb` installs PortAudio and ALSA as package dependencies.
+Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library the app loads are inside. On Linux the one exception is ALSA (`libasound.so.2`, the `libasound2` or `alsa-lib` package), which every desktop has and which stays the system's own so PipeWire and PulseAudio keep working; a minimal server or container may need it installed. The installers differ: the `.deb` (Ubuntu 24.04, x86_64) runs on the system's own Python 3.12 and pulls in PortAudio and ALSA as package dependencies, while the `.pkg` (Apple silicon) and `.msi` carry their own Python like the archives.
 
 | File | Platform | Start it |
 |---|---|---|
@@ -75,7 +75,7 @@ Each release attaches builds for every platform to its [GitHub release](https://
 | `fish-voice-x86_64.AppImage`, `fish-voice-aarch64.AppImage` | The same Linux, as one file | `chmod +x` it, then run it |
 | `fish-voice-macos-arm64.zip`, `fish-voice-macos-x86_64.zip` | macOS on Apple silicon or Intel (Intel has no Silero VAD: `pysilero-vad` publishes no Intel build) | Unzip it, then `./fish-voice/fish-voice` |
 | `fish-voice-windows-x86_64.zip` | Windows (ARM PCs run it under emulation) | Unzip it, then `fish-voice\fish-voice.exe` |
-| `.deb`, `.pkg`, `.msi` | Installers built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
+| `.deb`, `.pkg`, `.msi` | Ubuntu 24.04 x86_64, Apple silicon macOS and Windows x86_64 installers, built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
 
 The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
 
@@ -83,6 +83,12 @@ Build one yourself from the repo root. On Linux, PortAudio must be installed fir
 
 ```bash
 packaging/build-binary.sh linux-x86_64
+```
+
+On an Intel Mac, leave out Silero, which has no Intel build:
+
+```bash
+EXTRAS="cli tui" packaging/build-binary.sh macos-x86_64
 ```
 
 The files land in `build/binary/release`. For the installers:
@@ -94,6 +100,9 @@ uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
   --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
 cd packaging/briefcase && uvx briefcase==0.4.7 package --adhoc-sign
 ```
+
+On Linux the `.deb` must be built with the system's Python, which it runs on: use
+`uvx --python /usr/bin/python3 briefcase==0.4.7 package linux system --adhoc-sign`.
 
 ### PortAudio
 

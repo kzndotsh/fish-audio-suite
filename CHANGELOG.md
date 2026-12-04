@@ -9,8 +9,10 @@ The `.deb` installer ships a copy, as every Debian package must.
 
 - First pre-release of `fish-voice`. Versions before 1.0.0 are pre-releases, and any of
   them may change settings or behavior from the one before.
-- Ships for Linux (x86_64 and arm64, as a `.tar.gz`, an AppImage and a `.deb`), macOS
-  (Apple silicon and Intel, as a `.zip` and a `.pkg`) and Windows (x86_64, as a `.zip`
-  and an `.msi`), each with Python and its audio libraries inside.
+- Ships for Linux (x86_64 and arm64, as a `.tar.gz` and an AppImage), macOS (Apple
+  silicon and Intel, as a `.zip`) and Windows (x86_64, as a `.zip`), each with Python and
+  its audio libraries inside.
+- Also ships installers: a `.deb` for Ubuntu 24.04 on x86_64, a `.pkg` for Apple silicon
+  Macs and an `.msi` for Windows x86_64.
 - The Intel macOS build has no Silero VAD; it uses the default WebRTC VAD.
 - Builds are not signed yet.
