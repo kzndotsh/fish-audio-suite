@@ -134,6 +134,10 @@ def _barge_heartbeat(
     )
 
 
+def _no_duck(_lowered: bool) -> None:
+    return None
+
+
 class BargeGate:
     """Interrupt TTS when the mic hears speech over the floor for enough frames.
 
@@ -155,6 +159,10 @@ class BargeGate:
     judge : BargeJudge or None, optional
         Hears every watched frame and says what speech over the reply was, after a trip.
         None (the default) stops the reply at the trip.
+    duck : Callable or None, optional
+        Called with True when a trip waits for the judge, so the reply can play quieter
+        while it decides, and with False when the reply goes on at full volume again.
+        Unused without a judge, since the reply then stops at the trip.
 
     Notes
     -----
@@ -179,8 +187,10 @@ class BargeGate:
         listen: ListenTune | None = None,
         muted: Callable[[], bool] | None = None,
         judge: BargeJudge | None = None,
+        duck: Callable[[bool], None] | None = None,
     ) -> None:
         self.mic: Mic = mic
+        self._duck: Callable[[bool], None] = duck or _no_duck
         self.tune: BargeTune = tune or BargeTune()
         self.aec: EchoCanceller = self.mic.aec
         self._heard: deque[bytes] = deque(maxlen=BARGE_LOOKBACK_FRAMES)
@@ -230,7 +240,12 @@ class BargeGate:
         cancel : threading.Event
             Set by the caller to stop watching. Set here on a trip.
         """
-        self._off_for_this_reply(lambda: self._watch(cancel))
+        try:
+            self._off_for_this_reply(lambda: self._watch(cancel))
+        finally:
+            # A watch that ends while the judge decides (the mic muted, a failure) must not
+            # leave the rest of the reply quiet.
+            self._duck(False)
 
     def _watch(self, cancel: threading.Event) -> None:
         scorer = FrameScorer(
@@ -294,6 +309,7 @@ class BargeGate:
                     self._trip(cancel, b"".join(self._heard), start + idle_frames)
                     return
                 debug("barge.judge waiting up to {}s for Fish", self.tune.judge_wait_s)
+                self._duck(True)
                 waiting, waited = list(self._heard), 0
             elif judge is not None:
                 waiting.append(frame)
@@ -311,6 +327,7 @@ class BargeGate:
                 # who goes on talking trips the gate again, and Fish says it is their turn.
                 why = "an acknowledgement" if verdict else "no word in time"
                 debug("barge.go_on Fish heard {}, the reply goes on", why)
+                self._duck(False)
                 run = _Run()
                 self._heard.clear()
                 waiting = None

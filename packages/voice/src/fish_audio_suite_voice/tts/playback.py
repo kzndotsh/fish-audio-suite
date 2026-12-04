@@ -25,6 +25,7 @@ from fish_audio_suite_voice.capture.portaudio import load_sounddevice, pcm_strea
 from fish_audio_suite_voice.config.playback_kind import PlaybackKind, parse_playback
 from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.events import EVENTS, OutputLevel
+from fish_audio_suite_voice.tts.duck import Duck
 
 __all__ = [
     "FileSink",
@@ -260,7 +261,8 @@ class SounddeviceSink(_Played):
     output latency is recorded on it so the barge gate can align the reference.
     Without ``aec`` nothing is tapped. ``on_played``, when given, is called with the
     seconds of the turn the listener has heard (what was played, less the device buffer)
-    each time a level is reported, so it costs the write loop one call per level. Missing
+    each time a level is reported, so it costs the write loop one call per level. ``duck``,
+    when given, sets the gain of each slice, before the far-end tap. Missing
     PortAudio raises ``PortAudioMissingError`` when the stream opens, not at import.
     """
 
@@ -275,9 +277,11 @@ class SounddeviceSink(_Played):
         aec: EchoCanceller | None = None,
         latency: str = "low",
         on_played: Callable[[float], None] | None = None,
+        duck: Duck | None = None,
     ) -> None:
         super().__init__()
         self.latency = latency
+        self._duck = duck
         self._on_played = on_played
         self.sample_rate: int = wav_rate(sample_rate)
         self.device: str | int | None = device
@@ -323,10 +327,11 @@ class SounddeviceSink(_Played):
         # How long the device was left without a new chunk: audio that arrived late.
         arrived = time.perf_counter()
         self._chunk_idle_ms = (arrived - self._wrote_at) * 1000 if self._wrote_at else 0.0
-        for piece in iter_pcm_slices(data, step):
+        for raw in iter_pcm_slices(data, step):
             if self._stream is not stream or (self._cancel is not None and self._cancel.is_set()):
                 self._odd = b""
                 return
+            piece = raw if self._duck is None else self._duck.apply(raw)
             # Tap before the blocking DAC write so AEC has far-end while this slice plays.
             if self._aec is not None:
                 self._aec.tap_playback(piece, self.sample_rate)
@@ -521,6 +526,7 @@ def make_sink(
     aec: EchoCanceller | None = None,
     latency: str = "low",
     on_played: Callable[[float], None] | None = None,
+    duck: Duck | None = None,
 ) -> PlaybackSink:
     """Build the sink named by ``FISH_VOICE_PLAYBACK`` or ``--playback``.
 
@@ -543,6 +549,9 @@ def make_sink(
     on_played : Callable or None, optional
         Passed to the sounddevice sink, which says through it how many seconds of the turn
         have been heard. The other sinks ignore it.
+    duck : Duck or None, optional
+        Passed to the sounddevice sink, which lowers a reply while speech over it is
+        judged. The other sinks ignore it.
 
     Returns
     -------
@@ -571,5 +580,6 @@ def make_sink(
             aec=aec,
             latency=latency,
             on_played=on_played,
+            duck=duck,
         )
     raise ValueError(f"unknown playback sink {name!r}")

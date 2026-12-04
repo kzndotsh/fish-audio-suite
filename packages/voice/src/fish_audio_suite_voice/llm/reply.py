@@ -36,6 +36,7 @@ from fish_audio_suite_voice.session.events import (
 )
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 from fish_audio_suite_voice.session.state import Chat, DuplexContext
+from fish_audio_suite_voice.tts.duck import Duck
 from fish_audio_suite_voice.tts.playback import PlaybackSink, SounddeviceSink, make_sink
 from fish_audio_suite_voice.tts.played_text import (
     Unheard,
@@ -312,11 +313,42 @@ class _HeardReport:
             EVENTS.emit(ReplyHeard(chars))
 
 
-def _reply_sink(ctx: DuplexContext, cancel: threading.Event) -> PlaybackSink:
+def _reply_duck(ctx: DuplexContext, judge: BargeJudge | None) -> Duck | None:
+    """Return the gain that quiets this reply while Fish judges speech over it, if any.
+
+    None without a judge (the reply stops at a trip, so there is nothing to wait out) and
+    with ``FISH_VOICE_BARGE_DUCK_DB=0``.
+    """
+    depth = ctx.config.barge.duck_db
+    if judge is None or depth <= 0:
+        return None
+    return Duck(depth)
+
+
+def _duck_switch(duck: Duck | None) -> Callable[[bool], None] | None:
+    """Turn ``duck`` into the barge-in gate's switch: True lowers the reply, False restores it."""
+    if duck is None:
+        return None
+
+    def switch(lowered: bool) -> None:
+        if lowered:
+            debug("barge.duck the reply plays quieter while Fish decides")
+            duck.lower()
+        elif duck.lowered:
+            debug("barge.duck the reply plays at full volume again")
+            duck.restore()
+
+    return switch
+
+
+def _reply_sink(
+    ctx: DuplexContext, cancel: threading.Event, duck: Duck | None = None
+) -> PlaybackSink:
     """Open the session's playback sink for one reply. It says which format Fish sends.
 
     A sink that plays on the sound card also says how much of the reply has been heard:
-    ``ReplyHeard(0)`` now, then the count as it grows.
+    ``ReplyHeard(0)`` now, then the count as it grows. ``duck`` lowers it while Fish
+    judges speech over it.
     """
     c = ctx.config
     sink = make_sink(
@@ -328,6 +360,7 @@ def _reply_sink(ctx: DuplexContext, cancel: threading.Event) -> PlaybackSink:
         aec=ctx.turn_input.mic.aec,
         latency=ctx.sink_latency,
         on_played=_HeardReport(c.tts.speed),
+        duck=duck,
     )
     if isinstance(sink, SounddeviceSink):
         EVENTS.emit(ReplyHeard(0))
@@ -397,15 +430,17 @@ async def speak_reply(
         notice("  (skip junk TTS)")
         return snapshot, None
     judge, starting = _barge_judge(ctx)
+    duck = _reply_duck(ctx, judge)
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
         listen=c.listen,
         muted=ctx.turn_input.muted,
         judge=judge,
+        duck=_duck_switch(duck),
     )
     thread = barge.start_after_bleed(cancel)
-    sink = _reply_sink(ctx, cancel)
+    sink = _reply_sink(ctx, cancel, duck)
     try:
         try:
             first_audio: list[float] = []
@@ -486,12 +521,14 @@ async def stream_turn(
     c = ctx.config
     pipe = _TokenPipe()
     judge, starting = _barge_judge(ctx)
+    duck = _reply_duck(ctx, judge)
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
         listen=c.listen,
         muted=ctx.turn_input.muted,
         judge=judge,
+        duck=_duck_switch(duck),
     )
     barge_threads: list[threading.Thread] = []
     first_audio: list[float] = []
@@ -500,7 +537,7 @@ async def stream_turn(
         _first_audio(first_audio)
         barge_threads.append(barge.start_after_bleed(cancel))
 
-    sink = _reply_sink(ctx, cancel)
+    sink = _reply_sink(ctx, cancel, duck)
     snapshot = LatencySnapshot(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
     )

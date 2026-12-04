@@ -599,7 +599,11 @@ class _ScriptedJudge:
 
 
 def _judged_gate(
-    monkeypatch: pytest.MonkeyPatch, frames: list[bytes], judge: _ScriptedJudge, **tune: float
+    monkeypatch: pytest.MonkeyPatch,
+    frames: list[bytes],
+    judge: _ScriptedJudge,
+    ducked: list[bool] | None = None,
+    **tune: float,
 ) -> tuple[BargeGate, threading.Event]:
     install_detector(monkeypatch, lambda _frame: True)
     aec = EchoCanceller(AecTune(enabled=False))
@@ -607,8 +611,56 @@ def _judged_gate(
         mic=ScriptedMic(frames, aec=aec),
         tune=BargeTune(hit_frames=3, min_rms=200.0, judge="fish", **tune),
         judge=judge,  # pyright: ignore[reportArgumentType]
+        duck=None if ducked is None else ducked.append,
     )
     return gate, threading.Event()
+
+
+def test_while_the_judge_decides_the_reply_is_ducked_and_an_acknowledgement_restores_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [level_frame(500 + n) for n in range(5)] + [level_frame(0)] * 10
+    ducked: list[bool] = []
+    judge = _ScriptedJudge("backchannel", after=5)  # Fish answers two frames after the trip
+    gate, cancel = _judged_gate(monkeypatch, frames, judge, ducked)
+    gate.watch(cancel)
+    assert not cancel.is_set()
+    # Lowered at the trip, back up at the acknowledgement; the watch's end restores once more.
+    assert ducked == [True, False, False]
+
+
+def test_a_wait_with_no_word_restores_the_volume(monkeypatch: pytest.MonkeyPatch) -> None:
+    frames = [level_frame(500)] * 3 + [level_frame(0)] * 20
+    ducked: list[bool] = []
+    gate, cancel = _judged_gate(monkeypatch, frames, _ScriptedJudge(None), ducked, judge_wait_s=0.3)
+    gate.watch(cancel)
+    assert not cancel.is_set()
+    assert ducked[:2] == [True, False]
+
+
+def test_a_watch_that_ends_while_the_judge_decides_leaves_the_reply_at_full_volume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The mic runs out (as when the reply ends) before Fish says anything.
+    frames = [level_frame(500)] * 4
+    ducked: list[bool] = []
+    gate, cancel = _judged_gate(monkeypatch, frames, _ScriptedJudge(None), ducked)
+    gate.watch(cancel)
+    assert ducked == [True, False]
+
+
+def test_without_a_judge_the_gate_never_ducks(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_detector(monkeypatch, lambda _frame: True)
+    ducked: list[bool] = []
+    gate = BargeGate(
+        mic=ScriptedMic([level_frame(500)] * 5, aec=EchoCanceller(AecTune(enabled=False))),
+        tune=BargeTune(hit_frames=3, min_rms=200.0),
+        duck=ducked.append,
+    )
+    cancel = threading.Event()
+    gate.watch(cancel)
+    assert cancel.is_set()
+    assert True not in ducked
 
 
 def test_with_a_judge_an_acknowledgement_lets_the_reply_go_on(
