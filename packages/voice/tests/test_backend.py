@@ -436,3 +436,35 @@ def test_a_reply_cancels_a_warm_up_that_hangs_and_goes_on(
     assert text == "Hello there"
     assert cancelled == [True]
     assert took < 1.0
+
+
+def test_a_first_reply_sent_at_once_gets_no_warm_up_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads_during_reply: list[bool] = []
+    replying = False
+
+    async def slow_sse() -> AsyncIterator[bytes]:
+        for line in SSE.splitlines(keepends=True):
+            await asyncio.sleep(0.02)
+            yield line.encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads_during_reply.append(replying)
+            return httpx.Response(200)
+        return httpx.Response(200, content=slow_sse())
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> str:
+        nonlocal replying
+        async with open_chat_backend(_http_tune()) as backend:
+            # No await before the reply: the warm-up task has not run yet.
+            replying = True
+            text = "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+            replying = False
+            return text
+
+    assert asyncio.run(run()) == "Hello there"
+    assert True not in heads_during_reply

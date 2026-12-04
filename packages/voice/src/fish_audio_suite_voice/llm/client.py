@@ -303,6 +303,10 @@ class _Backend:
                 await self._warm_now()
 
     async def _warm_now(self) -> None:
+        if self._streaming:
+            # Never alongside a reply, the first one included: they would share a
+            # connection, and the reply's end counts as traffic anyway.
+            return
         # Its own task, so a reply that starts meanwhile can cancel it (``_in_use``).
         task = asyncio.ensure_future(self._warm())
         self._warming = task
