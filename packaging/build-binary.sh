@@ -21,7 +21,9 @@ EXTRAS="${EXTRAS:-cli tui silero}"
 WORK="build/binary"
 # Reproducible: the same commit builds the same Linux archive, byte for byte. File times
 # come from the commit, and a fixed hash seed fixes the order PyInstaller collects modules.
-SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+# In a CI container the checkout belongs to another user, which git refuses unless told
+# this one folder is safe.
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -c safe.directory="$PWD" log -1 --format=%ct)}"
 export SOURCE_DATE_EPOCH PYTHONHASHSEED=0
 OUT="$WORK/release"
 rm -rf "$WORK"
