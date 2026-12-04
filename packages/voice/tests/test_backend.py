@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -299,3 +300,32 @@ def test_a_warm_up_that_fails_is_only_logged(monkeypatch: pytest.MonkeyPatch) ->
             return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
 
     assert asyncio.run(run()) == "Hello there"
+
+
+def test_a_reply_that_streams_past_the_warm_up_interval_sends_no_warm_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads: list[float] = []
+
+    async def slow_sse() -> AsyncIterator[bytes]:
+        for line in SSE.splitlines(keepends=True):
+            await asyncio.sleep(0.03)
+            yield line.encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads.append(0)
+            return httpx.Response(200)
+        return httpx.Response(200, content=slow_sse())
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.02)
+
+    async def run() -> str:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.005)
+            return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+
+    assert asyncio.run(run()) == "Hello there"
+    # Only the opening warm-up: the reply took about 0.2 s, ten intervals, and was traffic.
+    assert len(heads) == 1

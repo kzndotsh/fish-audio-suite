@@ -272,6 +272,7 @@ class _Backend:
         self._warm_http: httpx.AsyncClient | None = None
         self._warmer: asyncio.Task[None] | None = None
         self._last_used = time.monotonic()
+        self._streaming = 0
 
     def keep_warm(self, http: httpx.AsyncClient) -> None:
         """Open the connection ``http`` sends on now, and keep it open while the session idles.
@@ -288,7 +289,9 @@ class _Backend:
         await self._warm()
         while True:
             await asyncio.sleep(_WARM_EVERY_S)
-            if time.monotonic() - self._last_used >= _WARM_EVERY_S:
+            idle_s = time.monotonic() - self._last_used
+            # A reply still streaming keeps the connection in use however long it runs.
+            if not self._streaming and idle_s >= _WARM_EVERY_S:
                 await self._warm()
 
     async def _warm(self) -> None:
@@ -320,15 +323,32 @@ class _Backend:
     ) -> AsyncIterator[str]:
         """Stream assistant text. See ``ChatBackend.stream``."""
         self._last_used = time.monotonic()
-        return llm_token_stream(
-            messages,
-            tune=self.tune,
-            cancel=cancel,
-            client=self._client,
-            http=self._http,
-            session_id=self.session_id,
-            trace_id=trace_id,
+        return self._in_use(
+            llm_token_stream(
+                messages,
+                tune=self.tune,
+                cancel=cancel,
+                client=self._client,
+                http=self._http,
+                session_id=self.session_id,
+                trace_id=trace_id,
+            )
         )
+
+    async def _in_use(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
+        """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
+        self._streaming += 1
+        try:
+            async for token in tokens:
+                yield token
+        finally:
+            try:
+                # A reader that stops early must still end the request it started.
+                if (close := getattr(tokens, "aclose", None)) is not None:
+                    await close()
+            finally:
+                self._streaming -= 1
+                self._last_used = time.monotonic()
 
     async def aclose(self) -> None:
         """Stop keeping the connection warm, and close the pooled client if this opened one."""

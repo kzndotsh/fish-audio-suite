@@ -179,11 +179,23 @@ class FishLink:
         return await _open(key, headers), False
 
     async def give_back(self, conn: _Conn) -> None:
-        """Keep ``conn`` for the next turn, or close it when one is already kept or it shut."""
-        if self._idle is None and conn.open:
-            self._idle = conn
+        """Keep ``conn`` for the next turn, or close it when an open one is kept or it shut.
+
+        Notes
+        -----
+        A kept socket Fish closed while it sat idle is replaced, so a warm-up after Fish
+        dropped one still leaves an open socket for the next turn.
+        """
+        if not conn.open:
+            await _close(conn)
             return
-        await _close(conn)
+        stale = self._idle
+        if stale is not None and stale.open:
+            await _close(conn)
+            return
+        self._idle = conn
+        if stale is not None:
+            await _close(stale)
 
     async def aclose(self) -> None:
         """Stop a socket still opening, and close the idle one, if any."""
