@@ -6,6 +6,7 @@ could pass, and OpenRouter's ``:nitro`` routing, model check and usage report.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import AsyncGenerator, AsyncIterator
@@ -39,6 +40,7 @@ __all__ = [
     "describe_http_error",
     "http_client",
     "openrouter_client",
+    "openrouter_http",
     "provider_brief",
     "routed_model",
     "unusable",
@@ -49,6 +51,10 @@ __all__ = [
 # Idle seconds an LLM connection stays open. httpx's default of 5 s is shorter than the gap
 # between two turns, so each turn would pay a new TLS handshake.
 _KEEPALIVE_S: Final = 120.0
+# HTTP/2 where the server offers it (https only). Over HTTP/1.1 a cancelled reply, such as
+# an early reply the user talked over, closes its connection, and the next request pays a
+# new TLS handshake. Over HTTP/2 the cancel resets one stream and the connection stays.
+_HTTP2: Final = True
 
 _ABORT_CHARS: Final = 800
 _EVENT_TRACE_CHARS: Final = 600
@@ -348,12 +354,16 @@ def http_client(tune: LlmTune) -> httpx.AsyncClient:
         Reused for every reply in a session. The caller closes it.
     """
     return httpx.AsyncClient(
-        timeout=tune.timeout_s, limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_S)
+        timeout=tune.timeout_s,
+        limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_S),
+        http2=_HTTP2,
     )
 
 
 @asynccontextmanager
-async def openrouter_client(tune: LlmTune) -> AsyncGenerator[Any, None]:
+async def openrouter_client(
+    tune: LlmTune, http: httpx.AsyncClient | None = None
+) -> AsyncGenerator[Any, None]:
     """Open an OpenRouter client for the duplex loop.
 
     Parameters
@@ -361,6 +371,9 @@ async def openrouter_client(tune: LlmTune) -> AsyncGenerator[Any, None]:
     tune : LlmTune
         Supplies the key, server URL, and attribution fields. An empty
         referer, title, or category is not sent.
+    http : httpx.AsyncClient or None, optional
+        The pooled client the SDK sends with, from ``openrouter_http``. The caller closes
+        it. None opens one for this context alone.
 
     Yields
     ------
@@ -378,20 +391,35 @@ async def openrouter_client(tune: LlmTune) -> AsyncGenerator[Any, None]:
     # lives across turns. The SDK does not close a client it was given. It
     # adds "Bearer " to the key itself, so ``bearer`` is used only to blank a
     # key with a newline, which would raise before the request is sent.
-    async with (
-        httpx.AsyncClient(
-            follow_redirects=True, limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_S)
-        ) as http,
-        OpenRouter(
-            api_key=bearer(tune.api_key).removeprefix("Bearer "),
-            http_referer=tune.referer or None,
-            x_open_router_title=tune.title or None,
-            x_open_router_categories=tune.categories or None,
-            server_url=strip_base(tune.base),
-            async_client=http,
-        ) as owned,
-    ):
+    async with contextlib.AsyncExitStack() as stack:
+        if http is None:
+            http = await stack.enter_async_context(openrouter_http())
+        owned = await stack.enter_async_context(
+            OpenRouter(
+                api_key=bearer(tune.api_key).removeprefix("Bearer "),
+                http_referer=tune.referer or None,
+                x_open_router_title=tune.title or None,
+                x_open_router_categories=tune.categories or None,
+                server_url=strip_base(tune.base),
+                async_client=http,
+            )
+        )
         yield owned
+
+
+def openrouter_http() -> httpx.AsyncClient:
+    """Build the pooled client the OpenRouter SDK sends with.
+
+    Returns
+    -------
+    httpx.AsyncClient
+        Keeps idle connections across turns. The caller closes it.
+    """
+    return httpx.AsyncClient(
+        follow_redirects=True,
+        limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_S),
+        http2=_HTTP2,
+    )
 
 
 @asynccontextmanager

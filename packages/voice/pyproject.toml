@@ -22,7 +22,8 @@ classifiers = [
 ]
 dependencies = [
     "fish-audio-sdk>=1.9.0,<2",
-    "httpx>=0.28",
+    # http2: a cancelled early reply resets one stream and keeps the LLM connection open.
+    "httpx[http2]>=0.28",
     # The Fish TTS socket, kept open between turns (tts.live_socket), and the streaming
     # speech-to-text sockets. The asyncio client starts at 14.
     "websockets>=14",
