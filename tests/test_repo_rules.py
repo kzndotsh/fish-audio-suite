@@ -221,6 +221,15 @@ def test_the_briefcase_app_packages_the_voice_version() -> None:
     assert app["app"]["fish-voice"]["requires"] == [f"fish-audio-suite-voice[cli]=={version}"]
 
 
+def test_every_license_copy_matches_the_root_license() -> None:
+    # Packages and the installer ship their own copy. Copy the root LICENSE over the one named.
+    root = (ROOT / "LICENSE").read_bytes()
+    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice")] + [
+        ROOT / "packaging" / "briefcase" / "LICENSE"
+    ]
+    assert [path for path in copies if path.read_bytes() != root] == []
+
+
 def test_voice_reads_the_environment_only_in_its_settings_layer() -> None:
     """Settings are read through ``config.env``, and only by the settings and the tune modules.
 
