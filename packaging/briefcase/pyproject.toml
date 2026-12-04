@@ -16,6 +16,12 @@ author = "Logan Honeycutt"
 [tool.briefcase.app.fish-voice]
 formal_name = "Fish Voice"
 description = "Talk with an LLM through Fish Audio's speech to text and text to speech"
+long_description = """
+fish-voice is a terminal voice assistant. It listens on the microphone, turns speech into
+text with Fish Audio, sends it to an LLM, and speaks the reply with Fish Audio's text to
+speech. You can talk over a reply to interrupt it. Needs a Fish Audio API key and an
+OpenAI-compatible LLM endpoint.
+"""
 console_app = true
 sources = ["src/fish_voice"]
 requires = ["fish-audio-suite-voice[cli]==0.1.0"]
