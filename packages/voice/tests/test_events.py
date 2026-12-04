@@ -172,7 +172,7 @@ def test_a_turn_reports_the_reply_as_it_streams_then_the_timings_then_bye(
 def test_events_carry_a_timestamp_that_is_not_part_of_equality() -> None:
     before = time.monotonic()
     first = Heard("hi", 3.0)
-    time.sleep(0.01)
+    time.sleep(0.05)  # more than Windows' 15.6 ms clock tick
     second = Heard("hi", 3.0)
     assert before <= first.at < second.at
     assert first == second
