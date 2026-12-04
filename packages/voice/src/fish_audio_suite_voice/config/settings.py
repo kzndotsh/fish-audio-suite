@@ -438,7 +438,8 @@ def system_prompt_from_file(path: str, default: str) -> str | None:
                 f"fish-voice: prompt file {file} is over {_PROMPT_FILE_MAX_BYTES // 1024} KiB, ignoring it"
             )
             return None
-        card = raw.decode("utf-8").strip()
+        # A file saved on Windows ends its lines with CRLF. The model gets plain newlines.
+        card = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").strip()
     except (OSError, UnicodeDecodeError) as exc:
         warn(f"fish-voice: cannot read prompt file {file}: {exc}")
         return None

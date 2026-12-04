@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 import threading
 from collections.abc import AsyncIterator
 from dataclasses import replace
@@ -494,10 +495,21 @@ def test_a_plain_token_generator_that_waits_does_not_stall_the_tts_loop() -> Non
     assert asyncio.run(scene()) == ["Hello ", "there."]
 
 
-def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="os.kill with SIGINT terminates the process on Windows"
+)
+def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import os
     import signal
 
+    from fish_audio_suite_voice.tts import turn
+
+    # A loop of its own: the shared one may still be busy with an earlier test's turn in
+    # this worker, which would hold up the cancellation this test waits for.
+    monkeypatch.setattr(turn, "_loop", None)
+    monkeypatch.setattr(turn, "_loop_thread", None)
     started, cancelled = threading.Event(), threading.Event()
 
     async def forever() -> TtsResult:
@@ -509,14 +521,26 @@ def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
             raise
         raise AssertionError("unreachable")
 
+    # The waits are tripwires for a hang, not budgets: under a parallel run with coverage,
+    # a busy machine can take seconds to schedule the TTS loop. Ctrl+C goes only to a turn
+    # that started. Sent later, it would interrupt whichever test runs next; a turn that
+    # never starts instead fails here through pytest-timeout.
     def press_ctrl_c() -> None:
-        started.wait(2)
-        os.kill(os.getpid(), signal.SIGINT)  # what Ctrl+C sends
+        if started.wait(10):
+            os.kill(os.getpid(), signal.SIGINT)  # what Ctrl+C sends
 
     threading.Thread(target=press_ctrl_c, daemon=True).start()
     with pytest.raises(KeyboardInterrupt):
         run_on_tts_loop(forever())
-    assert cancelled.wait(2)
+    own_loop = turn._loop  # pyright: ignore[reportPrivateUsage]
+    own_thread = turn._loop_thread  # pyright: ignore[reportPrivateUsage]
+    assert cancelled.wait(10)
+    # Stopped and closed, so its self-pipe sockets do not leak into a later test.
+    assert own_loop is not None
+    assert own_thread is not None
+    own_loop.call_soon_threadsafe(own_loop.stop)
+    own_thread.join(10)
+    own_loop.close()
 
 
 def test_a_custom_iterable_that_blocks_is_read_off_the_tts_loop_too() -> None:

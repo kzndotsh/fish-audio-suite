@@ -35,13 +35,19 @@ and voice never import each other, kit imports neither, and voice modules import
 their own layer and the layers below it. Kit modules do the same under `kit-layers`. A new
 module goes in the lowest layer it fits.
 `pytest` also runs the `>>>` examples in kit and voice docstrings as doctests. `just check` runs
-the tests through `just cov`, which adds branch coverage and the CI floors.
+the tests through `just cov`, which adds branch coverage and the CI floors and spreads the
+tests over every CPU (`-n auto`, pytest-xdist), as CI does.
 
 `just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `uvx pre-commit install`
 runs the fast checks on every commit.
 
-CI also checks that the wheels build, `nix flake check`, the Docker image, the
-lowest declared dependency versions, and the GitHub workflows with zizmor. Run
+CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
+layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
+macOS and Windows, and the GitHub workflows with zizmor. A draft pull request runs no CI
+until it is marked ready. On a ready pull request, the gates and the workflow lint always
+run, and the slower jobs run only when it touches what they test. A push to `main` runs
+everything. Branch protection needs one check, `CI ok`, which
+passes when every job passed or was skipped. Run
 `just workflows` and `just build` if you touch those, and `nix flake check` (or
 `nix flake show` to list the outputs) if you touch `flake.nix` or `nix/`. Keep the
 coverage floors in the `justfile` and `.github/actions/gates/action.yml` equal; a
