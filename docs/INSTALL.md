@@ -126,7 +126,8 @@ uv build --all --out-dir packaging/briefcase/wheels
 cp CHANGELOG.md LICENSE packaging/briefcase/
 uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
   --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
-cd packaging/briefcase && uvx briefcase==0.4.7 package --adhoc-sign
+# A clean build: Briefcase would otherwise reuse the app, and the wheels, of an earlier one.
+cd packaging/briefcase && rm -rf build dist && uvx briefcase==0.4.7 package --adhoc-sign
 ```
 
 On Linux the `.deb` must be built with the system's Python, which it runs on: use
