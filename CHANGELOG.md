@@ -15,4 +15,9 @@ The `.deb` installer ships a copy, as every Debian package must.
 - Also ships installers: a `.deb` for Ubuntu 24.04 on x86_64, a `.pkg` for Apple silicon
   Macs and an `.msi` for Windows x86_64.
 - The Intel macOS build has no Silero VAD; it uses the default WebRTC VAD.
+- Needs a Fish Audio API key, a voice id and an LLM; see the
+  [first run](https://github.com/kzndotsh/fish-audio-suite/blob/main/docs/INSTALL.md#first-run-with-a-downloaded-build).
+  `fish-voice --version` names the build.
+- The proxy, the kit and the voice library are not on PyPI yet; install them from the
+  repository.
 - Builds are not signed yet.

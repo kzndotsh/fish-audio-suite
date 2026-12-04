@@ -5,7 +5,7 @@ How to install each part of fish-audio-suite, run the proxy as a service, and ke
 ## What you need
 
 - [ ] **A Fish Audio API key** (`FISH_API_KEY`) and a **voice id** (`FISH_VOICE_ID`), the id of a voice model on fish.audio.
-- [ ] **Python 3.12 or newer** and **[uv](https://docs.astral.sh/uv/)**, unless you use Docker or Nix.
+- [ ] **Python 3.12 or newer** and **[uv](https://docs.astral.sh/uv/)**, unless you use a [downloaded build](#prebuilt-binaries-and-installers), Docker or Nix.
 - [ ] **For `fish-voice`, the voice app:**
   - [ ] a microphone and speakers
   - [ ] the PortAudio C library (see [PortAudio](#portaudio))
@@ -78,6 +78,34 @@ Each release attaches builds for every platform to its [GitHub release](https://
 | `.deb`, `.pkg`, `.msi` | Ubuntu 24.04 x86_64, Apple silicon macOS and Windows x86_64 installers, built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
 
 The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
+
+Check a download against the release's checksums and its build attestation (the second
+needs the GitHub CLI):
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify fish-voice-linux-x86_64.tar.gz --repo kzndotsh/fish-audio-suite
+```
+
+#### First run with a downloaded build
+
+`fish-voice` is a terminal program: start it from a terminal, not by double-clicking it,
+or the window closes before you can read its first message. It reads its settings from
+`.env` in the folder you start it from, or from the file `--env-file` names.
+
+1. Save [`.env.example`](https://github.com/kzndotsh/fish-audio-suite/blob/main/.env.example)
+   as `.env`, for example in your home folder.
+2. Set `FISH_API_KEY`, `FISH_VOICE_ID`, and an LLM: `FISH_LLM_API_KEY` and
+   `FISH_LLM_MODEL` (an OpenRouter model such as `author/model`), or the base URL of
+   another OpenAI-compatible server. On Windows, write paths with forward slashes or in
+   single quotes (`'C:\Users\you\chats'`): inside double quotes `\t` and `\n` become a
+   tab and a new line.
+3. Check Fish on its own. This writes one spoken line to a WAV file and needs no mic:
+   `fish-voice --env-file ~/.env --smoke` (on Windows,
+   `fish-voice.exe --env-file %USERPROFILE%\.env --smoke`).
+4. Talk: run the same without `--smoke`, or add `--tui` for the full-screen app.
+
+`fish-voice --version` names the build, which helps in a bug report.
 
 Build one yourself from the repo root. On Linux, PortAudio must be installed first:
 

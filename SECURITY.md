@@ -5,13 +5,15 @@ API key and spends its credits, so reports about it are taken seriously.
 
 ## Supported versions
 
-Nothing is released yet: there are no tags and nothing is on PyPI until 1.0.0.
-Until then the supported code is the `main` branch, and a security fix lands there.
-From 1.0.0, security fixes go into the newest release.
+Releases before 1.0.0 are pre-releases on
+[GitHub Releases](https://github.com/kzndotsh/fish-audio-suite/releases), and nothing is
+on PyPI yet. A security fix lands on `main` and ships in the next 0.x pre-release; older
+pre-releases get no fixes. From 1.0.0, security fixes go into the newest release.
 
 | Version | Supported |
 | --- | --- |
-| `main` (0.1.0, unreleased) | Yes |
+| The newest 0.x pre-release, and `main` | Yes |
+| Older 0.x pre-releases | No |
 
 ## Report a vulnerability
 

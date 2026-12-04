@@ -3,7 +3,7 @@
 Find your symptom, check the log line it names, and apply the fix.
 
 > [!TIP]
-> Most answers need the debug log. Run `./packages/voice/dev.sh --debug` before anything else.
+> Most answers need the debug log. Run `./packages/voice/dev.sh --debug` (or, with a downloaded build, `fish-voice --debug`) before anything else.
 
 ## First steps
 
@@ -17,6 +17,8 @@ Each log line has a short tag in its own column (`listen`, `barge`, `aec`, `asr`
 
 ### No sound, or `PortAudioMissingError` at start
 
+A downloaded build has PortAudio inside. On Linux it still needs the system's ALSA
+library (`libasound2`, or `alsa-lib` on Fedora), which every desktop has. From a clone,
 PortAudio is a C library that `uv` and `pip` do not install.
 
 ```bash
@@ -27,9 +29,15 @@ brew install portaudio           # macOS
 
 On NixOS, run `./packages/voice/dev.sh` or `nix run .#fish-audio-suite-voice`. Both put PortAudio on the library path.
 
+### `cannot open the microphone` or `cannot open the speaker`
+
+PortAudio loaded but the device would not open: none is connected, `FISH_VOICE_DEVICE`
+names one that does not exist, or the device cannot record or play 16 kHz mono. Plug one
+in, or set `FISH_VOICE_DEVICE` to another device (listed below).
+
 ### Sound comes out of the wrong device, or the mic hears nothing
 
-List the devices, then set `FISH_VOICE_DEVICE` to an index or a name:
+List the devices (from a clone), then set `FISH_VOICE_DEVICE` to an index or a name:
 
 ```bash
 uv run --package fish-audio-suite-voice --extra cli python -m sounddevice
