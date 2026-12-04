@@ -8,7 +8,8 @@
 #   Linux:   fish-voice-<name>.tar.gz and fish-voice-<arch>.AppImage
 #   macOS:   fish-voice-<name>.zip
 #   Windows: fish-voice-<name>.zip
-# The dependency versions come from uv.lock, and the app from this checkout's wheels.
+# The dependency versions come from uv.lock, and the app from this checkout's wheels, or
+# from the wheels in $WHEELS when it is set.
 set -euo pipefail
 
 NAME="${1:?usage: packaging/build-binary.sh <name, such as linux-x86_64>}"
@@ -27,8 +28,14 @@ case "$(uname -s)" in
 esac
 
 echo "::group::Wheels and locked dependencies"
-uv build --package fish-audio-suite-kit --out-dir "$WORK/wheels"
-uv build --package fish-audio-suite-voice --out-dir "$WORK/wheels"
+if [ -n "${WHEELS:-}" ]; then
+  # CI builds the wheels once and hands every job the same files.
+  mkdir -p "$WORK/wheels"
+  cp "$WHEELS"/fish_audio_suite_kit-*.whl "$WHEELS"/fish_audio_suite_voice-*.whl "$WORK/wheels/"
+else
+  uv build --package fish-audio-suite-kit --out-dir "$WORK/wheels"
+  uv build --package fish-audio-suite-voice --out-dir "$WORK/wheels"
+fi
 uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui --extra silero \
   --no-emit-workspace --no-dev --no-hashes --output-file "$WORK/requirements.txt" >/dev/null
 uv venv --quiet --python "$PYTHON_VERSION" "$WORK/venv"
