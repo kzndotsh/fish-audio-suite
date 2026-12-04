@@ -1,0 +1,83 @@
+name: Package
+# Builds the fish-voice installers with Briefcase (packaging/briefcase): a .deb on Ubuntu,
+# a .pkg on macOS and an .msi on Windows. Each one is unsigned (ad hoc), started once with
+# --help, and uploaded as an artifact.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packaging/briefcase/**"
+      - "packages/kit/**"
+      - "packages/voice/**"
+      - "uv.lock"
+      - ".github/workflows/package.yml"
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  briefcase:
+    name: Briefcase ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (.deb)
+            os: ubuntu-24.04
+            # A native Linux build must run on the system Python, which the package uses.
+            python: /usr/bin/python3
+            target: linux system
+          - name: macOS (.pkg)
+            os: macos-latest
+            python: "3.12"
+            # A console app on macOS ships as a .pkg, which links it onto the PATH.
+            target: macOS app -p pkg
+          - name: Windows (.msi)
+            os: windows-latest
+            python: "3.12"
+            target: windows
+    defaults:
+      run:
+        shell: bash
+        working-directory: packaging/briefcase
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: false
+      - name: Install the Linux build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-dev python3-venv build-essential
+      - name: Build this commit's wheels
+        working-directory: .
+        run: uv build --all --out-dir packaging/briefcase/wheels
+      - name: Package
+        env:
+          PYTHON: ${{ matrix.python }}
+          TARGET: ${{ matrix.target }}
+        # TARGET is unquoted on purpose: it holds the platform, format and options.
+        run: uvx --python "$PYTHON" briefcase==0.4.7 package $TARGET --adhoc-sign --no-input
+      - name: Start the packaged app
+        env:
+          PYTHON: ${{ matrix.python }}
+          TARGET: ${{ matrix.target }}
+        run: uvx --python "$PYTHON" briefcase==0.4.7 run ${TARGET%% -p *} --no-input -- --help
+      - name: Install the .deb and run it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          fish-voice --help
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fish-voice-${{ runner.os }}
+          path: packaging/briefcase/dist/*
+          if-no-files-found: error

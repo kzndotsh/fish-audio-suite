@@ -65,6 +65,15 @@ nix run github:kzndotsh/fish-audio-suite#fish-audio-suite-voice -- --env-file ./
 
 The Nix build bundles PortAudio (and PulseAudio on Linux), so nothing else is needed.
 
+### Installers (preview)
+
+[`packaging/briefcase`](../packaging/briefcase) builds native installers with [Briefcase](https://briefcase.beeware.org): a `.deb` for Ubuntu and Debian, a `.pkg` for macOS and an `.msi` for Windows. The `Package` workflow builds all three when the voice code changes. Download them from that run's artifacts. They are not signed yet, so macOS runs the `.pkg` only on the Mac that built it, and Windows warns about an unknown publisher. The `.deb` installs PortAudio for you. Build one yourself from the repo root:
+
+```bash
+uv build --all --out-dir packaging/briefcase/wheels
+cd packaging/briefcase && uvx briefcase==0.4.7 package --adhoc-sign
+```
+
 ### PortAudio
 
 The microphone and speakers need the PortAudio C library, which `uv` and `pip` do not install:
