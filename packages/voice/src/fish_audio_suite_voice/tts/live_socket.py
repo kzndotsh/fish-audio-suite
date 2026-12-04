@@ -35,7 +35,7 @@ from fish_audio_suite_voice.logutil.debug import debug, trace
 from fish_audio_suite_voice.logutil.meta import ws_event_view
 from fish_audio_suite_voice.tts.websocket import TurnSpec
 
-__all__ = ["FishLink", "LiveSocket", "start_request"]
+__all__ = ["FishLink", "LiveSocket", "socket_key", "start_request"]
 
 _LIVE_PATH: Final = "/v1/tts/live"
 _OPEN_TIMEOUT_S: Final = 10.0
@@ -119,6 +119,36 @@ class FishLink:
 
     def __init__(self) -> None:
         self._idle: _Conn | None = None
+        self._warming: asyncio.Future[None] | None = None
+
+    def warm(self, key: _Key) -> None:
+        """Open a socket for ``key`` in the background and keep it idle, unless one is.
+
+        Parameters
+        ----------
+        key : _Key
+            Address, key and model, from ``socket_key``.
+
+        Notes
+        -----
+        Call it on the loop the turns run on. The first turn, and the turn after a barge-in
+        closed the socket, then skip the connect (about 300 ms). A ``take`` while the socket
+        is still opening waits for it. A socket that fails to open is only logged: the turn
+        opens its own as before.
+        """
+        if self._warming is not None and not self._warming.done():
+            return
+        if self._idle is not None and self._idle.open:
+            return
+        self._warming = asyncio.ensure_future(self._open_idle(key))
+
+    async def _open_idle(self, key: _Key) -> None:
+        try:
+            conn = await _open(key, {})
+        except Exception as exc:  # noqa: BLE001 - a warm-up that fails only costs the turn its head start
+            debug("tts.socket warm failed {}: {}", type(exc).__name__, exc)
+            return
+        await self.give_back(conn)
 
     async def take(self, key: _Key, headers: Mapping[str, str]) -> tuple[_Conn, bool]:
         """Return an open socket for ``key`` and whether it was reused.
@@ -135,6 +165,11 @@ class FishLink:
         tuple
             The socket and True when it is the idle one, or a new socket and False.
         """
+        warming = self._warming
+        if warming is not None and not warming.done():
+            # The socket opening in the background comes sooner than a new one would.
+            with contextlib.suppress(Exception):
+                await asyncio.shield(warming)
         idle, self._idle = self._idle, None
         if idle is not None:
             if idle.key == key and idle.open:
@@ -151,10 +186,38 @@ class FishLink:
         await _close(conn)
 
     async def aclose(self) -> None:
-        """Close the idle socket, if any."""
+        """Stop a socket still opening, and close the idle one, if any."""
+        warming, self._warming = self._warming, None
+        if warming is not None and not warming.done():
+            warming.cancel()
+            with contextlib.suppress(BaseException):
+                await warming
         idle, self._idle = self._idle, None
         if idle is not None:
             await _close(idle)
+
+
+def socket_key(base_url: str, api_key: str, model: str) -> _Key | None:
+    """Return what a socket for this Fish origin, key and model is opened with.
+
+    Parameters
+    ----------
+    base_url : str
+        Fish origin.
+    api_key : str
+        Fish key.
+    model : str
+        Fish TTS model, as sent in the ``model`` header.
+
+    Returns
+    -------
+    _Key or None
+        None when the key is empty or cannot go in a header.
+    """
+    token = api_key.strip()
+    if not token or not is_header_safe(token):
+        return None
+    return _Key(_ws_url(base_url), token, model)
 
 
 async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
@@ -228,10 +291,9 @@ class LiveSocket:
         """
         # A newline in the key would make the upgrade fail before Fish could answer, so
         # every later turn would fail the same way instead of stopping on 401.
-        token = spec.api_key.strip()
-        if not token or not is_header_safe(token):
+        key = socket_key(spec.base_url, spec.api_key, spec.model)
+        if key is None:
             raise AuthenticationError(401, "Invalid Token")
-        key = _Key(_ws_url(spec.base_url), token, spec.model)
         return self._session(events, key, start_request(spec))
 
     async def _session(

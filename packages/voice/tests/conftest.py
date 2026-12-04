@@ -40,3 +40,20 @@ def _chats_saved_under_the_test_temp(
 ) -> None:
     """A session started from ``load_config`` saves its chat, so never into the real home."""
     monkeypatch.setenv("FISH_VOICE_CHAT_DIR", str(tmp_path_factory.getbasetemp() / "chats"))
+
+
+@pytest.fixture
+def allow_tts_warm() -> None:
+    """Ask for this to keep ``FishSpeaker.warm`` real; the test fakes Fish's socket itself."""
+
+
+@pytest.fixture(autouse=True)
+def _no_fish_socket_warm_up(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """``FishSpeaker.warm`` opens a real socket to Fish in the background, so it does nothing.
+
+    A test of the warm-up asks for ``allow_tts_warm`` and fakes the socket.
+    """
+    if "allow_tts_warm" not in request.fixturenames:
+        monkeypatch.setattr(speaker.FishSpeaker, "warm", lambda _self: None)

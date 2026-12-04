@@ -25,11 +25,11 @@ from fish_audio_suite_kit import (
 )
 from fish_audio_suite_voice.logutil.debug import warn
 from fish_audio_suite_voice.session.cancel import is_cancel_noise
-from fish_audio_suite_voice.tts.live_socket import FishLink
+from fish_audio_suite_voice.tts.live_socket import FishLink, socket_key
 from fish_audio_suite_voice.tts.playback import PlaybackSink, sink_format
 from fish_audio_suite_voice.tts.text import WholeText, delta_events
 from fish_audio_suite_voice.tts.tune import TtsTune
-from fish_audio_suite_voice.tts.turn import run_on_tts_loop, run_turn
+from fish_audio_suite_voice.tts.turn import call_on_tts_loop, run_on_tts_loop, run_turn
 from fish_audio_suite_voice.tts.websocket import TtsResult, TurnSpec
 
 __all__ = [
@@ -150,6 +150,22 @@ class FishSpeaker:
     def __post_init__(self) -> None:
         """Strip the Fish base URL."""
         self.base_url = strip_base(self.base_url)
+
+    def warm(self) -> None:
+        """Open the Fish socket in the background, so the next reply does not wait for it.
+
+        Notes
+        -----
+        Returns at once. Does nothing when a socket is already open and idle, or is opening.
+        Call it when a session starts and after a turn that closed the socket (a barge-in or
+        a failure): the next reply then starts about 300 ms sooner. Fish's own start-up for
+        the first reply on a socket is not saved.
+        """
+        key = socket_key(self.base_url, self.api_key, normalize_tts_model(self.model))
+        if key is None:
+            return
+        link = self._link
+        call_on_tts_loop(lambda: link.warm(key))
 
     def _style(self) -> CueStyle:
         if self.cue_style is not None:
