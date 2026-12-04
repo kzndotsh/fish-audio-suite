@@ -43,9 +43,10 @@ runs the fast checks on every commit.
 
 CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
 layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
-macOS and Windows, and the GitHub workflows with zizmor. On a pull request, those slower
-jobs run only when it touches what they test. The gates and the workflow lint always run,
-and a push to `main` runs everything. Branch protection needs one check, `CI ok`, which
+macOS and Windows, and the GitHub workflows with zizmor. A draft pull request runs no CI
+until it is marked ready. On a ready pull request, the gates and the workflow lint always
+run, and the slower jobs run only when it touches what they test. A push to `main` runs
+everything. Branch protection needs one check, `CI ok`, which
 passes when every job passed or was skipped. Run
 `just workflows` and `just build` if you touch those, and `nix flake check` (or
 `nix flake show` to list the outputs) if you touch `flake.nix` or `nix/`. Keep the
