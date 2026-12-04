@@ -34,7 +34,7 @@ def _clean_prompt_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _card(tmp_path: Path, text: str = CARD) -> Path:
     path = tmp_path / "mira.md"
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text.encode())  # as written, with no CRLF added on Windows
     return path
 
 
@@ -98,6 +98,7 @@ def test_a_file_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
 def test_a_home_relative_path_is_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _card(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what ~ means on Windows
     assert system_prompt_from_file("~/mira.md", "RULES") == f"{CARD}\n\nRULES"
 
 
@@ -185,6 +186,12 @@ def test_a_slot_in_the_file_puts_the_voice_rules_where_the_file_says(tmp_path: P
     assert (
         system_prompt_from_file(str(middle), "RULES") == "Mira is dry.\nRULES\nShe never rambles."
     )
+
+
+def test_windows_line_ends_reach_the_model_as_plain_newlines(tmp_path: Path) -> None:
+    path = tmp_path / "mira.md"
+    path.write_bytes(b"Mira is dry.\r\n{{default_prompt}}\r\nShe never rambles.\r\n")
+    assert system_prompt_from_file(str(path), "RULES") == "Mira is dry.\nRULES\nShe never rambles."
 
 
 def test_a_file_without_the_slot_still_gets_the_rules_after_it(tmp_path: Path) -> None:

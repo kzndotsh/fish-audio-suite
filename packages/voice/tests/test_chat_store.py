@@ -282,13 +282,14 @@ def test_a_chat_that_cannot_be_read_stops_the_run_before_the_session(
 
 
 def test_the_chat_folder_follows_the_setting_then_xdg_then_the_home_default(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # tmp_path is absolute everywhere. "/data" has no drive, so Windows calls it relative.
     monkeypatch.setenv("FISH_VOICE_CHAT_DIR", "/srv/chats")
-    monkeypatch.setenv("XDG_DATA_HOME", "/data")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     assert load_config().chat_dir == Path("/srv/chats")
     monkeypatch.delenv("FISH_VOICE_CHAT_DIR")
-    assert load_config().chat_dir == Path("/data/fish-audio-suite/chats")
+    assert load_config().chat_dir == tmp_path / "data" / "fish-audio-suite" / "chats"
     monkeypatch.setenv("XDG_DATA_HOME", "relative/data")  # the XDG spec ignores a relative one
     assert load_config().chat_dir == DEFAULT_CHAT_DIR
     monkeypatch.delenv("XDG_DATA_HOME")
