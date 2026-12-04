@@ -8,6 +8,7 @@
 <a href="https://www.python.org/downloads/"><img alt="Python" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&logoColor=white&style=for-the-badge"></a>
 <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/uv-workspace-DE5FE9?logo=uv&logoColor=white&style=for-the-badge"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey?style=for-the-badge"></a>
+<a href="https://scorecard.dev/viewer/?uri=github.com/kzndotsh/fish-audio-suite"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/kzndotsh/fish-audio-suite?label=openssf%20scorecard&style=for-the-badge"></a>
 
 </div>
 
