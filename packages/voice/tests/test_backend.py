@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from h2_server import H2Server
 
 from fish_audio_suite_voice.asr.transcribe import asr_client
 from fish_audio_suite_voice.llm.client import ChatBackend, open_chat_backend
@@ -468,3 +471,50 @@ def test_a_first_reply_sent_at_once_gets_no_warm_up_beside_it(
 
     assert asyncio.run(run()) == "Hello there"
     assert True not in heads_during_reply
+
+
+def test_over_http2_a_cancelled_warm_up_leaves_the_reply_its_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A real HTTP/2 connection, not a mock transport: the warm-up HEAD stalls, a reply
+    # starts on the same connection, cancels the HEAD, and must still arrive whole.
+    server = H2Server(body=[line.encode() for line in SSE.splitlines(keepends=True)])
+    path = str(Path(tempfile.mkdtemp(prefix="h2")) / "llm")
+    real = httpx.AsyncClient
+
+    def h2c(**kwargs: Any) -> httpx.AsyncClient:
+        # Cleartext HTTP/2 (prior knowledge) over the Unix socket.
+        transport = httpx.AsyncHTTPTransport(
+            uds=path, http1=False, http2=True, limits=kwargs["limits"]
+        )
+        return real(transport=transport, **kwargs)
+
+    monkeypatch.setattr("fish_audio_suite_voice.llm.transports.httpx.AsyncClient", h2c)
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_JOIN_S", 0.1)
+
+    async def run() -> tuple[str, str]:
+        await server.start(path)
+        try:
+            # A short timeout: a HEAD left waiting would time out before the second reply,
+            # and over HTTP/2 that read timeout fails the connection both replies use.
+            tune = _http_tune(base="http://llm.test/v1", timeout_s=0.3)
+            async with open_chat_backend(tune) as backend:
+                for _ in range(100):
+                    if server.heads:
+                        break
+                    await asyncio.sleep(0.01)
+                first = "".join(
+                    [t async for t in backend.stream([{"role": "user", "content": "a"}])]
+                )
+                await asyncio.sleep(0.35)
+                second = "".join(
+                    [t async for t in backend.stream([{"role": "user", "content": "b"}])]
+                )
+                return first, second
+        finally:
+            await server.stop()
+
+    assert asyncio.run(run()) == ("Hello there", "Hello there")
+    assert server.heads == 1  # never answered: the first reply cancelled it
+    assert server.replies == 2
+    assert server.connections == 1  # both replies on the connection the HEAD shared
