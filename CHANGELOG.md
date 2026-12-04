@@ -21,3 +21,5 @@ The `.deb` installer ships a copy, as every Debian package must.
 - The proxy, the kit and the voice library are not on PyPI yet; install them from the
   repository.
 - Builds are not signed yet.
+- Every download carries `THIRD_PARTY_NOTICES.txt` with the license of each bundled
+  library, PortAudio and the Python runtime.

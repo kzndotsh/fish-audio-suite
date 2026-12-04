@@ -194,10 +194,15 @@ jobs:
         with:
           name: wheels
           path: packaging/briefcase/wheels
-      - name: Copy the changelog and license
-        # Briefcase reads both from next to its pyproject.toml; a .deb must ship a changelog.
+      - name: Copy the changelog, license and third-party notices
+        # Briefcase reads them from next to its pyproject.toml; a .deb must ship a changelog.
+        # The installer's license is LICENSE followed by the notices of everything it ships.
         working-directory: .
-        run: cp CHANGELOG.md LICENSE packaging/briefcase/
+        run: |
+          cp CHANGELOG.md packaging/briefcase/
+          uv run --isolated --quiet --frozen --no-dev --package fish-audio-suite-voice --extra cli \
+            --extra tui python packaging/third_party_notices.py packaging/briefcase/notices.txt
+          cat LICENSE packaging/briefcase/notices.txt > packaging/briefcase/LICENSE
       - name: Pin the dependencies to uv.lock
         working-directory: .
         # Kit is a workspace member, so uv leaves it out; pin it to the wheel built in this

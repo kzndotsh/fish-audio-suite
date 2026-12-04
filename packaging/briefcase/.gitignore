@@ -3,6 +3,8 @@ dist/
 logs/
 wheels/
 constraints.txt
-# Copies of the root CHANGELOG.md and LICENSE, which the installers ship.
+# Copies of the root CHANGELOG.md and LICENSE (with the third-party notices appended),
+# which the installers ship.
 CHANGELOG.md
 LICENSE
+notices.txt

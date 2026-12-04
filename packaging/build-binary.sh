@@ -48,6 +48,8 @@ UV_PROJECT_ENVIRONMENT="$WORK/venv" uv sync --quiet --frozen --python "$PYTHON_V
   --package fish-audio-suite-voice "${extra_args[@]}" --no-dev --no-install-workspace
 if [ "$OS" = windows ]; then PY="$WORK/venv/Scripts/python.exe"; else PY="$WORK/venv/bin/python"; fi
 uv pip install --quiet --python "$PY" --no-deps "$WORK"/wheels/*.whl
+# Written now, while the environment holds only what ships, before the build tool is added.
+"$PY" packaging/third_party_notices.py "$WORK/THIRD_PARTY_NOTICES.txt"
 # The build tool alone is not in uv.lock: it never ships in the app.
 uv pip install --quiet --python "$PY" "pyinstaller==$PYINSTALLER_VERSION"
 echo "::endgroup::"
@@ -58,6 +60,8 @@ echo "::group::PyInstaller"
 echo "::endgroup::"
 
 APP="$WORK/dist/fish-voice"
+# Next to the program in every archive and AppImage: its license and its dependencies'.
+cp LICENSE "$WORK/THIRD_PARTY_NOTICES.txt" "$APP/"
 BIN="$APP/fish-voice"
 [ "$OS" = windows ] && BIN="$BIN.exe"
 echo "::group::Self-test"
