@@ -27,6 +27,7 @@ from fish_audio_suite_voice.logutil.debug import warn
 __all__ = [
     "BARGE_JUDGES",
     "DEFAULT_AEC_BLEED_DELAY_S",
+    "DEFAULT_BARGE_DUCK_DB",
     "DEFAULT_BARGE_HIT_FRAMES",
     "DEFAULT_BARGE_JUDGE",
     "DEFAULT_BARGE_JUDGE_WAIT_S",
@@ -128,6 +129,10 @@ BARGE_JUDGES: Final[tuple[BargeJudgeKind, ...]] = ("local", "fish")
 DEFAULT_BARGE_JUDGE_WAIT_S: Final = 1.0
 _JUDGE_WAIT_LO: Final = 0.2
 _JUDGE_WAIT_HI: Final = 3.0
+# How far a reply's volume drops while Fish judges speech over it, so the user hears they
+# were noticed at once. Fish's own voice agent guide ducks the same way. 0 is off.
+DEFAULT_BARGE_DUCK_DB: Final = 12.0
+_DUCK_DB_HI: Final = 40.0
 _NO_WAIT_S: Final = 0.0
 
 DEFAULT_AEC_WET: Final = 0.85
@@ -176,6 +181,7 @@ _BARGE_JUDGE: Final[ChoiceSetting[BargeJudgeKind]] = ChoiceSetting(
 _JUDGE_WAIT = FloatSetting(
     "FISH_VOICE_BARGE_JUDGE_WAIT", DEFAULT_BARGE_JUDGE_WAIT_S, lo=_JUDGE_WAIT_LO, hi=_JUDGE_WAIT_HI
 )
+_DUCK_DB = FloatSetting("FISH_VOICE_BARGE_DUCK_DB", DEFAULT_BARGE_DUCK_DB, lo=0.0, hi=_DUCK_DB_HI)
 _AEC_WET = FloatSetting("FISH_VOICE_AEC_WET", DEFAULT_AEC_WET, lo=_WET_LO, hi=_WET_HI)
 # Read within the outer steps first; ``AecTune`` then takes only a step itself.
 _NOISE = IntSetting(
@@ -357,6 +363,9 @@ class BargeTune:
     judge_wait_s : float
         With ``judge="fish"``, the longest a tripped gate waits for Fish. With no word from
         Fish by then the reply goes on, and the gate watches again. 0.2 to 3.
+    duck_db : float
+        With ``judge="fish"``, how far the reply's volume drops while Fish decides, in dB.
+        An acknowledgement, or no word in time, brings it back. 0 (off) to 40.
 
     Raises
     ------
@@ -373,6 +382,7 @@ class BargeTune:
     cooldown_s: float = DEFAULT_POST_SPEAK_COOLDOWN_S
     judge: BargeJudgeKind = DEFAULT_BARGE_JUDGE
     judge_wait_s: float = DEFAULT_BARGE_JUDGE_WAIT_S
+    duck_db: float = DEFAULT_BARGE_DUCK_DB
 
     def __post_init__(self) -> None:
         """Reject values the barge gate cannot use.
@@ -390,6 +400,7 @@ class BargeTune:
         _COOLDOWN.check("BargeTune.cooldown_s", self.cooldown_s)
         _BARGE_JUDGE.check("BargeTune.judge", self.judge)
         _JUDGE_WAIT.check("BargeTune.judge_wait_s", self.judge_wait_s)
+        _DUCK_DB.check("BargeTune.duck_db", self.duck_db)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -409,6 +420,7 @@ class BargeTune:
             aec_bleed_delay_s=_AEC_BLEED_DELAY.read(),
             judge=_BARGE_JUDGE.read(),
             judge_wait_s=_JUDGE_WAIT.read(),
+            duck_db=_DUCK_DB.read(),
         )
 
 
