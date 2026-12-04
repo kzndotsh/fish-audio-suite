@@ -104,7 +104,11 @@ jobs:
         shell: bash
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run pytest
+          # asyncio's self-pipe is a loopback TCP pair on Windows, not AF_UNIX, so the
+          # Unix-socket exception in pyproject.toml does not cover it. Allowing loopback
+          # keeps every other host blocked.
+          ALLOW_HOSTS: ${{ runner.os == 'Windows' && '--allow-hosts=127.0.0.1,::1' || '' }}
+        run: uv run pytest $ALLOW_HOSTS
       - name: Prune uv cache for CI
         if: always()
         shell: bash

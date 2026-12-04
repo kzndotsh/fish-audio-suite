@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import tempfile
 import time
 from collections.abc import AsyncIterator
@@ -473,6 +474,7 @@ def test_a_first_reply_sent_at_once_gets_no_warm_up_beside_it(
     assert True not in heads_during_reply
 
 
+@pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="the fake server needs a Unix socket")
 def test_over_http2_a_cancelled_warm_up_leaves_the_reply_its_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
