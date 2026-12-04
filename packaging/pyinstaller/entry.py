@@ -29,6 +29,24 @@ def _selftest() -> int:
     assert pywebrtc_audio.AudioProcessor
     css = importlib.resources.files("fish_audio_suite_voice.cli") / "tui.tcss"
     assert css.is_file(), "tui.tcss is missing from the bundle"
+    # What a session reaches only at run time: TLS with certifi's authorities, the HTTP/2
+    # LLM client, the OpenRouter SDK, the Fish sockets, rich's width tables (loaded by
+    # name) and the full-screen app.
+    import certifi
+    import httpx
+    import openrouter
+    import rich.cells
+    import websockets.asyncio.client
+
+    from fish_audio_suite_voice.asr.turn_stream import tls_context
+    from fish_audio_suite_voice.cli.tui import VoiceApp
+
+    assert os.path.isfile(certifi.where()), "certifi's cacert.pem is missing from the bundle"
+    tls_context()
+    httpx.AsyncClient(http2=True)
+    assert openrouter.OpenRouter(api_key="selftest").chat  # loaded by name, offline
+    assert websockets.asyncio.client.connect and VoiceApp
+    assert rich.cells.cell_len("▸→…") == 3
     print("fish-voice", fish_audio_suite_voice.__name__, "ok")
     print("PortAudio", sounddevice.get_portaudio_version()[1])
     print("numpy", numpy.__version__, "textual", textual.__version__)

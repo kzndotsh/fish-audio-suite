@@ -6,11 +6,20 @@ import importlib.util
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_all,
+    collect_data_files,
+    collect_submodules,
+    copy_metadata,
+)
 
 HERE = os.path.dirname(os.path.abspath(SPEC))  # noqa: F821 - PyInstaller defines SPEC
 
 datas = collect_data_files("fish_audio_suite_voice") + collect_data_files("textual")
+# certifi's cacert.pem: every Fish and LLM connection checks the server against it.
+datas += collect_data_files("certifi")
+# The installed versions, which fish-voice --version and kit.__version__ read.
+datas += copy_metadata("fish-audio-suite-voice") + copy_metadata("fish-audio-suite-kit")
 binaries = []
 # Imported lazily inside functions, so the import scan alone would miss them.
 hiddenimports = [
@@ -19,6 +28,8 @@ hiddenimports = [
     *collect_submodules("openrouter"),
     *collect_submodules("fishaudio"),
     *collect_submodules("textual"),
+    # rich loads its per-Unicode-version width tables by name.
+    *collect_submodules("rich"),
     "sounddevice",
     "webrtcvad",
     "pywebrtc_audio",

@@ -21,7 +21,11 @@ from fish_audio_suite_voice.capture.pcm import (
     wav_rate,
     write_mono_wav,
 )
-from fish_audio_suite_voice.capture.portaudio import load_sounddevice, pcm_stream_kwargs
+from fish_audio_suite_voice.capture.portaudio import (
+    load_sounddevice,
+    open_audio,
+    pcm_stream_kwargs,
+)
 from fish_audio_suite_voice.config.playback_kind import PlaybackKind, parse_playback
 from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.events import EVENTS, OutputLevel
@@ -303,10 +307,16 @@ class SounddeviceSink(_Played):
         self._wrote_at = 0.0
         if self._aec is not None:
             self._aec.clear()
-        self._stream = sd.RawOutputStream(
-            **pcm_stream_kwargs(self.sample_rate, self.device, latency=self.latency)
+        stream = open_audio(
+            sd,
+            lambda: sd.RawOutputStream(
+                **pcm_stream_kwargs(self.sample_rate, self.device, latency=self.latency)
+            ),
+            self.device,
+            "speaker",
         )
-        self._stream.start()
+        self._stream = stream
+        open_audio(sd, stream.start, self.device, "speaker")
         self.output_latency_s = _stream_latency_s(self._stream)
         if self._aec is not None:
             self._aec.output_latency_s = self.output_latency_s

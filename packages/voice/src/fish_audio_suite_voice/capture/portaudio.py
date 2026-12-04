@@ -6,15 +6,18 @@ without the PortAudio C library, and a missing library becomes one error with in
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Final
 
 from fish_audio_suite_kit import cut_at_control
 
 __all__ = [
     "PORTAUDIO_HINT",
+    "AudioDeviceError",
     "PortAudioMissingError",
     "load_sounddevice",
     "missing_portaudio",
+    "open_audio",
     "parse_device",
     "pcm_stream_kwargs",
 ]
@@ -69,6 +72,51 @@ def parse_device(raw: str | None) -> str | int | None:
 
 class PortAudioMissingError(OSError):
     """sounddevice imported, but libportaudio is not on the loader path."""
+
+
+class AudioDeviceError(PortAudioMissingError):
+    """PortAudio loaded, but the microphone or speaker would not open.
+
+    A subclass of ``PortAudioMissingError``, so the session ends with this message wherever
+    a missing PortAudio already does, instead of a traceback.
+    """
+
+
+def open_audio[T](sd: Any, opening: Callable[[], T], device: str | int | None, role: str) -> T:
+    """Run ``opening`` and turn a device failure into an ``AudioDeviceError``.
+
+    Parameters
+    ----------
+    sd : module
+        The loaded ``sounddevice`` module.
+    opening : Callable
+        Opens or starts the stream.
+    device : str or int or None
+        ``FISH_VOICE_DEVICE`` as parsed; None is the system default.
+    role : str
+        ``microphone`` or ``speaker``, for the message.
+
+    Returns
+    -------
+    T
+        What ``opening`` returns.
+
+    Raises
+    ------
+    AudioDeviceError
+        When PortAudio refuses the device: none connected, a bad name or number, or a
+        format it cannot do.
+    """
+    # A bad device name is a ValueError; everything else PortAudio reports is its own type.
+    errors: tuple[type[Exception], ...] = (getattr(sd, "PortAudioError", ValueError), ValueError)
+    try:
+        return opening()
+    except errors as exc:
+        which = "the default device" if device is None else f"device {device!r}"
+        raise AudioDeviceError(
+            f"cannot open the {role} ({which}): {exc}. Check that one is connected, or set "
+            "FISH_VOICE_DEVICE to another device."
+        ) from exc
 
 
 def missing_portaudio() -> PortAudioMissingError:

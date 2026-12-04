@@ -18,7 +18,11 @@ from typing import Any, Final, Protocol, Self
 from fish_audio_suite_kit import MS_PER_S
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.pcm import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, take_frames
-from fish_audio_suite_voice.capture.portaudio import load_sounddevice, pcm_stream_kwargs
+from fish_audio_suite_voice.capture.portaudio import (
+    load_sounddevice,
+    open_audio,
+    pcm_stream_kwargs,
+)
 from fish_audio_suite_voice.config.tune import AecTune
 from fish_audio_suite_voice.session.cancel import StopFlag
 
@@ -248,10 +252,15 @@ class SessionMic:
                         blocks.get_nowait()
                 blocks.put_nowait(bytes(indata))
 
-            stream = sd.RawInputStream(
-                **pcm_stream_kwargs(SAMPLE_RATE, self.device),
-                blocksize=FRAME_SAMPLES,
-                callback=callback,
+            stream = open_audio(
+                sd,
+                lambda: sd.RawInputStream(
+                    **pcm_stream_kwargs(SAMPLE_RATE, self.device),
+                    blocksize=FRAME_SAMPLES,
+                    callback=callback,
+                ),
+                self.device,
+                "microphone",
             )
             running = threading.Event()
             running.set()
@@ -262,7 +271,7 @@ class SessionMic:
             with self._ready:
                 self._failure = None
             try:
-                stream.start()
+                open_audio(sd, stream.start, self.device, "microphone")
                 reader.start()
             except BaseException:
                 running.clear()

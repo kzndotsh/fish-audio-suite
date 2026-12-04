@@ -448,3 +448,54 @@ def test_mic_chunks_join_when_short_and_split_when_long() -> None:
     done = take_frames(pending, rest, FRAME_BYTES)
     assert done == [b"\x02" * 3 + rest]
     assert pending == bytearray()
+
+
+class _PortAudioError(Exception):
+    """sounddevice's own error type, which is not an OSError."""
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [_PortAudioError("Error querying device -1"), ValueError("No input device matching 'USB'")],
+    ids=["no-device", "bad-name"],
+)
+def test_a_microphone_that_will_not_open_ends_the_listen_with_a_message(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    from fish_audio_suite_voice.capture.portaudio import AudioDeviceError, PortAudioMissingError
+
+    class Sd:
+        PortAudioError = _PortAudioError
+
+        @staticmethod
+        def RawInputStream(**_kwargs: Any) -> _FakeStream:  # noqa: N802 - mirrors sounddevice
+            raise failure
+
+    monkeypatch.setattr(mic, "load_sounddevice", lambda: Sd)
+    stop = threading.Event()
+    with (
+        pytest.raises(AudioDeviceError, match="cannot open the microphone") as caught,
+        SessionMic() as source,
+    ):
+        next(source.frames(stop))
+    # The session's handlers catch PortAudioMissingError, so this one ends it the same way.
+    assert isinstance(caught.value, PortAudioMissingError)
+    assert caught.value.__cause__ is failure
+
+
+def test_a_speaker_that_will_not_open_raises_a_device_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fish_audio_suite_voice.capture.portaudio import AudioDeviceError
+    from fish_audio_suite_voice.tts import playback
+
+    class Sd:
+        PortAudioError = _PortAudioError
+
+        @staticmethod
+        def RawOutputStream(**_kwargs: Any) -> object:  # noqa: N802 - mirrors sounddevice
+            raise _PortAudioError("Invalid number of channels")
+
+    monkeypatch.setattr(playback, "load_sounddevice", lambda: Sd)
+    with pytest.raises(AudioDeviceError, match=r"cannot open the speaker \(device 3\)"):
+        playback.SounddeviceSink(device=3).start()
