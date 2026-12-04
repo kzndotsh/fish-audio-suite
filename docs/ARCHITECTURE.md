@@ -212,7 +212,7 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 
 - **Description:** shared, pure functions and types. It holds every rule that both programs need, so it is written once: scrubbing markdown and thoughts out of TTS text, Fish `[cue]` tags, sentence cuts and stream holds for streaming TTS, ASR cleanup and hallucination checks, whether a transcript looks like a finished turn, the tone marks Fish ASR leaves in a transcript, the Fish error shape and retry policy, settings defaults and env readers, caption formatting, and W3C trace headers.
 - **Technologies:** Python 3.12+, standard library only (no runtime dependencies).
-- **Deployment:** a wheel. Proxy and voice pin `fish-audio-suite-kit>=0.1,<0.2`; in the workspace the local source is used.
+- **Deployment:** a wheel. Proxy and voice pin kit to its current minor release (`>=0.1,<0.2` for 0.1.x), which `just release-prep` moves; in the workspace the local source is used.
 - **Layout:** the root holds `__init__.py`, whose `__all__` is the only supported import path, and `_version.py`. Every other module sits in one of six subpackages, keeping its name; each subpackage's `__init__.py` says what it holds and exports nothing.
 - **Key modules by subpackage:**
   - `tts`: `cue_style` (`CueStyle`: how cues are shaped for one model, and the one call that shapes text), `scrub_tts`, `stream_holds`, `cuts`, `cues`, `dialogue`, `junk`, `prompt` (the default system prompt, built from the cue tables).

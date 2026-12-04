@@ -62,3 +62,7 @@ audit:
 build:
     uv build --all --out-dir dist
     uvx twine check --strict dist/*
+
+# Set a new version everywhere and draft its CHANGELOG.md section, e.g. `just release-prep 0.2.0`.
+release-prep version:
+    uv run python scripts/release_prep.py {{ version }}

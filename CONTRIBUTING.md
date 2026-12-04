@@ -190,27 +190,32 @@ release. A deprecated name keeps working and emits `DeprecationWarning`, with
 `stacklevel=2` so the warning points at the caller, and the message names the
 replacement and the version that deprecated it. A renamed environment variable
 keeps its old name the same way and logs a warning that names the new one.
-Proxy and voice pin kit to `>=0.1,<0.2` today; the pin follows the kit release. When
+Proxy and voice pin kit to its current minor release (`>=0.1,<0.2` for 0.1.x), and
+`just release-prep` moves the range with the version. When
 a kit change breaks proxy or voice, bump that range in the same change, and release
 the three packages together.
 
 ## Releases and release notes
 
-These steps apply to every release, 0.x pre-releases included. `CHANGELOG.md` at the repo
-root says what changed for users, and the `.deb` installer ships a copy. The GitHub
-release's generated notes list every pull request. GitHub's generated notes list every merged pull request by its title, and titles follow
-Conventional Commits, so mark a breaking change with `!` (`feat(kit)!: ...`) and
-describe it in the pull request body. To release:
+These steps apply to every release, 0.x pre-releases included. `CHANGELOG.md` says what
+changed for users, and the `.deb` installer ships a copy. The GitHub release adds notes
+generated from the merged pull requests' titles. Titles follow Conventional Commits, so
+mark a breaking change with `!` (`feat(kit)!: ...`) and describe it in the pull request
+body: `just release-prep` lists it under Breaking changes.
 
-1. Set the same new version in the three `packages/*/pyproject.toml` files and in
-   `packaging/briefcase/pyproject.toml`, add its section to `CHANGELOG.md`, and commit it. Both release workflows fail when
-   the tag and the versions differ.
-2. Tag that commit and push the tag, for example `git tag v1.0.0 && git push origin v1.0.0`.
+1. Run `just release-prep 0.2.0`, with the new version. It sets the version in the three
+   packages and the installer, moves the kit range, relocks, and drafts the
+   `CHANGELOG.md` section from the commits since the last tag. Edit the section, commit
+   it on a branch and merge it through a pull request.
+2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+   Both release workflows check the tag against every version and the changelog, and
+   stop if they differ. Tags matching `v*` cannot be moved or deleted afterwards.
    - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable
      `PYPI_PUBLISH` is `true`. It never holds a token that can write to the repository.
-   - `package.yml` builds the binaries and installers, tests them, and creates the GitHub
-     release with generated notes, marked pre-release for a 0.x tag. It attaches every build with `SHA256SUMS` and build
-     attestations. Its last job alone can write to the repository, and only on a tag.
+   - `package.yml` builds, tests and attests the binaries and installers, then publishes
+     the GitHub release with them and `SHA256SUMS`, marked pre-release for a 0.x tag. A
+     published release is immutable, so a mistake ships as a new version. Its last job
+     alone can write to the repository, and only on a tag.
 
 ## Commits and pull requests
 
