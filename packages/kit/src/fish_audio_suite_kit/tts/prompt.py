@@ -72,7 +72,7 @@ _LISTED_CUES: Final = (
     "Ha ha, [sighing] Oh well), use them sparingly, and never the same one twice in a row. "
     f"[{_SHORT_BREAK}] is a short pause and [{_LONG_BREAK}] a longer one: use them only in the "
     "middle of a sentence, never beside a period, question mark or exclamation mark, and most "
-    "replies need none. A whisper only if the user asks you to whisper. "
+    "replies need none. "
 )
 
 _DIRECTED_CUES: Final = (
