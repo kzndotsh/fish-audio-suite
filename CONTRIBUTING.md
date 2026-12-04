@@ -196,14 +196,14 @@ the three packages together.
 
 ## Releases and release notes
 
-These steps apply to every release, 0.x pre-releases included. The release notes are the
-changelog. The one `CHANGELOG.md`, in `packaging/briefcase`, exists only because a Debian
-package must ship one; add a section to it when the version changes. GitHub's generated notes list every merged pull request by its title, and titles follow
+These steps apply to every release, 0.x pre-releases included. `CHANGELOG.md` at the repo
+root says what changed for users, and the `.deb` installer ships a copy. The GitHub
+release's generated notes list every pull request. GitHub's generated notes list every merged pull request by its title, and titles follow
 Conventional Commits, so mark a breaking change with `!` (`feat(kit)!: ...`) and
 describe it in the pull request body. To release:
 
 1. Set the same new version in the three `packages/*/pyproject.toml` files and in
-   `packaging/briefcase/pyproject.toml`, and commit it. Both release workflows fail when
+   `packaging/briefcase/pyproject.toml`, add its section to `CHANGELOG.md`, and commit it. Both release workflows fail when
    the tag and the versions differ.
 2. Tag that commit and push the tag, for example `git tag v1.0.0 && git push origin v1.0.0`.
    - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable

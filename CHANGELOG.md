@@ -1,8 +1,9 @@
 # Changelog
 
-The `.deb` ships this file, which Debian packages must include. Briefcase reads it from
-next to `pyproject.toml`. Add a section when the app's version changes. The full notes for
-each release are on its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases).
+What changed in each release, newest first. GitHub's generated notes on each
+[release](https://github.com/kzndotsh/fish-audio-suite/releases) list every pull request;
+this file says what matters to users. Add a section in the commit that changes the version.
+The `.deb` installer ships a copy, as every Debian package must.
 
 ## 0.1.0 (pre-release)
 

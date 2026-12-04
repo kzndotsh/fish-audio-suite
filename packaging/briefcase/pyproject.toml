@@ -1,8 +1,9 @@
 # Briefcase builds native installers of fish-voice: a .deb on Linux, a .pkg on macOS and
 # an .msi on Windows. Build the wheels into ./wheels (`uv build --all --out-dir
-# packaging/briefcase/wheels` from the repo root) and write ./constraints.txt (see
-# requirement_installer_args) first, so the app installs this commit's code at the locked
-# versions. CI does both in .github/workflows/package.yml.
+# packaging/briefcase/wheels` from the repo root), write ./constraints.txt (see
+# requirement_installer_args) and copy the root CHANGELOG.md here first, so the app
+# installs this commit's code at the locked versions and the .deb has its changelog. CI
+# does all three in .github/workflows/package.yml, and docs/INSTALL.md lists the commands.
 [tool.briefcase]
 project_name = "fish-voice"
 bundle = "io.github.kzndotsh"
