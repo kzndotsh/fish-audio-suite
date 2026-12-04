@@ -10,6 +10,7 @@ on:
       - "packages/kit/**"
       - "packages/voice/**"
       - "uv.lock"
+      - "pyproject.toml"
       - ".github/workflows/package.yml"
   workflow_dispatch:
 concurrency:
