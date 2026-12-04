@@ -8,6 +8,14 @@ COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
 COPY packages packages
 RUN uv sync --frozen --no-dev --no-editable --package fish-audio-suite-proxy \
     && useradd --system --no-create-home --uid 10001 fish
+# Debian's security fixes, which reach apt before the next python base image. This runs
+# after the dependency layer, so CI can refresh it (APT_REFRESH, the date) every day and
+# still reuse the cached install above.
+ARG APT_REFRESH=unset
+RUN echo "apt refresh: $APT_REFRESH" \
+    && apt-get update \
+    && apt-get upgrade --yes --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 # The proxy listens on every interface inside the container so a published
 # port can reach it. It has no client auth unless FISH_PROXY_API_KEYS is set.
 # Publish on loopback (-p 127.0.0.1:8849:8849) or set FISH_PROXY_API_KEYS
