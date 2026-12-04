@@ -498,18 +498,10 @@ def test_a_plain_token_generator_that_waits_does_not_stall_the_tts_loop() -> Non
 @pytest.mark.skipif(
     sys.platform == "win32", reason="os.kill with SIGINT terminates the process on Windows"
 )
-def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
     import os
     import signal
 
-    from fish_audio_suite_voice.tts import turn
-
-    # A loop of its own: the shared one may still be busy with an earlier test's turn in
-    # this worker, which would hold up the cancellation this test waits for.
-    monkeypatch.setattr(turn, "_loop", None)
-    monkeypatch.setattr(turn, "_loop_thread", None)
     started, cancelled = threading.Event(), threading.Event()
 
     async def forever() -> TtsResult:
@@ -532,15 +524,62 @@ def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop(
     threading.Thread(target=press_ctrl_c, daemon=True).start()
     with pytest.raises(KeyboardInterrupt):
         run_on_tts_loop(forever())
-    own_loop = turn._loop  # pyright: ignore[reportPrivateUsage]
-    own_thread = turn._loop_thread  # pyright: ignore[reportPrivateUsage]
     assert cancelled.wait(10)
-    # Stopped and closed, so its self-pipe sockets do not leak into a later test.
-    assert own_loop is not None
-    assert own_thread is not None
-    own_loop.call_soon_threadsafe(own_loop.stop)
-    own_thread.join(10)
-    own_loop.close()
+
+
+def test_a_turn_cancelled_before_the_loop_starts_it_never_runs() -> None:
+    import concurrent.futures
+
+    from fish_audio_suite_voice.tts.turn import (
+        _start_turn,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    ran = False
+
+    async def turn() -> TtsResult:
+        nonlocal ran
+        ran = True
+        raise AssertionError("unreachable")
+
+    async def scene() -> None:
+        done: concurrent.futures.Future[Any] = concurrent.futures.Future()
+        done.cancel()  # Ctrl+C landed while the turn was being handed over
+        _start_turn(turn(), done)
+        await asyncio.sleep(0)
+
+    asyncio.run(scene())
+    assert not ran
+
+
+def test_a_turn_cancelled_as_it_starts_is_cancelled_on_its_loop() -> None:
+    import concurrent.futures
+
+    from fish_audio_suite_voice.tts.turn import (
+        _start_turn,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    started, cancelled = asyncio.Event(), False
+
+    async def turn() -> TtsResult:
+        nonlocal cancelled
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        raise AssertionError("unreachable")
+
+    async def scene() -> None:
+        done: concurrent.futures.Future[Any] = concurrent.futures.Future()
+        _start_turn(turn(), done)
+        await started.wait()
+        done.cancel()  # Ctrl+C right after the TTS thread started the turn
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+    asyncio.run(scene())
+    assert cancelled
 
 
 def test_a_custom_iterable_that_blocks_is_read_off_the_tts_loop_too() -> None:

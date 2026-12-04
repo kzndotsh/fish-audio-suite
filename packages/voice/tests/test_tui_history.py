@@ -154,8 +154,10 @@ def _drive(harness: _Harness, scenario: Callable[[Pilot[int]], Awaitable[None]])
     asyncio.run(asyncio.wait_for(main(), 20))
 
 
-async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float = 5.0) -> None:
+async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float = 15.0) -> None:
     """Pause until ``ready()`` holds. A slow runner lays the screen out later than a fixed pause.
+
+    The limit is a tripwire for a hang: a loaded Windows runner took over 5 s after an Escape.
 
     ``ready`` raising ``ValueError`` (a widget not mounted yet) counts as not ready.
     """
