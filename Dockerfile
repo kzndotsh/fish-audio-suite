@@ -5,11 +5,17 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
+# The dependencies first, from the lock and the members' pyproject.toml alone, so a change
+# to the code reuses this layer and only the project install below runs again.
+COPY packages/kit/pyproject.toml packages/kit/
+COPY packages/proxy/pyproject.toml packages/proxy/
+COPY packages/voice/pyproject.toml packages/voice/
+RUN uv sync --frozen --no-dev --no-install-workspace --package fish-audio-suite-proxy
 COPY packages packages
 RUN uv sync --frozen --no-dev --no-editable --package fish-audio-suite-proxy \
     && useradd --system --no-create-home --uid 10001 fish
 # Debian's security fixes, which reach apt before the next python base image. This runs
-# after the dependency layer, so CI can refresh it (APT_REFRESH, the date) every day and
+# after the dependency layer, so CI can refresh it (APT_REFRESH, the build date) on each build and
 # still reuse the cached install above.
 ARG APT_REFRESH=unset
 RUN echo "apt refresh: $APT_REFRESH" \

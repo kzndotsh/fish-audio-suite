@@ -188,9 +188,9 @@ def test_a_slot_in_the_file_puts_the_voice_rules_where_the_file_says(tmp_path: P
     )
 
 
-def test_windows_line_ends_reach_the_model_as_plain_newlines(tmp_path: Path) -> None:
+def test_windows_line_ends_and_bom_never_reach_the_model(tmp_path: Path) -> None:
     path = tmp_path / "mira.md"
-    path.write_bytes(b"Mira is dry.\r\n{{default_prompt}}\r\nShe never rambles.\r\n")
+    path.write_bytes(b"\xef\xbb\xbfMira is dry.\r\n{{default_prompt}}\r\nShe never rambles.\r\n")
     assert system_prompt_from_file(str(path), "RULES") == "Mira is dry.\nRULES\nShe never rambles."
 
 

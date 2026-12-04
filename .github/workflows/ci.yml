@@ -265,9 +265,10 @@ jobs:
         id: date
         run: echo "today=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - name: Build proxy image
-        # The layer cache keeps the dependency layers, so a change to code alone skips the
-        # dependency install. APT_REFRESH changes daily, so Debian's security updates are
-        # never older than a day.
+        # The layer cache keeps the dependency layer, which the Dockerfile builds from
+        # uv.lock and the pyproject files alone, so a change to code alone skips the
+        # dependency install. APT_REFRESH is the date: an image built here carries Debian's
+        # security updates from that day.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

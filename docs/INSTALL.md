@@ -67,7 +67,7 @@ The Nix build bundles PortAudio (and PulseAudio on Linux), so nothing else is ne
 
 ### Prebuilt binaries and installers
 
-Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library are inside, so nothing else is needed.
+Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library the app loads are inside. On Linux the one exception is ALSA (`libasound.so.2`, the `libasound2` or `alsa-lib` package), which every desktop has and which stays the system's own so PipeWire and PulseAudio keep working; a minimal server or container may need it installed. The `.deb` installs PortAudio and ALSA as package dependencies.
 
 | File | Platform | Start it |
 |---|---|---|
@@ -77,7 +77,7 @@ Each release attaches builds for every platform to its [GitHub release](https://
 | `fish-voice-windows-x86_64.zip` | Windows (ARM PCs run it under emulation) | Unzip it, then `fish-voice\fish-voice.exe` |
 | `.deb`, `.pkg`, `.msi` | Installers built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
 
-The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. The Linux builds use the system's ALSA, which reaches PipeWire and PulseAudio. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
+The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
 
 Build one yourself from the repo root. On Linux, PortAudio must be installed first:
 

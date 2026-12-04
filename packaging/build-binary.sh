@@ -8,8 +8,8 @@
 #   Linux:   fish-voice-<name>.tar.gz and fish-voice-<arch>.AppImage
 #   macOS:   fish-voice-<name>.zip
 #   Windows: fish-voice-<name>.zip
-# The dependency versions come from uv.lock, and the app from this checkout's wheels, or
-# from the wheels in $WHEELS when it is set.
+# The dependencies come from uv.lock, hash-checked, and the app from this checkout's wheels,
+# or from the wheels in $WHEELS when it is set.
 set -euo pipefail
 
 NAME="${1:?usage: packaging/build-binary.sh <name, such as linux-x86_64>}"
@@ -41,12 +41,15 @@ else
 fi
 extra_args=()
 for extra in $EXTRAS; do extra_args+=(--extra "$extra"); done
-uv export --frozen --package fish-audio-suite-voice "${extra_args[@]}" \
-  --no-emit-workspace --no-dev --no-hashes --output-file "$WORK/requirements.txt" >/dev/null
-uv venv --quiet --python "$PYTHON_VERSION" "$WORK/venv"
+# The dependencies come straight from uv.lock (--frozen), which checks each download against
+# the lock's hash. The workspace members are left out here and installed from the wheels
+# below, so the binary packs the same app files as every other build.
+UV_PROJECT_ENVIRONMENT="$WORK/venv" uv sync --quiet --frozen --python "$PYTHON_VERSION" \
+  --package fish-audio-suite-voice "${extra_args[@]}" --no-dev --no-install-workspace
 if [ "$OS" = windows ]; then PY="$WORK/venv/Scripts/python.exe"; else PY="$WORK/venv/bin/python"; fi
-uv pip install --quiet --python "$PY" -r "$WORK/requirements.txt" "pyinstaller==$PYINSTALLER_VERSION"
 uv pip install --quiet --python "$PY" --no-deps "$WORK"/wheels/*.whl
+# The build tool alone is not in uv.lock: it never ships in the app.
+uv pip install --quiet --python "$PY" "pyinstaller==$PYINSTALLER_VERSION"
 echo "::endgroup::"
 
 echo "::group::PyInstaller"

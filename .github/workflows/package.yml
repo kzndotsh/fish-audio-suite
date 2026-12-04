@@ -195,6 +195,12 @@ jobs:
         with:
           name: wheels
           path: packaging/briefcase/wheels
+      - name: Pin the dependencies to uv.lock
+        working-directory: .
+        run: >-
+          uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui
+          --no-emit-workspace --no-dev --no-hashes
+          --output-file packaging/briefcase/constraints.txt
       - name: Package
         env:
           PYTHON: ${{ matrix.python }}
@@ -229,9 +235,48 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download every build
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag matches every version
+        # The same check as release.yml, plus the installer's version, so a mistyped tag
+        # never gets binaries attached.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import sys
+          import tomllib
+
+          tag = os.environ["TAG"]
+          wanted = tag.removeprefix("v")
+          found = {
+              f"packages/{pkg}/pyproject.toml": tomllib.loads(
+                  pathlib.Path("packages", pkg, "pyproject.toml").read_text()
+              )["project"]["version"]
+              for pkg in ("kit", "proxy", "voice")
+          }
+          found["packaging/briefcase/pyproject.toml"] = tomllib.loads(
+              pathlib.Path("packaging/briefcase/pyproject.toml").read_text()
+          )["tool"]["briefcase"]["version"]
+          bad = [f"{path} is {version}" for path, version in found.items() if version != wanted]
+          if bad:
+              sys.exit(f"Tag {tag} does not match: {'; '.join(bad)}.")
+          PY
+      # Only what users download: the wheels artifact goes to PyPI through release.yml.
+      - name: Download the binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: binary-*
+          path: assets
+          merge-multiple: true
+      - name: Download the installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installer-*
           path: assets
           merge-multiple: true
       - name: Checksums
@@ -248,7 +293,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+        # A rerun replaces the whole set: assets an earlier run left that this one did not
+        # build are removed, so SHA256SUMS covers every file on the release.
         run: |
-          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes
-          gh release upload "$TAG" assets/* --repo "$REPO" --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' |
+              while read -r name; do
+                gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
+              done
+          else
+            gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes
+          fi
+          gh release upload "$TAG" assets/* --repo "$REPO"

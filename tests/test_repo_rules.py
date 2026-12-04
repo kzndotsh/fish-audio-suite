@@ -218,7 +218,7 @@ def test_the_briefcase_app_packages_the_voice_version() -> None:
     version = voice["project"]["version"]
     app = briefcase["tool"]["briefcase"]
     assert app["version"] == version
-    assert app["app"]["fish-voice"]["requires"] == [f"fish-audio-suite-voice[cli]=={version}"]
+    assert app["app"]["fish-voice"]["requires"] == [f"fish-audio-suite-voice[cli,tui]=={version}"]
 
 
 def test_every_license_copy_matches_the_root_license() -> None:

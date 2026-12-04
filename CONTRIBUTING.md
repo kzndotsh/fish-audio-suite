@@ -196,18 +196,21 @@ the three packages together.
 
 ## Releases and release notes
 
-Nothing is published before 1.0.0, so these steps apply from then. There is no `CHANGELOG.md`. The release notes are the
-changelog. GitHub's generated notes list every merged pull request by its title, and titles follow
+Nothing is published before 1.0.0, so these steps apply from then. The release notes are the
+changelog. The one `CHANGELOG.md`, in `packaging/briefcase`, exists only because a Debian
+package must ship one; add a section to it when the version changes. GitHub's generated notes list every merged pull request by its title, and titles follow
 Conventional Commits, so mark a breaking change with `!` (`feat(kit)!: ...`) and
 describe it in the pull request body. To release:
 
-1. Set the same new version in the three `packages/*/pyproject.toml` files and
-   commit it. The release workflow fails when the tag and the versions differ.
+1. Set the same new version in the three `packages/*/pyproject.toml` files and in
+   `packaging/briefcase/pyproject.toml`, and commit it. Both release workflows fail when
+   the tag and the versions differ.
 2. Tag that commit and push the tag, for example `git tag v1.0.0 && git push origin v1.0.0`.
-   The workflow tests, builds and publishes when the repo variable `PYPI_PUBLISH` is `true`.
-3. Create the GitHub release with its notes:
-   `gh release create v1.0.0 --verify-tag --generate-notes`. The workflow does not do
-   this itself, so it never holds a token that can write to the repository.
+   - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable
+     `PYPI_PUBLISH` is `true`. It never holds a token that can write to the repository.
+   - `package.yml` builds the binaries and installers, tests them, and creates the GitHub
+     release with generated notes. It attaches every build with `SHA256SUMS` and build
+     attestations. Its last job alone can write to the repository, and only on a tag.
 
 ## Commits and pull requests
 
