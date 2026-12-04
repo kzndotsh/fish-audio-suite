@@ -315,25 +315,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        # Upload first, replacing files of the same name, then remove files an earlier run left
-        # that this one did not build. A failed upload leaves the earlier set in place, and the
-        # release ends with exactly this run's files, all covered by SHA256SUMS.
+        # Releases are immutable once published (a repository setting), so the files go onto a
+        # draft, which is checked to hold every built file and only then published. A rerun
+        # after a failed attempt fills the same draft; a published release is never changed.
         run: |
           # Before 1.0.0 every release is a pre-release, so GitHub never shows it as latest.
           prerelease=()
           case "$TAG" in v0.*) prerelease=(--prerelease) ;; esac
-          created=false
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            if [ "${#prerelease[@]}" -gt 0 ]; then
-              gh release edit "$TAG" --repo "$REPO" --prerelease
+            if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)" != true ]; then
+              echo "::error::$TAG is already published and immutable. Cut a new version instead."
+              exit 1
             fi
           else
-            # A draft until every file is up, so nobody sees a release without its builds.
             gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --draft \
               "${prerelease[@]}"
-            created=true
           fi
           gh release upload "$TAG" assets/* --repo "$REPO" --clobber
+          # A draft left by an earlier attempt may hold files this run did not build.
           gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' |
             while read -r name; do
               [ -e "assets/$name" ] || gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
@@ -345,6 +344,4 @@ jobs:
             echo "::error::not on the release: $missing"
             exit 1
           fi
-          if [ "$created" = true ]; then
-            gh release edit "$TAG" --repo "$REPO" --draft=false
-          fi
+          gh release edit "$TAG" --repo "$REPO" --draft=false "${prerelease[@]}"
