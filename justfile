@@ -37,7 +37,7 @@ test *args:
 
 # Tests and kit doctests with branch coverage and the CI floors. Keep the numbers in step with .github/actions/gates.
 cov:
-    uv run pytest --cov --cov-report=term-missing --cov-fail-under=89
+    uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=89
     uv run coverage report --include="packages/kit/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/proxy/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/voice/*" --fail-under=85 --skip-covered

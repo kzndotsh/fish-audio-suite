@@ -1,16 +1,83 @@
 name: CI
+# Change-aware: the gates and the workflow lint run on every pull request, because the
+# root tests also check the docs. The slower jobs (other OSes, lowest versions, wheels,
+# Nix, Docker) run only when a pull request touches what they test. A push to main runs
+# everything. Branch protection requires one check, `CI ok`, which passes when every job
+# passed or was skipped.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review is not a default type: without it a pull request opened as a draft,
+    # whose jobs are skipped, would get no CI when it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+# Only a pull request cancels its own earlier run. A push to main gets its own group (the
+# commit), so a second push never cancels the first while it waits, and every commit on
+# main ends with a result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
 jobs:
+  changes:
+    name: Changes
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists a pull request's files through the API
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      deps: ${{ steps.filter.outputs.deps }}
+      nix: ${{ steps.filter.outputs.nix }}
+      docker: ${{ steps.filter.outputs.docker }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Filter
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # A workflow or action change can change any job, so .github/** is in each set.
+          filters: |
+            ci: &ci
+              - ".github/**"
+            deps: &deps
+              - *ci
+              - "pyproject.toml"
+              - "packages/*/pyproject.toml"
+              - "uv.lock"
+              - ".python-version"
+            code:
+              - *deps
+              - "packages/**"
+              - "tests/**"
+              - "conftest.py"
+              - "scripts/**"
+              - "examples/**"
+              - "justfile"
+            nix:
+              - *deps
+              - "packages/**"
+              - "flake.nix"
+              - "flake.lock"
+              - "nix/**"
+            docker:
+              - *deps
+              - "packages/**"
+              - "Dockerfile"
+              - ".dockerignore"
+              - "README.md"
+              - "LICENSE"
   python:
     name: Python ${{ matrix.python-version }}
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -44,6 +111,8 @@ jobs:
         run: uv cache prune --ci
   lowest:
     name: Lowest dependency versions
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -66,12 +135,14 @@ jobs:
       - name: Tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run pytest
+        run: uv run pytest -n auto
   other-os:
     # The gates run on Linux only. This job checks that the locked dependencies install on
     # macOS and Windows, that the native audio libraries load there, and that the tests
     # pass. The runners have no sound card, so it cannot show that audio plays.
     name: Tests on ${{ matrix.os }}
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -108,13 +179,14 @@ jobs:
           # Unix-socket exception in pyproject.toml does not cover it. Allowing loopback
           # keeps every other host blocked.
           ALLOW_HOSTS: ${{ runner.os == 'Windows' && '--allow-hosts=127.0.0.1,::1' || '' }}
-        run: uv run pytest $ALLOW_HOSTS
+        run: uv run pytest -n auto $ALLOW_HOSTS
       - name: Prune uv cache for CI
         if: always()
         shell: bash
         run: uv cache prune --ci
   workflows:
     name: Workflow lint
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -134,6 +206,8 @@ jobs:
         run: uvx zizmor==1.33.1 --no-progress .github
   build:
     name: Build wheels
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -154,6 +228,8 @@ jobs:
         run: uvx twine check --strict dist/*
   nix:
     name: Nix
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.nix == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -169,6 +245,8 @@ jobs:
         run: nix flake check --print-build-logs
   docker:
     name: Docker
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -178,8 +256,30 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build proxy image
-        run: docker build --tag fish-audio-suite-proxy:ci .
+        # The layer cache keeps the dependency layers, so a change to code alone skips the
+        # dependency install.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: fish-audio-suite-proxy:ci
+          cache-from: type=gha,scope=proxy
+          cache-to: type=gha,mode=max,scope=proxy
+      - name: Scan the image (Trivy)
+        # High and critical findings that have a fix fail the job. Unfixed ones are not
+        # actionable until the base image or a dependency ships a fix.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: fish-audio-suite-proxy:ci
+          version: v0.75.0
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: Smoke health
         run: |
           docker run --detach --name proxy --publish 127.0.0.1:8849:8849 fish-audio-suite-proxy:ci
@@ -189,3 +289,21 @@ jobs:
           done
           docker logs proxy
           exit 1
+  ok:
+    # The one check branch protection requires. Skipped jobs pass; a failed or cancelled
+    # one fails it. Changes must succeed, or every job it gates would read as skipped.
+    name: CI ok
+    needs: [changes, python, lowest, other-os, workflows, build, nix, docker]
+    if: always() && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key)=\(.value.result)"'
+          echo "$RESULTS" | jq -e '
+            (.changes.result == "success")
+            and ([.[] | .result] | all(. == "success" or . == "skipped"))' >/dev/null

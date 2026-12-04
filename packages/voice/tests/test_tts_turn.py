@@ -513,14 +513,16 @@ def test_ctrl_c_while_waiting_on_a_turn_cancels_it_on_the_tts_loop() -> None:
             raise
         raise AssertionError("unreachable")
 
+    # The waits are tripwires for a hang, not budgets: under a parallel run with coverage,
+    # a busy machine can take seconds to schedule the TTS loop.
     def press_ctrl_c() -> None:
-        started.wait(2)
+        assert started.wait(10)
         os.kill(os.getpid(), signal.SIGINT)  # what Ctrl+C sends
 
     threading.Thread(target=press_ctrl_c, daemon=True).start()
     with pytest.raises(KeyboardInterrupt):
         run_on_tts_loop(forever())
-    assert cancelled.wait(2)
+    assert cancelled.wait(10)
 
 
 def test_a_custom_iterable_that_blocks_is_read_off_the_tts_loop_too() -> None:
