@@ -195,10 +195,10 @@ jobs:
         with:
           name: wheels
           path: packaging/briefcase/wheels
-      - name: Copy the changelog
-        # Briefcase reads it from next to its pyproject.toml; a .deb must ship one.
+      - name: Copy the changelog and license
+        # Briefcase reads both from next to its pyproject.toml; a .deb must ship a changelog.
         working-directory: .
-        run: cp CHANGELOG.md packaging/briefcase/CHANGELOG.md
+        run: cp CHANGELOG.md LICENSE packaging/briefcase/
       - name: Pin the dependencies to uv.lock
         working-directory: .
         run: >-

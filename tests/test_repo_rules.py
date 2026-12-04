@@ -222,11 +222,10 @@ def test_the_briefcase_app_packages_the_voice_version() -> None:
 
 
 def test_every_license_copy_matches_the_root_license() -> None:
-    # Packages and the installer ship their own copy. Copy the root LICENSE over the one named.
+    # Each package's wheel must hold its own copy (PEP 639 keeps license files inside the
+    # package). Copy the root LICENSE over the one named. The installers copy it in CI.
     root = (ROOT / "LICENSE").read_bytes()
-    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice")] + [
-        ROOT / "packaging" / "briefcase" / "LICENSE"
-    ]
+    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice")]
     assert [path for path in copies if path.read_bytes() != root] == []
 
 

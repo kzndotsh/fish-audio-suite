@@ -89,7 +89,7 @@ The files land in `build/binary/release`. For the installers:
 
 ```bash
 uv build --all --out-dir packaging/briefcase/wheels
-cp CHANGELOG.md packaging/briefcase/
+cp CHANGELOG.md LICENSE packaging/briefcase/
 uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
   --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
 cd packaging/briefcase && uvx briefcase==0.4.7 package --adhoc-sign

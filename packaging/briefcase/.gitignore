@@ -3,5 +3,6 @@ dist/
 logs/
 wheels/
 constraints.txt
-# A copy of the root CHANGELOG.md, which the .deb ships.
+# Copies of the root CHANGELOG.md and LICENSE, which the installers ship.
 CHANGELOG.md
+LICENSE
