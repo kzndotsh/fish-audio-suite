@@ -2,14 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from h2_server import H2Server
 
 from fish_audio_suite_voice.asr.transcribe import asr_client
 from fish_audio_suite_voice.llm.client import ChatBackend, open_chat_backend
-from fish_audio_suite_voice.llm.transports import chat_completions_url, http_client
+from fish_audio_suite_voice.llm.transports import (
+    chat_completions_url,
+    http_client,
+    openrouter_http,
+)
 from fish_audio_suite_voice.llm.tune import LlmTune
 
 SSE = (
@@ -48,7 +57,8 @@ def test_openai_backend_streams_and_sends_no_attribution_headers(
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
+        if request.method == "POST":
+            seen.append(request)
         return httpx.Response(200, text=SSE, headers={"content-type": "text/event-stream"})
 
     made: list[httpx.AsyncClient] = []
@@ -97,7 +107,8 @@ def test_openai_backend_does_not_ask_for_nitro_routing(monkeypatch: pytest.Monke
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        bodies.append(json.loads(request.content))
+        if request.method == "POST":
+            bodies.append(json.loads(request.content))
         return httpx.Response(200, text=SSE)
 
     _install_transport(monkeypatch, handler, [])
@@ -160,6 +171,8 @@ def test_openrouter_backend_checks_the_model_once_and_passes_the_session_id(
             return None
 
     monkeypatch.setattr("openrouter.OpenRouter", _Client)
+    # The backend keeps its connection warm; that request must not leave the test.
+    _install_transport(monkeypatch, lambda _request: httpx.Response(200), [])
     tune = LlmTune(api_key="sk", model="org/model")
 
     async def run() -> str:
@@ -199,3 +212,309 @@ def test_session_clients_keep_idle_connections_between_turns(
     assert all(
         limits.keepalive_expiry is not None and limits.keepalive_expiry > 60 for limits in built
     )
+
+
+def test_the_llm_clients_speak_http2(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Over HTTP/1.1 a cancelled early reply closes its connection, and the next request
+    # pays a new TLS handshake. Over HTTP/2 only that stream is reset.
+    built: list[dict[str, Any]] = []
+    real = httpx.AsyncClient
+
+    def recording(**kwargs: Any) -> httpx.AsyncClient:
+        built.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", recording)
+
+    async def check() -> None:
+        async with http_client(LlmTune()), openrouter_http():
+            pass
+
+    asyncio.run(check())
+    assert [kwargs.get("http2") for kwargs in built] == [True, True]
+
+
+def test_the_backend_opens_its_connection_before_the_first_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> None:
+        async with open_chat_backend(_http_tune()):
+            await asyncio.sleep(0.05)
+
+    asyncio.run(run())
+    assert [(r.method, str(r.url)) for r in seen] == [
+        ("HEAD", "https://llm.example.test/v1/models")
+    ]
+    assert seen[0].headers["authorization"] == "Bearer sk-test"
+
+
+def test_an_idle_backend_keeps_its_connection_warm_and_a_busy_one_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads.append(0)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.02)
+
+    async def idle() -> int:
+        async with open_chat_backend(_http_tune()):
+            await asyncio.sleep(0.15)
+        return len(heads)
+
+    assert asyncio.run(idle()) >= 3
+    heads.clear()
+
+    async def busy() -> int:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.005)
+            for _ in range(15):
+                async for _tok in backend.stream([{"role": "user", "content": "hi"}]):
+                    pass
+                await asyncio.sleep(0.01)
+        return len(heads)
+
+    # Only the opening warm-up: each reply keeps the connection in use.
+    assert asyncio.run(busy()) == 1
+
+
+def test_a_warm_up_that_fails_is_only_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            raise httpx.ConnectError("down", request=request)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> str:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.01)
+            return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+
+    assert asyncio.run(run()) == "Hello there"
+
+
+def test_a_reply_that_streams_past_the_warm_up_interval_sends_no_warm_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads: list[float] = []
+
+    async def slow_sse() -> AsyncIterator[bytes]:
+        for line in SSE.splitlines(keepends=True):
+            await asyncio.sleep(0.03)
+            yield line.encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads.append(0)
+            return httpx.Response(200)
+        return httpx.Response(200, content=slow_sse())
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.02)
+
+    async def run() -> str:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.005)
+            return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+
+    assert asyncio.run(run()) == "Hello there"
+    # Only the opening warm-up: the reply took about 0.2 s, ten intervals, and was traffic.
+    assert len(heads) == 1
+
+
+def test_the_warm_up_is_due_one_interval_after_the_last_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads.append(time.monotonic())
+            return httpx.Response(200)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.1)
+
+    async def run() -> float:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.03)
+            async for _tok in backend.stream([{"role": "user", "content": "hi"}]):
+                pass
+            replied = time.monotonic()
+            await asyncio.sleep(0.2)
+        return replied
+
+    replied = asyncio.run(run())
+    # The opening warm-up, then one 0.1 s after the reply, not 0.2 s after the opening one.
+    assert len(heads) >= 2
+    assert 0.08 <= heads[1] - replied <= 0.15
+
+
+def test_the_warm_up_waits_as_long_as_a_reply_would(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Over HTTP/2 the HEAD shares a connection with a reply, and a read timeout on any
+    # stream fails the connection: a shorter one would end the reply early.
+    timeouts: list[dict[str, float]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> None:
+        async with open_chat_backend(_http_tune(timeout_s=77.0)):
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+    assert timeouts[0]["read"] == 77.0
+
+
+def test_a_reply_waits_for_a_warm_up_in_flight_then_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            await asyncio.sleep(0.05)
+            order.append("head done")
+            return httpx.Response(200)
+        order.append("reply sent")
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> str:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.01)  # the warm-up is in flight
+            return "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+
+    assert asyncio.run(run()) == "Hello there"
+    assert order == ["head done", "reply sent"]
+
+
+def test_a_reply_cancels_a_warm_up_that_hangs_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Over HTTP/2 a warm-up that later timed out would fail the reply's connection. A
+    # cancelled one does not, so the reply cancels it rather than share the wait.
+    cancelled: list[bool] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+            return httpx.Response(200)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_JOIN_S", 0.05)
+
+    async def run() -> tuple[str, float]:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.01)
+            started = time.monotonic()
+            text = "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+            return text, time.monotonic() - started
+
+    text, took = asyncio.run(run())
+    assert text == "Hello there"
+    assert cancelled == [True]
+    assert took < 1.0
+
+
+def test_a_first_reply_sent_at_once_gets_no_warm_up_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads_during_reply: list[bool] = []
+    replying = False
+
+    async def slow_sse() -> AsyncIterator[bytes]:
+        for line in SSE.splitlines(keepends=True):
+            await asyncio.sleep(0.02)
+            yield line.encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads_during_reply.append(replying)
+            return httpx.Response(200)
+        return httpx.Response(200, content=slow_sse())
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> str:
+        nonlocal replying
+        async with open_chat_backend(_http_tune()) as backend:
+            # No await before the reply: the warm-up task has not run yet.
+            replying = True
+            text = "".join([t async for t in backend.stream([{"role": "user", "content": "hi"}])])
+            replying = False
+            return text
+
+    assert asyncio.run(run()) == "Hello there"
+    assert True not in heads_during_reply
+
+
+def test_over_http2_a_cancelled_warm_up_leaves_the_reply_its_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A real HTTP/2 connection, not a mock transport: the warm-up HEAD stalls, a reply
+    # starts on the same connection, cancels the HEAD, and must still arrive whole.
+    server = H2Server(body=[line.encode() for line in SSE.splitlines(keepends=True)])
+    path = str(Path(tempfile.mkdtemp(prefix="h2")) / "llm")
+    real = httpx.AsyncClient
+
+    def h2c(**kwargs: Any) -> httpx.AsyncClient:
+        # Cleartext HTTP/2 (prior knowledge) over the Unix socket.
+        transport = httpx.AsyncHTTPTransport(
+            uds=path, http1=False, http2=True, limits=kwargs["limits"]
+        )
+        return real(transport=transport, **kwargs)
+
+    monkeypatch.setattr("fish_audio_suite_voice.llm.transports.httpx.AsyncClient", h2c)
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_JOIN_S", 0.1)
+
+    async def run() -> tuple[str, str]:
+        await server.start(path)
+        try:
+            # A short timeout: a HEAD left waiting would time out before the second reply,
+            # and over HTTP/2 that read timeout fails the connection both replies use.
+            tune = _http_tune(base="http://llm.test/v1", timeout_s=0.3)
+            async with open_chat_backend(tune) as backend:
+                for _ in range(100):
+                    if server.heads:
+                        break
+                    await asyncio.sleep(0.01)
+                first = "".join(
+                    [t async for t in backend.stream([{"role": "user", "content": "a"}])]
+                )
+                await asyncio.sleep(0.35)
+                second = "".join(
+                    [t async for t in backend.stream([{"role": "user", "content": "b"}])]
+                )
+                return first, second
+        finally:
+            await server.stop()
+
+    assert asyncio.run(run()) == ("Hello there", "Hello there")
+    assert server.heads == 1  # never answered: the first reply cancelled it
+    assert server.replies == 2
+    assert server.connections == 1  # both replies on the connection the HEAD shared

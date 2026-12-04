@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import math
 import re
+import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -23,7 +24,14 @@ from typing import Any, Final, Protocol
 
 import httpx
 
-from fish_audio_suite_kit import ChatMessage, cue_pattern, ends_sentence, utf8_text
+from fish_audio_suite_kit import (
+    ChatMessage,
+    bearer,
+    cue_pattern,
+    ends_sentence,
+    strip_base,
+    utf8_text,
+)
 from fish_audio_suite_voice.cli.wording import short_model
 from fish_audio_suite_voice.llm.transports import (
     ChatCall,
@@ -33,6 +41,7 @@ from fish_audio_suite_voice.llm.transports import (
     check_openrouter_model,
     http_client,
     openrouter_client,
+    openrouter_http,
     provider_brief,
     routed_model,
     unusable,
@@ -68,6 +77,13 @@ _TRAIL_CUE_RE: Final = re.compile(rf"(?:\s*{cue_pattern(80, min_chars=0, flat=Tr
 # not the missing words. One of at most 80 with no sentence end is kept whole.
 _CONT_SCAN: Final = 240
 _CONT_BARE: Final = 80
+# The LLM connection is kept warm while the session idles: a HEAD to the models URL every
+# this many seconds without a request. Servers and balancers drop an idle connection after
+# about a minute, and the next reply would pay DNS, TCP and TLS again (100-500 ms).
+_WARM_EVERY_S: Final = 45.0
+# How long a reply waits for a warm-up still in flight before cancelling it. The warm-up
+# is usually opening the very connection the reply will use, so waiting a moment is free.
+_WARM_JOIN_S: Final = 1.0
 
 
 def _delta_content(chunk: ChatChunk, *, already: bool) -> str:
@@ -255,6 +271,76 @@ class _Backend:
         self.session_id = session_id
         self._client = client
         self._http = http
+        self._warm_http: httpx.AsyncClient | None = None
+        self._warmer: asyncio.Task[None] | None = None
+        self._last_used = time.monotonic()
+        self._streaming = 0
+        self._warming: asyncio.Task[None] | None = None
+
+    def keep_warm(self, http: httpx.AsyncClient) -> None:
+        """Open the connection ``http`` sends on now, and keep it open while the session idles.
+
+        Parameters
+        ----------
+        http : httpx.AsyncClient
+            The pooled client replies go out on. Stopped by ``aclose``.
+        """
+        self._warm_http = http
+        self._warmer = asyncio.create_task(self._keep_warm(), name="llm-keep-warm")
+
+    async def _keep_warm(self) -> None:
+        await self._warm_now()
+        while True:
+            # Due one interval after the last traffic, not one after the last check.
+            due_s = self._last_used + _WARM_EVERY_S - time.monotonic()
+            if due_s > 0:
+                await asyncio.sleep(due_s)
+            elif self._streaming:
+                # A reply still streaming keeps the connection in use however long it
+                # runs, and its end counts as traffic.
+                await asyncio.sleep(_WARM_EVERY_S)
+            else:
+                await self._warm_now()
+
+    async def _warm_now(self) -> None:
+        if self._streaming:
+            # Never alongside a reply, the first one included: they would share a
+            # connection, and the reply's end counts as traffic anyway.
+            return
+        # Its own task, so a reply that starts meanwhile can cancel it (``_in_use``).
+        task = asyncio.ensure_future(self._warm())
+        self._warming = task
+        try:
+            await asyncio.wait({task})
+        finally:
+            if not task.done():
+                task.cancel()
+            self._warming = None
+
+    async def _warm(self) -> None:
+        http = self._warm_http
+        if http is None:
+            return
+        # Any status will do: the open connection is what is wanted, not the answer.
+        url = f"{strip_base(self.tune.base)}/models"
+        started = time.perf_counter()
+        try:
+            # The reply's own timeout, never a shorter one: over HTTP/2 the HEAD shares the
+            # connection with a reply that may start meanwhile, and a read timeout on any
+            # stream fails the whole connection, the reply with it.
+            response = await http.head(
+                url,
+                headers={"Authorization": bearer(self.tune.api_key)},
+                timeout=self.tune.timeout_s,
+            )
+        except httpx.HTTPError as exc:
+            debug("llm.warm failed {}", type(exc).__name__)
+            return
+        finally:
+            # A failed warm-up waits a whole interval too, rather than trying again at once.
+            self._last_used = time.monotonic()
+        ms = (time.perf_counter() - started) * 1000
+        debug("llm.warm status={} {} {:.0f}ms", response.status_code, response.http_version, ms)
 
     def stream(
         self,
@@ -264,18 +350,58 @@ class _Backend:
         trace_id: str | None = None,
     ) -> AsyncIterator[str]:
         """Stream assistant text. See ``ChatBackend.stream``."""
-        return llm_token_stream(
-            messages,
-            tune=self.tune,
-            cancel=cancel,
-            client=self._client,
-            http=self._http,
-            session_id=self.session_id,
-            trace_id=trace_id,
+        self._last_used = time.monotonic()
+        return self._in_use(
+            llm_token_stream(
+                messages,
+                tune=self.tune,
+                cancel=cancel,
+                client=self._client,
+                http=self._http,
+                session_id=self.session_id,
+                trace_id=trace_id,
+            )
         )
 
+    async def _join_warm_up(self) -> None:
+        """Let a warm-up in flight finish, or cancel it, before the reply sends.
+
+        Over HTTP/2 a read timeout on any stream fails the whole connection, so a warm-up
+        still waiting when the reply starts could end the reply. A cancelled read is not
+        such a failure: httpcore resets that one stream and keeps the connection.
+        """
+        pending = self._warming
+        if pending is None or pending.done():
+            return
+        await asyncio.wait({pending}, timeout=_WARM_JOIN_S)
+        if not pending.done():
+            debug("llm.warm cancelled: a reply started")
+            pending.cancel()
+            await asyncio.wait({pending})
+
+    async def _in_use(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
+        """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
+        self._streaming += 1
+        try:
+            await self._join_warm_up()
+            async for token in tokens:
+                yield token
+        finally:
+            try:
+                # A reader that stops early must still end the request it started.
+                if (close := getattr(tokens, "aclose", None)) is not None:
+                    await close()
+            finally:
+                self._streaming -= 1
+                self._last_used = time.monotonic()
+
     async def aclose(self) -> None:
-        """Close the pooled httpx client if this backend opened one."""
+        """Stop keeping the connection warm, and close the pooled client if this opened one."""
+        warmer, self._warmer = self._warmer, None
+        if warmer is not None:
+            warmer.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await warmer
         http, self._http = self._http, None
         if http is not None:
             with contextlib.suppress(Exception):
@@ -309,11 +435,21 @@ async def open_chat_backend(
     serves it, and only warns when the lookup itself fails.
     """
     if tune.uses_openrouter_sdk:
-        async with openrouter_client(tune) as sdk:
+        async with openrouter_http() as http, openrouter_client(tune, http) as sdk:
             await check_openrouter_model(sdk, tune)
-            yield _Backend(tune, session_id=session_id, client=sdk)
+            # The SDK loads its chat module on first use, about 150 ms, so the first reply
+            # would pay for it.
+            _ = sdk.chat
+            backend = _Backend(tune, session_id=session_id, client=sdk)
+            backend.keep_warm(http)
+            try:
+                yield backend
+            finally:
+                await backend.aclose()
         return
-    backend = _Backend(tune, session_id=session_id, http=http_client(tune))
+    pooled = http_client(tune)
+    backend = _Backend(tune, session_id=session_id, http=pooled)
+    backend.keep_warm(pooled)
     try:
         yield backend
     finally:

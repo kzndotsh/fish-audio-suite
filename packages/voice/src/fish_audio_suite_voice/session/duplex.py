@@ -254,6 +254,9 @@ async def _session(
         EVENTS.emit(chat.shown())
         last_user = ""
         while True:
+            # The first reply, and the one after a barge-in closed the socket, would
+            # otherwise wait for Fish's socket to open. A no-op when one is already open.
+            tts.warm()
             commands = source.take_commands() if source is not None else []
             # A change can ask for a line already in the record to be answered again.
             again = await _apply_commands(ctx, commands) if commands else None

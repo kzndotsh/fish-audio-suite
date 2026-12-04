@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import shutil
 import tempfile
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -20,7 +21,12 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 from wire_helpers import RecordingSink, make_run
 
-from fish_audio_suite_voice.tts.live_socket import FishLink, LiveSocket, start_request
+from fish_audio_suite_voice.tts.live_socket import (
+    FishLink,
+    LiveSocket,
+    socket_key,
+    start_request,
+)
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.turn import _tts_loop  # pyright: ignore[reportPrivateUsage]
 from fish_audio_suite_voice.tts.websocket import TurnSpec
@@ -40,6 +46,7 @@ class FakeFish:
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
     refuse: int | None = None
+    refused: int = 0
     connections: int = 0
     sessions: list[list[str]] = field(default_factory=list[list[str]])
     headers: list[Headers] = field(default_factory=list[Headers])
@@ -84,6 +91,7 @@ class FakeFish:
         del request
         if self.refuse is None:
             return None
+        self.refused += 1
         response = ws.respond(self.refuse, "busy\n")
         response.headers["Retry-After"] = "4"
         # Repeated, as a load balancer may send them.
@@ -388,3 +396,155 @@ def test_what_fish_sends_is_logged_without_the_audio(
         logger.remove(sink)
     assert "tts.finish reason=stop" in lines
     assert "fish.ws {'event': 'error', 'error': 'Reference not found'}" in lines
+
+
+def test_a_warmed_socket_carries_the_first_turn(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    link = FishLink()
+
+    async def scene() -> tuple[bytes, int]:
+        link.warm(_warm_key())
+        # Started while the socket is still opening: the turn waits for it, not a new one.
+        audio = await _turn(LiveSocket({}, link), "Hello.")
+        opened = fish.connections
+        link.warm(_warm_key())  # one is idle already, so nothing opens
+        await asyncio.sleep(0.05)
+        await link.aclose()
+        return audio, opened
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == (AUDIO, 1)
+    assert fish.connections == 1
+    assert fish.sessions == [["Hello."]]
+
+
+def test_a_socket_closed_by_a_barge_in_is_opened_again_before_the_next_turn(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    link = FishLink()
+
+    async def scene() -> None:
+        socket = LiveSocket({}, link)
+        await _turn(socket, "Hello.")
+        # A barge-in closes the turn's socket: take it and close it, as the turn does.
+        conn, reused = await link.take(_warm_key(), {})
+        assert reused
+        await conn.ws.close()
+        link.warm(_warm_key())
+        for _ in range(100):
+            if fish.connections == 2:
+                break
+            await asyncio.sleep(0.01)
+        await _turn(LiveSocket({}, link), "Again.")
+        await link.aclose()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 2
+    assert fish.sessions == [["Hello."], ["Again."]]
+
+
+def test_a_warm_up_fish_refuses_is_only_logged_and_the_turn_opens_its_own(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(refuse=503)
+    link = FishLink()
+
+    async def scene() -> bytes:
+        link.warm(_warm_key())
+        for _ in range(200):
+            if fish.refused:
+                break
+            await asyncio.sleep(0.01)
+        assert fish.refused == 1  # the warm-up was refused, and raised nothing
+        await asyncio.sleep(0.01)
+        fish.refuse = None
+        audio = await _turn(LiveSocket({}, link), "Hello.")
+        await link.aclose()
+        return audio
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == AUDIO
+    assert fish.sessions == [["Hello."]]
+
+
+def test_a_speaker_warms_its_socket_before_the_first_reply(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch, allow_tts_warm: None
+) -> None:
+    del allow_tts_warm
+    fish = FakeFish()
+    path = str(sock_dir / "fish")
+
+    async def connect_over_unix(url: str, **kwargs: Any) -> Any:
+        kwargs.pop("ssl")
+        return await unix_connect(path, uri=url, **kwargs)
+
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.connect", connect_over_unix)
+    loop = _tts_loop()
+
+    async def serve() -> Any:
+        return await unix_serve(fish.handle, path)
+
+    server = asyncio.run_coroutine_threadsafe(serve(), loop).result()
+    try:
+        tts = FishSpeaker(api_key="k", voice_id="v", base_url="http://fish.test")
+        tts.warm()
+        for _ in range(200):
+            if fish.connections:
+                break
+            time.sleep(0.01)
+        assert fish.connections == 1
+        assert not fish.sessions  # opened before any reply
+        result = tts.speak("Hello there.", RecordingSink())
+    finally:
+        server.close()
+        asyncio.run_coroutine_threadsafe(server.wait_closed(), loop).result()
+    assert result.got_audio
+    assert fish.connections == 1
+
+
+def test_a_speaker_without_a_usable_key_warms_nothing(
+    monkeypatch: pytest.MonkeyPatch, allow_tts_warm: None
+) -> None:
+    del allow_tts_warm
+    scheduled: list[object] = []
+    monkeypatch.setattr("fish_audio_suite_voice.tts.speaker.call_on_tts_loop", scheduled.append)
+    FishSpeaker(api_key="  ", voice_id="v").warm()
+    FishSpeaker(api_key="bad\nkey", voice_id="v").warm()
+    assert scheduled == []
+    FishSpeaker(api_key="k", voice_id="v").warm()
+    assert len(scheduled) == 1
+
+
+def test_a_kept_socket_fish_closed_is_replaced_by_a_warm_up(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish()
+    link = FishLink()
+
+    async def scene() -> None:
+        await _turn(LiveSocket({}, link), "Hello.")
+        # Fish drops the kept socket while it sits idle; the link still holds it.
+        conn, reused = await link.take(_warm_key(), {})
+        assert reused
+        await link.give_back(conn)
+        await conn.ws.close()
+        link.warm(_warm_key())
+        for _ in range(100):
+            if fish.connections == 2:
+                break
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
+        await _turn(LiveSocket({}, link), "Again.")
+        await link.aclose()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    # The warm-up replaced the shut socket, and the turn reused the new one.
+    assert fish.connections == 2
+    assert fish.sessions == [["Hello."], ["Again."]]
+
+
+def _warm_key() -> Any:
+    key = socket_key("http://fish.test", "k", "s2.1-pro")
+    assert key is not None
+    return key

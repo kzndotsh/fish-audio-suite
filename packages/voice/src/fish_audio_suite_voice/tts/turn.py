@@ -54,6 +54,7 @@ _FISH_ERROR_EVENT: Final = "WebSocket stream failed:"
 
 __all__ = [
     "TtsFailure",
+    "call_on_tts_loop",
     "run_on_tts_loop",
     "run_turn",
     "turn_failure",
@@ -234,6 +235,17 @@ def _tts_loop() -> asyncio.AbstractEventLoop:
             thread.start()
             _loop, _loop_thread = loop, thread
         return _loop
+
+
+def call_on_tts_loop(callback: Callable[[], object]) -> None:
+    """Schedule ``callback`` on the TTS loop and return at once.
+
+    Parameters
+    ----------
+    callback : Callable
+        Runs on the loop's thread, where the kept Fish socket lives.
+    """
+    _tts_loop().call_soon_threadsafe(callback)
 
 
 def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:

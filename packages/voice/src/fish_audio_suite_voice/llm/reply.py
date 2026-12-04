@@ -505,8 +505,7 @@ async def stream_turn(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
     )
     # The streamed reply goes to Fish as the model writes it, so unlike ``speak_reply`` it
-    # gets no default [calm] lead cue and no junk check: neither can be decided before the
-    # whole reply is known. A cue the model writes still leads it.
+    # gets no junk check: that cannot be decided before the whole reply is known.
     tts_task = asyncio.create_task(
         asyncio.to_thread(
             ctx.tts.speak_stream,

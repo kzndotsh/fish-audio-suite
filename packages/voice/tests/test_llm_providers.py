@@ -205,8 +205,14 @@ def _experiential_tune(**kw: Any) -> LlmTune:
 def _install(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
     real = httpx.AsyncClient
 
+    def chat_only(request: httpx.Request) -> httpx.Response:
+        # The backend's connection warm-up is answered here, so tests see only chat calls.
+        if request.method == "HEAD":
+            return httpx.Response(200)
+        return handler(request)
+
     def factory(**kwargs: Any) -> httpx.AsyncClient:
-        return real(transport=httpx.MockTransport(handler), **kwargs)
+        return real(transport=httpx.MockTransport(chat_only), **kwargs)
 
     monkeypatch.setattr("fish_audio_suite_voice.llm.transports.httpx.AsyncClient", factory)
 
