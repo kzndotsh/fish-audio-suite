@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -298,6 +299,14 @@ def test_fish_closing_the_connection_ends_the_turn_and_the_next_one_reconnects()
     assert len(fish.sockets) == 2
 
 
+async def _until(ready: Callable[[], bool], timeout_s: float = 2.0) -> None:
+    # A fixed sleep is too short on Windows, whose timers tick about every 15 ms.
+    deadline = time.monotonic() + timeout_s
+    while not ready():
+        assert time.monotonic() < deadline, "timed out waiting"
+        await asyncio.sleep(0.005)
+
+
 def test_an_idle_connection_sends_keepalives_then_closes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fish_realtime, "_KEEPALIVE_S", 0.001)
     fish = _Fish()
@@ -307,12 +316,10 @@ def test_an_idle_connection_sends_keepalives_then_closes(monkeypatch: pytest.Mon
         session = _session(fish, list, idle_s=60, clock=lambda: now[0])
         await _committed_turn(session, fish, 0, "hi")
         now[0] = 30.0
-        await asyncio.sleep(0.02)
-        assert "keepalive" in fish.last.kinds()
+        await _until(lambda: "keepalive" in fish.last.kinds())
         assert not fish.last.closed
         now[0] = 61.0
-        await asyncio.sleep(0.02)
-        assert fish.last.closed
+        await _until(lambda: fish.last.closed)
         await _committed_turn(session, fish, 0, "back")  # the next turn opens a new one
         await session.close()
 
