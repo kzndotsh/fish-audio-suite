@@ -184,8 +184,9 @@ jobs:
           IMAGES: ${{ matrix.images }}
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
-        # IMAGES is unquoted on purpose: one argument per image.
-        run: packaging/smoke-linux.sh release "$TARGET" "$ARCH" $IMAGES
+        run: |
+          read -ra images <<< "$IMAGES"
+          packaging/smoke-linux.sh release "$TARGET" "$ARCH" "${images[@]}"
       - name: Start them in rolling distros
         # A rolling image can change on the day of a tag, so it reports without blocking.
         if: matrix.rolling != ''
@@ -194,7 +195,9 @@ jobs:
           ROLLING: ${{ matrix.rolling }}
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
-        run: packaging/smoke-linux.sh release "$TARGET" "$ARCH" $ROLLING
+        run: |
+          read -ra images <<< "$ROLLING"
+          packaging/smoke-linux.sh release "$TARGET" "$ARCH" "${images[@]}"
   briefcase:
     name: ${{ matrix.name }}
     needs: wheels
@@ -266,13 +269,18 @@ jobs:
         env:
           PYTHON: ${{ matrix.python }}
           TARGET: ${{ matrix.target }}
-        # TARGET is unquoted on purpose: it holds the platform, format and options.
-        run: uvx --python "$PYTHON" briefcase==0.4.7 package $TARGET --adhoc-sign --no-input
+        # TARGET holds the platform, format and options, one word each.
+        run: |
+          read -ra target <<< "$TARGET"
+          uvx --python "$PYTHON" briefcase==0.4.7 package "${target[@]}" --adhoc-sign --no-input
       - name: Start the packaged app
         env:
           PYTHON: ${{ matrix.python }}
           TARGET: ${{ matrix.target }}
-        run: uvx --python "$PYTHON" briefcase==0.4.7 run ${TARGET%% -p *} --no-input -- --help
+        # The platform and format, without the packaging options.
+        run: |
+          read -ra target <<< "${TARGET%% -p *}"
+          uvx --python "$PYTHON" briefcase==0.4.7 run "${target[@]}" --no-input -- --help
       - name: Install the .deb and run it
         if: runner.os == 'Linux'
         run: |
@@ -289,22 +297,45 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [binary, smoke, briefcase, reproducible]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     environment: release
     permissions:
       contents: write
       id-token: write
       attestations: write
+      checks: read # CI's result on the tagged commit
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the tag matches every version
-        # The same check as release.yml, plus the installer's version, so a mistyped tag
-        # never gets binaries attached.
+      - name: Wait for CI to pass on the tagged commit
+        # A tag on a commit whose CI failed, or that CI never ran on (one not on main),
+        # must not become a release. CI usually finished long before the builds did.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          for _ in $(seq 1 60); do
+            result=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=CI%20ok" \
+              --jq '.check_runs | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+            case "$result" in
+              "completed success") echo "CI ok passed on $SHA"; exit 0 ;;
+              completed*) echo "::error::CI ok on $SHA ended: $result"; exit 1 ;;
+            esac
+            echo "CI ok on $SHA: ${result:-not started}; waiting"
+            sleep 30
+          done
+          echo "::error::CI ok never passed on $SHA. Tag a commit on main whose CI passed."
+          exit 1
+      - name: Check the tag matches every version, and take its notes
+        # The same check as release.yml, plus the installer's version and a changelog
+        # section, so a mistyped tag never gets binaries attached. That section opens the
+        # release notes.
         env:
           TAG: ${{ github.ref_name }}
+          NOTES: ${{ runner.temp }}/notes.md
         run: |
           python3 - <<'PY'
           import os
@@ -324,11 +355,17 @@ jobs:
               pathlib.Path("packaging/briefcase/pyproject.toml").read_text()
           )["tool"]["briefcase"]["version"]
           bad = [f"{path} is {version}" for path, version in found.items() if version != wanted]
-          changelog = pathlib.Path("CHANGELOG.md").read_text()
-          if not any(line.startswith(f"## {wanted}") for line in changelog.splitlines()):
+          lines = pathlib.Path("CHANGELOG.md").read_text().splitlines()
+          heads = [i for i, line in enumerate(lines) if line.startswith(f"## {wanted}")]
+          if not heads:
               bad.append(f"CHANGELOG.md has no '## {wanted}' section")
           if bad:
               sys.exit(f"Tag {tag} does not match: {'; '.join(bad)}.")
+          start = heads[0] + 1
+          end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip()
+          pathlib.Path(os.environ["NOTES"]).write_text(notes + "\n")
+          print(notes)
           PY
       # Only what users download: the wheels artifact goes to PyPI through release.yml.
       - name: Download the binaries
@@ -363,6 +400,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          NOTES: ${{ runner.temp }}/notes.md
         # Releases are immutable once published (a repository setting), so the files go onto a
         # draft, which is checked to hold every built file and only then published. A rerun
         # after a failed attempt fills the same draft; a published release is never changed.
@@ -376,8 +414,9 @@ jobs:
               exit 1
             fi
           else
-            gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --draft \
-              "${prerelease[@]}"
+            # The changelog section, then GitHub's list of the merged pull requests.
+            gh release create "$TAG" --repo "$REPO" --verify-tag --draft \
+              --notes-file "$NOTES" --generate-notes "${prerelease[@]}"
           fi
           gh release upload "$TAG" assets/* --repo "$REPO" --clobber
           # A draft left by an earlier attempt may hold files this run did not build.
@@ -386,7 +425,7 @@ jobs:
               [ -e "assets/$name" ] || gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
             done
           # Every built file must be on the release under its own name.
-          missing=$(comm -23 <(ls assets | sort) \
+          missing=$(comm -23 <(cd assets && printf '%s\n' * | sort) \
             <(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | sort))
           if [ -n "$missing" ]; then
             echo "::error::not on the release: $missing"

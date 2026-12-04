@@ -43,7 +43,7 @@ runs the fast checks on every commit.
 
 CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
 layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
-macOS and Windows, and the GitHub workflows with zizmor. A draft pull request runs no CI
+macOS and Windows, the commit messages, and the GitHub workflows with zizmor and actionlint. A draft pull request runs no CI
 until it is marked ready. On a ready pull request, the gates and the workflow lint always
 run, and the slower jobs run only when it touches what they test. A push to `main` runs
 everything. Branch protection needs one check, `CI ok`, which
@@ -198,10 +198,11 @@ the three packages together.
 ## Releases and release notes
 
 These steps apply to every release, 0.x pre-releases included. `CHANGELOG.md` says what
-changed for users, and the `.deb` installer ships a copy. The GitHub release adds notes
-generated from the merged pull requests' titles. Titles follow Conventional Commits, so
-mark a breaking change with `!` (`feat(kit)!: ...`) and describe it in the pull request
-body: `just release-prep` lists it under Breaking changes.
+changed for users, and the `.deb` installer ships a copy. The GitHub release opens with
+the version's changelog section, then lists the merged pull requests. Every commit follows
+Conventional Commits, which CI checks on each pull request (`scripts/check_commits.py`),
+so mark a breaking change with `!` (`feat(kit)!: ...`): `just release-prep` lists it
+under Breaking changes.
 
 1. Run `just release-prep 0.2.0`, with the new version. It sets the version in the three
    packages and the installer, moves the kit range, relocks, and drafts the
@@ -209,7 +210,8 @@ body: `just release-prep` lists it under Breaking changes.
    it on a branch and merge it through a pull request.
 2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
    Both release workflows check the tag against every version and the changelog, and
-   stop if they differ. Tags matching `v*` cannot be moved or deleted afterwards.
+   stop if they differ, and the release waits for `CI ok` to pass on the tagged commit.
+   Tags matching `v*` cannot be moved or deleted afterwards.
    - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable
      `PYPI_PUBLISH` is `true`. It never holds a token that can write to the repository.
    - `package.yml` builds, tests and attests the binaries and installers, then publishes
