@@ -21,7 +21,7 @@ How to install each part of fish-audio-suite, run the proxy as a service, and ke
 | The text helpers in your own pipeline | The kit | [As a library](#as-a-library) |
 
 > [!IMPORTANT]
-> Nothing is published to PyPI until 1.0.0, so everything installs from the repository.
+> Nothing is on PyPI yet, so the Python packages install from the repository. Each release, 0.x pre-releases included, also has [prebuilt binaries and installers](#prebuilt-binaries-and-installers).
 
 ## The voice app
 

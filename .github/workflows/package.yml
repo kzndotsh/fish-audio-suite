@@ -302,6 +302,9 @@ jobs:
                 gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes
               done
           else
-            gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes
+            # Before 1.0.0 every release is a pre-release, so GitHub never shows it as latest.
+            prerelease=()
+            case "$TAG" in v0.*) prerelease=(--prerelease) ;; esac
+            gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes "${prerelease[@]}"
           fi
           gh release upload "$TAG" assets/* --repo "$REPO"

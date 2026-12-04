@@ -150,8 +150,7 @@ exported from the package root. Proxy and voice import kit only through its root
 
 Changing a public name, signature, return type or documented behavior is an API
 change. Kit has a contract test that records its root exports and the signatures
-proxy and voice call. When it fails and the change is intended, regenerate and review the file (the
-version stays 0.1.0 until 1.0.0):
+proxy and voice call. When it fails and the change is intended, regenerate and review the file:
 
 ```sh
 UPDATE_GOLDEN=1 uv run pytest packages/kit/tests/test_api_contract.py
@@ -176,9 +175,10 @@ git diff packages/kit/tests/golden/kit_api.json
 
 ## Versioning and deprecation
 
-Nothing has been released: there are no tags and nothing is on PyPI, and nothing
-will be until 1.0.0. The three packages stay at 0.1.0 until then, and there is no
-changelog until a release. Until 1.0.0, rename and remove public names freely.
+Releases before 1.0.0 (0.x) are pre-releases, much like release candidates: each is
+tagged and gets a GitHub release marked pre-release, and any 0.x release may break the
+one before it. The first stable release is 1.0.0. Until then, rename and remove public
+names freely.
 Do NOT add deprecation shims, aliases, `DeprecationWarning`s, or renamed
 environment-variable fallbacks. A rename changes the code, `.env.example`, the
 READMEs and the docs-env test together, and keeps no old name.
@@ -196,7 +196,7 @@ the three packages together.
 
 ## Releases and release notes
 
-Nothing is published before 1.0.0, so these steps apply from then. The release notes are the
+These steps apply to every release, 0.x pre-releases included. The release notes are the
 changelog. The one `CHANGELOG.md`, in `packaging/briefcase`, exists only because a Debian
 package must ship one; add a section to it when the version changes. GitHub's generated notes list every merged pull request by its title, and titles follow
 Conventional Commits, so mark a breaking change with `!` (`feat(kit)!: ...`) and
@@ -209,7 +209,7 @@ describe it in the pull request body. To release:
    - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable
      `PYPI_PUBLISH` is `true`. It never holds a token that can write to the repository.
    - `package.yml` builds the binaries and installers, tests them, and creates the GitHub
-     release with generated notes. It attaches every build with `SHA256SUMS` and build
+     release with generated notes, marked pre-release for a 0.x tag. It attaches every build with `SHA256SUMS` and build
      attestations. Its last job alone can write to the repository, and only on a tag.
 
 ## Commits and pull requests

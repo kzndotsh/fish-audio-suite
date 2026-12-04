@@ -275,7 +275,7 @@ Keys stay with their own host. Each named LLM provider reads only its own key va
 
 - **Hosting:** self-hosted only, with no cloud provider required. The proxy runs wherever Python, Docker or NixOS runs. `fish-voice` runs on a desktop with a microphone and speakers.
 - **Packaging:** wheels built with `uv build --all` (hatchling); a Docker image (`python:3.12-slim-bookworm`, non-root user, `/health` healthcheck); and Nix packages, apps and a NixOS module from `flake.nix`.
-- **Releases:** none until 1.0.0. Versions stay at 0.1.0 and nothing is published to PyPI. `release.yml` publishes on a `v*` tag only when the repository variable `PYPI_PUBLISH` is `true`.
+- **Releases:** 0.x releases are pre-releases; 1.0.0 is the first stable one. A `v*` tag makes `package.yml` build, test and attach the binaries and installers to a GitHub release (marked pre-release for 0.x). `release.yml` publishes the wheels to PyPI only when the repository variable `PYPI_PUBLISH` is `true`.
 - **CI/CD:** GitHub Actions.
   - `ci.yml` runs the shared gates on Python 3.12, 3.13 and 3.14: ruff, pydoclint, basedpyright, type-completeness floors, the import-linter contracts, and pytest with coverage floors.
   - It also tests the lowest supported dependency versions, lints the workflows with zizmor, builds the wheels (`twine check`), runs `nix flake check`, and builds the Docker image and checks `/health`.
