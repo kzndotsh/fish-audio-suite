@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -329,3 +330,52 @@ def test_a_reply_that_streams_past_the_warm_up_interval_sends_no_warm_up(
     assert asyncio.run(run()) == "Hello there"
     # Only the opening warm-up: the reply took about 0.2 s, ten intervals, and was traffic.
     assert len(heads) == 1
+
+
+def test_the_warm_up_is_due_one_interval_after_the_last_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    heads: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            heads.append(time.monotonic())
+            return httpx.Response(200)
+        return httpx.Response(200, text=SSE)
+
+    _install_transport(monkeypatch, handler, [])
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.1)
+
+    async def run() -> float:
+        async with open_chat_backend(_http_tune()) as backend:
+            await asyncio.sleep(0.03)
+            async for _tok in backend.stream([{"role": "user", "content": "hi"}]):
+                pass
+            replied = time.monotonic()
+            await asyncio.sleep(0.2)
+        return replied
+
+    replied = asyncio.run(run())
+    # The opening warm-up, then one 0.1 s after the reply, not 0.2 s after the opening one.
+    assert len(heads) >= 2
+    assert 0.08 <= heads[1] - replied <= 0.15
+
+
+def test_the_warm_up_waits_as_long_as_a_reply_would(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Over HTTP/2 the HEAD shares a connection with a reply, and a read timeout on any
+    # stream fails the connection: a shorter one would end the reply early.
+    timeouts: list[dict[str, float]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200)
+
+    _install_transport(monkeypatch, handler, [])
+
+    async def run() -> None:
+        async with open_chat_backend(_http_tune(timeout_s=77.0)):
+            await asyncio.sleep(0.02)
+
+    asyncio.run(run())
+    assert timeouts[0]["read"] == 77.0

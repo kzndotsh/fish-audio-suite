@@ -81,7 +81,6 @@ _CONT_BARE: Final = 80
 # this many seconds without a request. Servers and balancers drop an idle connection after
 # about a minute, and the next reply would pay DNS, TCP and TLS again (100-500 ms).
 _WARM_EVERY_S: Final = 45.0
-_WARM_TIMEOUT_S: Final = 5.0
 
 
 def _delta_content(chunk: ChatChunk, *, already: bool) -> str:
@@ -288,10 +287,15 @@ class _Backend:
     async def _keep_warm(self) -> None:
         await self._warm()
         while True:
-            await asyncio.sleep(_WARM_EVERY_S)
-            idle_s = time.monotonic() - self._last_used
-            # A reply still streaming keeps the connection in use however long it runs.
-            if not self._streaming and idle_s >= _WARM_EVERY_S:
+            # Due one interval after the last traffic, not one after the last check.
+            due_s = self._last_used + _WARM_EVERY_S - time.monotonic()
+            if due_s > 0:
+                await asyncio.sleep(due_s)
+            elif self._streaming:
+                # A reply still streaming keeps the connection in use however long it
+                # runs, and its end counts as traffic.
+                await asyncio.sleep(_WARM_EVERY_S)
+            else:
                 await self._warm()
 
     async def _warm(self) -> None:
@@ -302,15 +306,20 @@ class _Backend:
         url = f"{strip_base(self.tune.base)}/models"
         started = time.perf_counter()
         try:
+            # The reply's own timeout, never a shorter one: over HTTP/2 the HEAD shares the
+            # connection with a reply that may start meanwhile, and a read timeout on any
+            # stream fails the whole connection, the reply with it.
             response = await http.head(
                 url,
                 headers={"Authorization": bearer(self.tune.api_key)},
-                timeout=_WARM_TIMEOUT_S,
+                timeout=self.tune.timeout_s,
             )
         except httpx.HTTPError as exc:
             debug("llm.warm failed {}", type(exc).__name__)
             return
-        self._last_used = time.monotonic()
+        finally:
+            # A failed warm-up waits a whole interval too, rather than trying again at once.
+            self._last_used = time.monotonic()
         ms = (time.perf_counter() - started) * 1000
         debug("llm.warm status={} {} {:.0f}ms", response.status_code, response.http_version, ms)
 
