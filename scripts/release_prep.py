@@ -202,14 +202,24 @@ def main() -> int:
     if parse_version(new) <= parse_version(current[1]):
         print(f"{new} is not newer than {current[1]}")
         return 2
-    for path in PACKAGES:
-        path.write_text(set_project_version(path.read_text(), new))
-    BRIEFCASE.write_text(set_briefcase_version(BRIEFCASE.read_text(), new))
-    subprocess.run(["uv", "lock"], cwd=ROOT, check=True)  # noqa: S607 - uv from PATH, as in CI
-    text = CHANGELOG.read_text()
-    first = text.index("\n## ")
-    section = changelog_section(new, _subjects_since_last_tag())
-    CHANGELOG.write_text(text[: first + 1] + "\n" + section + text[first:])
+    # Every file this run touches, as it was, so a failure part way leaves none of them
+    # half-bumped and the same command can simply be run again.
+    touched = [*PACKAGES, BRIEFCASE, ROOT / "uv.lock", CHANGELOG]
+    before = {path: path.read_text() for path in touched}
+    try:
+        for path in PACKAGES:
+            path.write_text(set_project_version(path.read_text(), new))
+        BRIEFCASE.write_text(set_briefcase_version(BRIEFCASE.read_text(), new))
+        subprocess.run(["uv", "lock"], cwd=ROOT, check=True)  # noqa: S607 - uv from PATH, as in CI
+        text = CHANGELOG.read_text()
+        first = text.index("\n## ")
+        section = changelog_section(new, _subjects_since_last_tag())
+        CHANGELOG.write_text(text[: first + 1] + "\n" + section + text[first:])
+    except BaseException:
+        for path, text in before.items():
+            path.write_text(text)
+        print("Failed; every file is back as it was.")
+        raise
     print(
         f"Set {new} in {len(PACKAGES) + 1} files, relocked, and drafted its CHANGELOG.md section."
     )

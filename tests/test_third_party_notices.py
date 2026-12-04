@@ -57,7 +57,17 @@ def test_the_notices_list_dependencies_and_the_bundled_runtime_but_not_this_proj
         assert bundled in text
 
 
-@pytest.mark.parametrize("license_", ["GPL-3.0-only", "LGPL-2.1-or-later", "AGPL-3.0"])
+@pytest.mark.parametrize(
+    "license_",
+    [
+        "GPL-3.0-only",
+        "LGPL-2.1-or-later",
+        "AGPL-3.0",
+        "GPLv3",  # legacy License fields, as _license_of returns them verbatim
+        "LGPLv2+",
+        "GNU Library General Public License",
+    ],
+)
 def test_a_gpl_family_dependency_stops_the_build(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, license_: str
 ) -> None:

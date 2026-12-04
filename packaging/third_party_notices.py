@@ -21,7 +21,11 @@ from pathlib import Path
 
 _OWN = re.compile(r"^fish-audio-suite", re.IGNORECASE)
 _LICENSE_FILE = re.compile(r"(LICEN[CS]E|COPYING|NOTICE|AUTHORS)", re.IGNORECASE)
-_COPYLEFT = re.compile(r"\b(A|L)?GPL\b|GNU (Affero |Lesser )?General Public", re.IGNORECASE)
+# GPL, LGPL, AGPL and their spellings in legacy License fields (GPLv3, LGPLv2+), and the
+# long names.
+_COPYLEFT = re.compile(
+    r"(?<![A-Za-z])(A|L)?GPL|GNU (Affero |Lesser |Library )?General Public", re.IGNORECASE
+)
 _RULE = "=" * 78
 
 # PortAudio ships inside the sounddevice wheel on macOS and Windows, and is copied from the

@@ -88,7 +88,9 @@ def snapshot() -> dict[str, Any]:
         "exports": sorted(kit.__all__),
         "used_by_proxy_and_voice": {
             # The version changes every release: its type is the contract, not its value.
-            name: "str" if name == "__version__" else _describe(getattr(kit, name))
+            name: type(getattr(kit, name)).__name__
+            if name == "__version__"
+            else _describe(getattr(kit, name))
             for name in sorted(used)
         },
     }

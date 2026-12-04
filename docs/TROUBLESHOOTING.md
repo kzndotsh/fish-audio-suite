@@ -32,8 +32,12 @@ On NixOS, run `./packages/voice/dev.sh` or `nix run .#fish-audio-suite-voice`. B
 ### `cannot open the microphone` or `cannot open the speaker`
 
 PortAudio loaded but the device would not open: none is connected, `FISH_VOICE_DEVICE`
-names one that does not exist, or the device cannot record or play 16 kHz mono. Plug one
-in, or set `FISH_VOICE_DEVICE` to another device (listed below).
+names one that does not exist, or the device cannot handle the format. The microphone
+records 16 kHz mono; the speaker plays at `FISH_SAMPLE_RATE` (44100 by default). Plug one
+in, set `FISH_SAMPLE_RATE` to a rate the speaker takes, or set `FISH_VOICE_DEVICE` to
+another device (listed below). `FISH_VOICE_DEVICE` names one device for both the
+microphone and the speaker, so with a separate microphone and speaker leave it unset
+and choose each as the system default instead.
 
 ### Sound comes out of the wrong device, or the mic hears nothing
 

@@ -190,7 +190,8 @@ release. A deprecated name keeps working and emits `DeprecationWarning`, with
 `stacklevel=2` so the warning points at the caller, and the message names the
 replacement and the version that deprecated it. A renamed environment variable
 keeps its old name the same way and logs a warning that names the new one.
-Proxy and voice pin kit to its current minor release (`>=0.1,<0.2` for 0.1.x), and
+Proxy and voice pin the kit releases that cannot break them: one minor before 1.0.0
+(`>=0.1,<0.2` for 0.1.x), and one major from 1.0.0 (`>=1.2,<2` for 1.2.x).
 `just release-prep` moves the range with the version. When
 a kit change breaks proxy or voice, bump that range in the same change, and release
 the three packages together.

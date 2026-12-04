@@ -93,7 +93,8 @@ gh attestation verify fish-voice-linux-x86_64.tar.gz --repo kzndotsh/fish-audio-
 ```
 
 The Linux archives and AppImages are also reproducible: the same tag builds the same
-bytes, which CI checks on every run. To rebuild one yourself and compare it with the
+bytes. CI rebuilds the x86_64 archive and AppImage on every run and compares them; the
+arm64 builds are made the same way but are not compared. To rebuild one yourself and compare it with the
 release, check out the tag and run the build in the same base image:
 
 ```bash
@@ -122,8 +123,12 @@ or the window closes before you can read its first message. It reads its setting
    single quotes (`'C:\Users\you\chats'`): inside double quotes `\t` and `\n` become a
    tab and a new line.
 3. Check Fish on its own. This writes one spoken line to a WAV file and needs no mic:
-   `fish-voice --env-file ~/.env --smoke` (on Windows,
-   `fish-voice.exe --env-file %USERPROFILE%\.env --smoke`).
+   - Linux or macOS, from the unpacked folder:
+     `./fish-voice/fish-voice --env-file ~/.env --smoke`
+     (or the AppImage: `./fish-voice-x86_64.AppImage --env-file ~/.env --smoke`)
+   - Windows PowerShell: `.\fish-voice\fish-voice.exe --env-file "$env:USERPROFILE\.env" --smoke`
+     (Command Prompt: `fish-voice\fish-voice.exe --env-file "%USERPROFILE%\.env" --smoke`)
+   - An installer puts `fish-voice` on the PATH, so plain `fish-voice` works there.
 4. Talk: run the same without `--smoke`, or add `--tui` for the full-screen app.
 
 `fish-voice --version` names the build, which helps in a bug report.
@@ -143,12 +148,16 @@ EXTRAS="cli tui" packaging/build-binary.sh macos-x86_64
 The files land in `build/binary/release`. For the installers:
 
 ```bash
+rm -rf packaging/briefcase/wheels
 uv build --all --out-dir packaging/briefcase/wheels
 cp CHANGELOG.md LICENSE packaging/briefcase/
 uv run --isolated --frozen --no-dev --package fish-audio-suite-voice --extra cli --extra tui \
   python packaging/third_party_notices.py packaging/briefcase/src/fish_voice/THIRD_PARTY_NOTICES.txt
 uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
   --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
+# Kit is a workspace member, so the export leaves it out: pin it to the wheel just built.
+echo "fish-audio-suite-kit==$(ls packaging/briefcase/wheels/fish_audio_suite_kit-*.whl | cut -d- -f2)" \
+  >> packaging/briefcase/constraints.txt
 # A clean build: Briefcase would otherwise reuse the app, and the wheels, of an earlier one.
 cd packaging/briefcase && rm -rf build dist && uvx briefcase==0.4.7 package --adhoc-sign
 ```

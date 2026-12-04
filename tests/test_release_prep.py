@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import ModuleType
@@ -88,3 +91,29 @@ def test_a_stable_release_has_no_pre_release_mark() -> None:
 def test_a_bad_version_is_refused() -> None:
     with pytest.raises(ValueError, match=r"X\.Y\.Z"):
         _script().parse_version("1.0")
+
+
+def test_a_failed_relock_puts_every_file_back(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    script = _script()
+    copies: list[Path] = []
+    for source in [*script.PACKAGES, script.BRIEFCASE, script.ROOT / "uv.lock", script.CHANGELOG]:
+        target = tmp_path / source.relative_to(script.ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, target)
+        copies.append(target)
+    monkeypatch.setattr(script, "ROOT", tmp_path)
+    monkeypatch.setattr(script, "PACKAGES", copies[:3])
+    monkeypatch.setattr(script, "BRIEFCASE", copies[3])
+    monkeypatch.setattr(script, "CHANGELOG", copies[5])
+    originals = {path: path.read_text() for path in copies}
+
+    def failing_lock(*_args: object, **_kwargs: object) -> None:
+        raise subprocess.CalledProcessError(2, ["uv", "lock"])
+
+    monkeypatch.setattr(script.subprocess, "run", failing_lock)
+    monkeypatch.setattr(sys, "argv", ["release_prep.py", "0.2.0"])
+    with pytest.raises(subprocess.CalledProcessError):
+        script.main()
+    assert {path: path.read_text() for path in copies} == originals
