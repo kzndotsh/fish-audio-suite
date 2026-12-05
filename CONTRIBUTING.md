@@ -223,9 +223,25 @@ under Breaking changes.
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
-`type(scope): subject`, with a type of `feat`, `fix`, `docs`, `refactor`, `test`,
-`chore`, `ci` or `perf`, and a scope of `kit`, `proxy`, `voice`, `nix` or `ci`
-(leave the scope off for cross-cutting work). Keep the subject imperative and
+`type(scope): subject`. The type is one of `feat`, `fix`, `perf`, `docs`, `refactor`,
+`test`, `style`, `build`, `ci`, `chore` or `revert`. The scope names the part of the
+repository the commit changes, and the changelog prints it before the subject:
+
+| Scope | Covers |
+|---|---|
+| `kit` | `packages/kit` |
+| `proxy` | `packages/proxy` |
+| `voice` | `packages/voice`; add a sub-scope when it helps, such as `voice/tts` |
+| `examples` | `examples/` |
+| `scripts` | `scripts/` and the `justfile` recipes that run them |
+| `packaging` | Binaries, installers and license notices under `packaging/` |
+| `release` | The release workflow and `just release-prep` |
+| `docker` | The `Dockerfile` and the image |
+| `nix` | `flake.nix` and `nix/` |
+| `deps` | Dependency updates, as Dependabot titles them |
+
+Leave the scope off for work across several of these. CI rejects any other scope, so a
+typo never reaches the release notes. Keep the subject imperative and
 under about 72 characters, and explain why in the body, not which files changed.
 Title the pull request the same way. One reviewable concern per commit.
 

@@ -27,11 +27,28 @@ TYPES = (
     "style",
     "test",
 )
-COMMIT = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([a-z0-9][a-z0-9/._-]*\))?!?: \S.*$")
+# The part of the repository a commit touches. The changelog prints it before the
+# subject, so a typo would reach the release notes. A sub-scope after a slash, such as
+# voice/tts, is free. Leave the scope off for work across several of them.
+SCOPES = (
+    "kit",
+    "proxy",
+    "voice",
+    "examples",
+    "scripts",
+    "packaging",
+    "release",
+    "docker",
+    "nix",
+    "deps",
+)
+COMMIT = re.compile(
+    rf"^(?:{'|'.join(TYPES)})(?:\((?:{'|'.join(SCOPES)})(?:/[a-z0-9][a-z0-9._-]*)*\))?!?: \S.*$"
+)
 
 
 def bad_subjects(subjects: list[str]) -> list[str]:
-    """Return the subjects that are not ``type(scope)!: subject``.
+    """Return the subjects that are not ``type(scope)!: subject`` with a known scope.
 
     Parameters
     ----------
@@ -68,7 +85,8 @@ def main() -> int:
     if bad:
         print("These commit subjects are not Conventional Commits (type(scope): subject):")
         print("\n".join(f"  {subject}" for subject in bad))
-        print(f"Allowed types: {', '.join(TYPES)}. Reword them with git rebase -i.")
+        print(f"Allowed types: {', '.join(TYPES)}.")
+        print(f"Allowed scopes: {', '.join(SCOPES)}, or none. Reword them with git rebase -i.")
         return 1
     return 0
 
