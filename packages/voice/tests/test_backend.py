@@ -277,18 +277,23 @@ def test_an_idle_backend_keeps_its_connection_warm_and_a_busy_one_does_not(
 
     assert asyncio.run(idle()) >= 3
     heads.clear()
+    # Requests 0.01 s apart against a 0.1 s warm-up: a runner that stalls for a few
+    # milliseconds stays far inside the interval. 30 of them run past three intervals, so
+    # a warm-up on a fixed timer sends at least four HEADs.
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client._WARM_EVERY_S", 0.1)
 
     async def busy() -> int:
         async with open_chat_backend(_http_tune()) as backend:
             await asyncio.sleep(0.005)
-            for _ in range(15):
+            for _ in range(30):
                 async for _tok in backend.stream([{"role": "user", "content": "hi"}]):
                     pass
                 await asyncio.sleep(0.01)
         return len(heads)
 
-    # Only the opening warm-up: each reply keeps the connection in use.
-    assert asyncio.run(busy()) == 1
+    # The opening warm-up, and at most one more if the runner stalls for a whole
+    # interval between two replies: each reply keeps the connection in use.
+    assert asyncio.run(busy()) <= 2
 
 
 def test_a_warm_up_that_fails_is_only_logged(monkeypatch: pytest.MonkeyPatch) -> None:
