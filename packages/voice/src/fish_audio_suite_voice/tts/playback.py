@@ -31,6 +31,9 @@ from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.events import EVENTS, OutputLevel
 from fish_audio_suite_voice.tts.duck import Duck
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
+from fish_audio_suite_voice.tts.room_tone import RoomTone
+from fish_audio_suite_voice.tts.speaker_line import SpeakerLine
+from fish_audio_suite_voice.tts.tune import RoomToneTune
 
 __all__ = [
     "FileSink",
@@ -42,6 +45,7 @@ __all__ = [
     "duplex_playback_problem",
     "iter_pcm_slices",
     "make_sink",
+    "open_speaker_line",
     "sink_format",
     "sink_output_latency",
 ]
@@ -269,7 +273,10 @@ class SounddeviceSink(_Played):
     each time a level is reported, so it costs the write loop one call per level. ``duck``,
     when given, sets the gain of each slice, before the far-end tap. ``reply_mark``, when
     given, is marked with each slice of the reply, so barge-in can tell whether the reply
-    is playing from the reply alone, not from everything sent to the speaker. Missing
+    is playing from the reply alone, not from everything sent to the speaker. ``line``,
+    when given, is the session's open speaker line: the sink then opens no stream of its
+    own, writes its slices through the line, which mixes room tone under them, and ends
+    the reply on it instead of closing it. Missing
     PortAudio raises ``PortAudioMissingError`` when the stream opens, not at import.
     """
 
@@ -286,9 +293,11 @@ class SounddeviceSink(_Played):
         on_played: Callable[[float], None] | None = None,
         duck: Duck | None = None,
         reply_mark: ReplyMark | None = None,
+        line: SpeakerLine | None = None,
     ) -> None:
         super().__init__()
         self._reply_mark = reply_mark
+        self._line = line
         self.latency = latency
         self._duck = duck
         self._on_played = on_played
@@ -303,13 +312,21 @@ class SounddeviceSink(_Played):
         self._chunk_idle_ms = 0.0
 
     def start(self) -> None:
-        """Open a PortAudio output stream and clear the far-end tap."""
-        sd = load_sounddevice()
-
+        """Open a PortAudio output stream and clear the far-end tap, or start on the line."""
         self._reset_played()
         self._odd = b""
         self._tap.clear()
         self._wrote_at = 0.0
+        if self._line is not None:
+            # The session's line is already open and the echo canceller already knows it.
+            self._stream = self._line
+            # Played bytes are counted as the line plays them, so only the device buffer
+            # is still ahead of the listener.
+            self.output_latency_s = self._line.output_latency_s
+            # The line marks the reply as its samples reach the speaker.
+            self._line.begin_reply(self._reply_mark)
+            return
+        sd = load_sounddevice()
         if self._aec is not None:
             self._aec.clear()
         stream = open_audio(
@@ -347,17 +364,24 @@ class SounddeviceSink(_Played):
                 self._odd = b""
                 return
             piece = raw if self._duck is None else self._duck.apply(raw)
-            if self._reply_mark is not None:
+            if self._reply_mark is not None and self._line is None:
                 # The slice is heard only after what the device buffer already holds.
                 seconds = len(piece) / SAMPLE_BYTES / self.sample_rate
                 self._reply_mark.note(seconds + self.output_latency_s)
-            # Tap before the blocking DAC write so AEC has far-end while this slice plays.
-            if self._aec is not None:
-                self._aec.tap_playback(piece, self.sample_rate)
             # PortAudio reports True when the device ran dry before this write,
             # which plays as a click or a gap.
             before = time.perf_counter()
-            underflowed = stream.write(piece)
+            if self._line is not None:
+                # The line mixes room tone under the slice and taps the mix for the AEC.
+                queued, underflowed = self._line.write_reply(piece)
+                if not queued:  # a cut came first: the slice is never heard
+                    self._odd = b""
+                    return
+            else:
+                # Tap before the blocking DAC write so AEC has far-end while this slice plays.
+                if self._aec is not None:
+                    self._aec.tap_playback(piece, self.sample_rate)
+                underflowed = stream.write(piece)
             took_ms = (time.perf_counter() - before) * 1000
             if underflowed:
                 # chunk_wait is how long since the last slice when this chunk came in, in_python
@@ -374,15 +398,32 @@ class SounddeviceSink(_Played):
             self._wrote_at = time.perf_counter()
             self._count(piece)
             if self._tap.feed(piece) and self._on_played is not None:
-                played_s = self._played / (self.sample_rate * SAMPLE_BYTES)
+                played_s = self.bytes_played() / (self.sample_rate * SAMPLE_BYTES)
                 self._on_played(played_s - self.output_latency_s)
 
+    def bytes_played(self) -> int:
+        """Bytes of the reply that reached the device: on the line, what it has played.
+
+        Returns
+        -------
+        int
+            Bytes written to the device, or on the room-tone line, taken from the queue by
+            its callback, so a slice still queued or dropped by a cut is not counted.
+        """
+        if self._line is not None:
+            return self._line.played_bytes
+        return super().bytes_played()
+
     def finish(self, *, kill: bool = False) -> None:
-        """Stop or abort the PortAudio stream and close it."""
+        """Stop or abort the PortAudio stream and close it, or end the reply on the line."""
         self._odd = b""
         stream = self._stream
         self._stream = None
         if stream is None:
+            return
+        if self._line is not None:
+            # The line stays open for the session; only this reply ends.
+            self._line.end_reply(kill=kill)
             return
         with contextlib.suppress(Exception):
             if kill:
@@ -547,6 +588,7 @@ def make_sink(
     on_played: Callable[[float], None] | None = None,
     duck: Duck | None = None,
     reply_mark: ReplyMark | None = None,
+    line: SpeakerLine | None = None,
 ) -> PlaybackSink:
     """Build the sink named by ``FISH_VOICE_PLAYBACK`` or ``--playback``.
 
@@ -575,6 +617,9 @@ def make_sink(
     reply_mark : ReplyMark or None, optional
         Passed to the sounddevice sink, which marks each reply slice it plays on it, for
         barge-in to read. The other sinks ignore it.
+    line : SpeakerLine or None, optional
+        The session's open speaker line, with room tone. Passed to the sounddevice sink,
+        which plays through it. The other sinks ignore it.
 
     Returns
     -------
@@ -605,5 +650,53 @@ def make_sink(
             on_played=on_played,
             duck=duck,
             reply_mark=reply_mark,
+            line=line,
         )
     raise ValueError(f"unknown playback sink {name!r}")
+
+
+def open_speaker_line(
+    tune: RoomToneTune,
+    *,
+    sample_rate: int,
+    device: str | int | None = None,
+    latency: str = "low",
+    aec: EchoCanceller | None = None,
+) -> SpeakerLine:
+    """Build the session's speaker line with room tone. ``open`` (or ``with``) opens it.
+
+    Parameters
+    ----------
+    tune : RoomToneTune
+        The bed's level, shape and optional recording.
+    sample_rate : int
+        PCM rate of the line and of every reply played through it.
+    device : str or int or None, optional
+        PortAudio device. The host default when None.
+    latency : str, optional
+        The output buffer size, ``low`` or ``high``.
+    aec : EchoCanceller or None, optional
+        Told everything the line plays, the bed included.
+
+    Returns
+    -------
+    SpeakerLine
+        The line, not yet open.
+    """
+    rate = wav_rate(sample_rate)
+
+    def open_stream(callback: Callable[..., None]) -> Any:
+        sd = load_sounddevice()
+        kwargs = pcm_stream_kwargs(rate, device, latency=latency)
+        stream = open_audio(
+            sd, lambda: sd.RawOutputStream(callback=callback, **kwargs), device, "speaker"
+        )
+        try:
+            open_audio(sd, stream.start, device, "speaker")
+        except BaseException:
+            with contextlib.suppress(Exception):
+                stream.close()  # never hold the device after a failed start
+            raise
+        return stream
+
+    return SpeakerLine(open_stream, RoomTone(tune, rate), aec=aec, latency_of=_stream_latency_s)

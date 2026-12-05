@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import wave
 from contextlib import AsyncExitStack
 from dataclasses import replace
 from pathlib import Path
@@ -15,7 +16,9 @@ from fish_audio_suite_voice.asr.pipeline import hear_line, open_shared_turns
 from fish_audio_suite_voice.asr.transcribe import asr_client
 from fish_audio_suite_voice.capture.listen import cooldown_report
 from fish_audio_suite_voice.capture.mic import SessionMic
+from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.capture.vad import open_vad
+from fish_audio_suite_voice.config.playback_kind import parse_playback
 from fish_audio_suite_voice.config.settings import VoiceCliConfig
 from fish_audio_suite_voice.llm.client import ChatBackend
 from fish_audio_suite_voice.llm.reply import (
@@ -25,7 +28,7 @@ from fish_audio_suite_voice.llm.reply import (
     stream_turn,
 )
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
-from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn
+from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, warn
 from fish_audio_suite_voice.session.cancel import StopFlag, never
 from fish_audio_suite_voice.session.chat_store import (
     ChatLoadError,
@@ -53,8 +56,11 @@ from fish_audio_suite_voice.session.inputs import TurnSource
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 from fish_audio_suite_voice.session.signals import DuplexSession
 from fish_audio_suite_voice.session.state import DuplexContext, chat_file, session_context
+from fish_audio_suite_voice.tts.playback import open_speaker_line
 from fish_audio_suite_voice.tts.played_text import Unheard
+from fish_audio_suite_voice.tts.room_tone import level_rms
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
+from fish_audio_suite_voice.tts.speaker_line import SpeakerLine
 
 __all__ = [
     "duplex_turns",
@@ -220,6 +226,40 @@ async def duplex_turns(
         EVENTS.emit(Bye(code))
 
 
+def _room_tone_line(ctx: DuplexContext) -> SpeakerLine | None:
+    """Return the session's speaker line with room tone, when it is on and plays to a speaker.
+
+    Without echo cancellation the bed reaches the mic, so a level that could pass the
+    barge-in or listen floor is warned about once.
+    """
+    c = ctx.config
+    kind = parse_playback(c.playback)
+    if not c.room_tone.enabled or kind is None or not kind.is_speaker:
+        return None
+    floor = min(c.barge.min_rms, c.listen.min_speech_rms)
+    loudest_db = c.room_tone.level_db + c.room_tone.lift_db
+    cancelled = c.aec.enabled and ctx.turn_input.mic.aec.available()
+    if not cancelled and level_rms(loudest_db) >= floor:
+        warn(
+            f"fish-voice: room tone at {loudest_db:g} dBFS can reach the mic's "
+            f"speech floor ({floor:.0f}) without echo cancellation; lower "
+            "FISH_VOICE_ROOM_TONE_DB or turn FISH_VOICE_AEC on"
+        )
+    debug(
+        "room_tone.on {} at {:g} dBFS, aec={}",
+        c.room_tone.file or "generated bed",
+        c.room_tone.level_db,
+        c.aec.enabled,
+    )
+    return open_speaker_line(
+        c.room_tone,
+        sample_rate=c.tts.sample_rate,
+        device=ctx.device,
+        latency=ctx.sink_latency,
+        aec=ctx.turn_input.mic.aec,
+    )
+
+
 async def _session(
     c: VoiceCliConfig,
     tts: FishSpeaker,
@@ -249,6 +289,19 @@ async def _session(
         if (stt_turns := open_shared_turns(ctx)) is not None:
             stack.push_async_callback(stt_turns.close)
             ctx = replace(ctx, stt_turns=stt_turns)
+        try:
+            line = _room_tone_line(ctx)
+        except (OSError, EOFError, ValueError, wave.Error) as exc:
+            file = c.room_tone.file
+            warn(f"fish-voice: cannot use FISH_VOICE_ROOM_TONE_FILE={file}: {exc}")
+            return ExitCode.FATAL
+        if line is not None:
+            try:
+                stack.enter_context(line)
+            except PortAudioMissingError as exc:
+                warn(str(exc))
+                return ExitCode.FATAL
+            ctx = replace(ctx, speaker_line=line)
         if resumed is not None:
             _announce("resumed", resumed, c.prompt)
         turn, chat = ctx.turn_input, ctx.chat

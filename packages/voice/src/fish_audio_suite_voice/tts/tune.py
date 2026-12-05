@@ -18,12 +18,15 @@ from fish_audio_suite_voice.config.env import (
     read_flag,
     read_float,
     read_int,
+    read_text,
     read_word,
 )
 
 __all__ = [
     "DEFAULT_FADE_MS",
     "DEFAULT_LOUDNESS_TARGET_DB",
+    "DEFAULT_ROOM_TONE_DB",
+    "RoomToneTune",
     "TtsTune",
 ]
 
@@ -190,3 +193,78 @@ def _loudness_db() -> float | None:
     if not read_flag("FISH_VOICE_NORMALIZE_LOUDNESS", default=False):
         return None
     return _LOUDNESS_TARGET.read()
+
+
+# Room tone: felt more than heard. Real call apps leave an almost silent floor between
+# words, so the default sits far under speech and under the barge floor.
+DEFAULT_ROOM_TONE_DB: Final = -66.0
+_ROOM_TONE = FloatSetting("FISH_VOICE_ROOM_TONE_DB", DEFAULT_ROOM_TONE_DB, lo=-80.0, hi=-35.0)
+_ROOM_TONE_LIFT = FloatSetting("FISH_VOICE_ROOM_TONE_LIFT_DB", 0.0, lo=0.0, hi=6.0)
+_ROOM_TONE_DIP = FloatSetting("FISH_VOICE_ROOM_TONE_DIP_DB", 0.0, lo=0.0, hi=12.0)
+_ROOM_TONE_DIP_AFTER = FloatSetting("FISH_VOICE_ROOM_TONE_DIP_AFTER", 6.0, lo=1.0, hi=60.0)
+
+
+@dataclass(frozen=True, slots=True)
+class RoomToneTune:
+    """A quiet bed of room sound under the whole call, on the speaker sink only.
+
+    Attributes
+    ----------
+    enabled : bool
+        Play the bed. Off by default.
+    level_db : float
+        Its level in dBFS, -80 to -35.
+    lift_db : float
+        How much it rises while a reply plays, 0 to 6 dB, as an open mic picks up more
+        room. 0 (the default) keeps it steady.
+    dip_db : float
+        How much it sinks after a long silence, 0 to 12 dB, as call apps' noise
+        suppression settles. 0 (the default) keeps it steady.
+    dip_after_s : float
+        Seconds with no reply before the dip, 1 to 60.
+    file : str
+        A 16-bit WAV to loop instead of the generated bed. Empty for the generated one.
+
+    Raises
+    ------
+    ValueError
+        When a number is out of its range.
+    """
+
+    enabled: bool = False
+    level_db: float = DEFAULT_ROOM_TONE_DB
+    lift_db: float = 0.0
+    dip_db: float = 0.0
+    dip_after_s: float = 6.0
+    file: str = ""
+
+    def __post_init__(self) -> None:
+        """Reject a level, lift, dip or wait outside the range ``from_env`` accepts.
+
+        Raises
+        ------
+        ValueError
+            When a value is out of range.
+        """
+        _ROOM_TONE.check("RoomToneTune.level_db", self.level_db)
+        _ROOM_TONE_LIFT.check("RoomToneTune.lift_db", self.lift_db)
+        _ROOM_TONE_DIP.check("RoomToneTune.dip_db", self.dip_db)
+        _ROOM_TONE_DIP_AFTER.check("RoomToneTune.dip_after_s", self.dip_after_s)
+
+    @classmethod
+    def from_env(cls) -> Self:
+        """Build from the ``FISH_VOICE_ROOM_TONE*`` keys.
+
+        Returns
+        -------
+        RoomToneTune
+            Unset keys keep the defaults: off, -66 dBFS, steady.
+        """
+        return cls(
+            enabled=read_flag("FISH_VOICE_ROOM_TONE", default=False),
+            level_db=_ROOM_TONE.read(),
+            lift_db=_ROOM_TONE_LIFT.read(),
+            dip_db=_ROOM_TONE_DIP.read(),
+            dip_after_s=_ROOM_TONE_DIP_AFTER.read(),
+            file=read_text("FISH_VOICE_ROOM_TONE_FILE"),
+        )

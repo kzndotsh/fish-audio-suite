@@ -24,6 +24,7 @@ from typing import Final
 from fish_audio_suite_kit import __version__ as kit_version
 from fish_audio_suite_voice.asr.backends import recogniser_problem
 from fish_audio_suite_voice.asr.turn_stream import RecogniserSettings
+from fish_audio_suite_voice.capture.pcm import SAMPLE_RATE
 from fish_audio_suite_voice.capture.portaudio import parse_device
 from fish_audio_suite_voice.capture.vad import vad_problem
 from fish_audio_suite_voice.cli.console_sink import ConsoleSink, console_print
@@ -60,6 +61,7 @@ from fish_audio_suite_voice.session.inputs import LiveInput
 from fish_audio_suite_voice.session.signals import DuplexSession
 from fish_audio_suite_voice.session.state import session_speaker
 from fish_audio_suite_voice.tts.playback import FileSink, duplex_playback_problem
+from fish_audio_suite_voice.tts.room_tone import record_room_tone
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 
 __all__ = [
@@ -337,6 +339,14 @@ def _parser() -> argparse.ArgumentParser:
         "(overrides FISH_VOICE_LOG_DIR). It holds what was said",
     )
     p.add_argument(
+        "--record-room-tone",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="record 30 s of your quiet room from the mic to a WAV for "
+        "FISH_VOICE_ROOM_TONE_FILE, then exit. Stay silent while it records",
+    )
+    p.add_argument(
         "--out",
         type=Path,
         default=None,
@@ -477,12 +487,35 @@ def main(argv: list[str] | None = None) -> int:
             return ExitCode.FATAL
         c = replace(c, prompt=prompt)
 
+    if args.record_room_tone is not None:
+        return _record_room_tone(args.record_room_tone, c)
     if args.smoke:
         try:
             return asyncio.run(smoke_test(c, args.out))
         except KeyboardInterrupt:
             return _quit_line()
     return _run_session(args, c, level)
+
+
+def _record_room_tone(path: Path, c: VoiceCliConfig) -> int:
+    """Record the room's own quiet for room tone, and say how to use it."""
+    console_print(f"recording 30 s of room tone to {path}: stay silent until it ends")
+    device = parse_device(c.device)
+    try:
+        try:
+            level_db = record_room_tone(path, sample_rate=c.tts.sample_rate, device=device)
+        except Exception:  # noqa: BLE001 - some mics refuse the playback rate; the session's works
+            level_db = record_room_tone(path, sample_rate=SAMPLE_RATE, device=device)
+    except KeyboardInterrupt:
+        return _quit_line()
+    except Exception as exc:  # noqa: BLE001 - any recording failure is reported, not raised
+        warn(f"fish-voice: could not record room tone: {exc}")
+        return ExitCode.FATAL
+    console_print(
+        f"recorded at {level_db:.0f} dBFS. Use it with FISH_VOICE_ROOM_TONE=1 and "
+        f"FISH_VOICE_ROOM_TONE_FILE={path}"
+    )
+    return ExitCode.OK
 
 
 def _run_session(args: argparse.Namespace, c: VoiceCliConfig, level: DebugLevel) -> int:

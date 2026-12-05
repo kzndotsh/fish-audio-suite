@@ -34,7 +34,7 @@ from fish_audio_suite_voice.config.playback_kind import DEFAULT_PLAYBACK, playba
 from fish_audio_suite_voice.config.tune import AecTune, BargeTune, ListenTune, SttTune, TurnTune
 from fish_audio_suite_voice.llm.tune import LLM_BASE_ENV, LlmTune
 from fish_audio_suite_voice.logutil.debug import warn
-from fish_audio_suite_voice.tts.tune import TtsTune
+from fish_audio_suite_voice.tts.tune import RoomToneTune, TtsTune
 
 __all__ = [
     "DEFAULT_CHAT_DIR",
@@ -98,6 +98,8 @@ class VoiceCliConfig:
     ----------
     tts : TtsTune
         What Fish is asked to speak with, and the fade and level applied before the sink.
+    room_tone : RoomToneTune
+        The quiet bed of room sound under the call, on the speaker sink only.
     llm : LlmTune
         Chat backend and request settings.
     listen : ListenTune
@@ -160,6 +162,7 @@ class VoiceCliConfig:
     output_latency: OutputLatency = "auto"
     asr_model: str = DEFAULT_ASR_MODEL
     tts: TtsTune = field(default_factory=TtsTune)
+    room_tone: RoomToneTune = field(default_factory=RoomToneTune)
     llm: LlmTune = field(default_factory=LlmTune)
     listen: ListenTune = field(default_factory=ListenTune)
     barge: BargeTune = field(default_factory=BargeTune)
@@ -344,6 +347,7 @@ def load_config() -> VoiceCliConfig:
         fish_asr_language=read_text("FISH_ASR_LANGUAGE", d.asr_language),
         tts_model=tts_model,
         tts=TtsTune.from_env(),
+        room_tone=RoomToneTune.from_env(),
         playback=playback_key(read_word("FISH_VOICE_PLAYBACK", DEFAULT_PLAYBACK)),
         prompt=prompt,
         device=read_verbatim("FISH_VOICE_DEVICE"),
