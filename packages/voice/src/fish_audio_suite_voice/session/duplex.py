@@ -237,9 +237,11 @@ def _room_tone_line(ctx: DuplexContext) -> SpeakerLine | None:
     if not c.room_tone.enabled or kind is None or not kind.is_speaker:
         return None
     floor = min(c.barge.min_rms, c.listen.min_speech_rms)
-    if not c.aec.enabled and level_rms(c.room_tone.level_db) >= floor:
+    loudest_db = c.room_tone.level_db + c.room_tone.lift_db
+    cancelled = c.aec.enabled and ctx.turn_input.mic.aec.available()
+    if not cancelled and level_rms(loudest_db) >= floor:
         warn(
-            f"fish-voice: room tone at {c.room_tone.level_db:g} dBFS can reach the mic's "
+            f"fish-voice: room tone at {loudest_db:g} dBFS can reach the mic's "
             f"speech floor ({floor:.0f}) without echo cancellation; lower "
             "FISH_VOICE_ROOM_TONE_DB or turn FISH_VOICE_AEC on"
         )

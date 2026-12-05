@@ -320,8 +320,9 @@ class SounddeviceSink(_Played):
         if self._line is not None:
             # The session's line is already open and the echo canceller already knows it.
             self._stream = self._line
-            # A reply slice waits in the line's queue and then in the device buffer.
-            self.output_latency_s = self._line.output_latency_s + self._line.queue_s
+            # Played bytes are counted as the line plays them, so only the device buffer
+            # is still ahead of the listener.
+            self.output_latency_s = self._line.output_latency_s
             # The line marks the reply as its samples reach the speaker.
             self._line.begin_reply(self._reply_mark)
             return
@@ -397,8 +398,21 @@ class SounddeviceSink(_Played):
             self._wrote_at = time.perf_counter()
             self._count(piece)
             if self._tap.feed(piece) and self._on_played is not None:
-                played_s = self._played / (self.sample_rate * SAMPLE_BYTES)
+                played_s = self.bytes_played() / (self.sample_rate * SAMPLE_BYTES)
                 self._on_played(played_s - self.output_latency_s)
+
+    def bytes_played(self) -> int:
+        """Bytes of the reply that reached the device: on the line, what it has played.
+
+        Returns
+        -------
+        int
+            Bytes written to the device, or on the room-tone line, taken from the queue by
+            its callback, so a slice still queued or dropped by a cut is not counted.
+        """
+        if self._line is not None:
+            return self._line.played_bytes
+        return super().bytes_played()
 
     def finish(self, *, kill: bool = False) -> None:
         """Stop or abort the PortAudio stream and close it, or end the reply on the line."""
@@ -677,7 +691,12 @@ def open_speaker_line(
         stream = open_audio(
             sd, lambda: sd.RawOutputStream(callback=callback, **kwargs), device, "speaker"
         )
-        open_audio(sd, stream.start, device, "speaker")
+        try:
+            open_audio(sd, stream.start, device, "speaker")
+        except BaseException:
+            with contextlib.suppress(Exception):
+                stream.close()  # never hold the device after a failed start
+            raise
         return stream
 
     return SpeakerLine(open_stream, RoomTone(tune, rate), aec=aec, latency_of=_stream_latency_s)

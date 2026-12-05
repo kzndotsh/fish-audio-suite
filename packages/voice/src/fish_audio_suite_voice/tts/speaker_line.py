@@ -95,6 +95,7 @@ class SpeakerLine:
         self._reply_on = False
         self._mark: ReplyMark | None = None
         self._underflowed = False
+        self._played = 0  # bytes of the current reply the callback has played
         self._stream: Any = None
         self.output_latency_s: float = 0.0
 
@@ -156,11 +157,12 @@ class SpeakerLine:
         size = frames * SAMPLE_BYTES
         with self._room:
             reply = self._take(size)
+            self._played += len(reply)
             playing = self._reply_on
             mark = self._mark
+            if getattr(status, "output_underflow", False):
+                self._underflowed = True
             self._room.notify_all()
-        if getattr(status, "output_underflow", False):
-            self._underflowed = True
         if reply and mark is not None:
             # These samples are heard once the device's own buffer has played out.
             mark.note(len(reply) / SAMPLE_BYTES / self.sample_rate + self.output_latency_s)
@@ -181,6 +183,7 @@ class SpeakerLine:
         with self._room:
             self._reply_on = True
             self._mark = mark
+            self._played = 0
 
     def write_reply(self, pcm: bytes) -> tuple[bool, bool]:
         """Queue one slice of reply PCM, waiting while the queue is full.
@@ -199,14 +202,26 @@ class SpeakerLine:
         limit = round(self.sample_rate * _QUEUE_S) * SAMPLE_BYTES
         with self._room:
             cut = self._cut
-            while self._queued >= limit and self._cut == cut and self._stream is not None:
+
+            def full() -> bool:
+                # A slice never pushes the queue past its limit, but one is always let in.
+                return self._queued > 0 and self._queued + len(pcm) > limit
+
+            while full() and self._cut == cut and self._stream is not None:
                 self._room.wait(timeout=_QUEUE_S)
-            if self._cut != cut or self._stream is None:
+            # A write that lost a race with a cut, or came after the reply ended, is dropped.
+            if self._cut != cut or self._stream is None or not self._reply_on:
                 return False, False
             self._queue.append(pcm)
             self._queued += len(pcm)
-        underflowed, self._underflowed = self._underflowed, False
+            underflowed, self._underflowed = self._underflowed, False
         return True, underflowed
+
+    @property
+    def played_bytes(self) -> int:
+        """Bytes of the current reply the callback has handed to the device."""
+        with self._room:
+            return self._played
 
     @property
     def queue_s(self) -> float:
@@ -240,6 +255,10 @@ class SpeakerLine:
                 deadline = time.monotonic() + left_s + _DRAIN_GRACE_S
                 while self._queued and self._stream is not None and time.monotonic() < deadline:
                     self._room.wait(timeout=_QUEUE_S)
+                # What could not play in time must not leak into the next reply.
+                self._queue.clear()
+                self._queued = 0
+                self._head = 0
             self._reply_on = False
             self._mark = None
         if not kill:

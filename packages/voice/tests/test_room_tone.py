@@ -327,6 +327,8 @@ def test_a_write_waiting_on_a_full_queue_gives_up_at_a_cut() -> None:
     line.end_reply(kill=True)
     waiting.join(timeout=1)
     assert not waiting.is_alive()
+    # The waiting slice was abandoned: only the cut's short fade is left in the queue.
+    assert line._queued <= round(RATE * 0.02) * 2  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_slice_dropped_by_a_cut_is_not_counted_as_played() -> None:
@@ -341,11 +343,41 @@ def test_a_slice_dropped_by_a_cut_is_not_counted_as_played() -> None:
     assert sink.bytes_played() == 0
 
 
-def test_the_reply_sink_counts_the_queue_in_its_latency() -> None:
-    line, _streams = _line()
+def test_only_audio_the_line_has_played_counts_as_heard() -> None:
+    line, (stream,) = _line()
     sink = SounddeviceSink(line=line)
     sink.start()
-    assert sink.output_latency_s == pytest.approx(line.output_latency_s + line.queue_s)
+    sink.write(b"\x00\x10" * 4410)  # 0.1 s queued, none played yet
+    assert sink.bytes_played() == 0
+    stream.pull_s(0.05)
+    assert sink.bytes_played() == 4410  # half of it has reached the device
+    sink.finish(kill=True)
+    assert sink.output_latency_s == line.output_latency_s
+
+
+def test_a_write_after_the_reply_ended_is_dropped() -> None:
+    line, _streams = _line()
+    line.begin_reply()
+    line.end_reply(kill=True)
+    assert line.write_reply(b"\x00\x10" * 441) == (False, False)
+
+
+def test_a_ducked_reply_leaves_the_bed_at_its_level() -> None:
+    from fish_audio_suite_voice.tts.duck import Duck
+
+    line, (stream,) = _line()
+    stream.pull_s(0.5)
+    bed = _rms(_pcm(stream.pull_s(0.2)))
+    duck = Duck(12.0)
+    duck.lower()
+    sink = SounddeviceSink(line=line, duck=duck)
+    sink.start()
+    sink.write((np.ones(4410) * 8000).astype(np.int16).tobytes())
+    ducked = _pcm(stream.pull_s(0.1))
+    # The reply is about 12 dB down (8000 to about 2000); what is left over it is the bed.
+    assert abs(np.median(ducked[2205:]) - 8000 * 10 ** (-12 / 20)) < 150
+    assert _rms(ducked[2205:] - np.median(ducked[2205:])) == pytest.approx(bed, rel=0.35)
+    sink.finish(kill=True)
 
 
 def test_an_underflow_is_reported_by_the_next_write() -> None:
