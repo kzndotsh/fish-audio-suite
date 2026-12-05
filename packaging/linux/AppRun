@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the bundled fish-voice with the arguments the AppImage was given.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/fish-voice/fish-voice" "$@"

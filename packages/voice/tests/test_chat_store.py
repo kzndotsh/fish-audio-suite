@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import stat
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, tzinfo
@@ -97,6 +98,7 @@ def test_a_failed_write_leaves_the_last_good_file_whole(
     assert [path.name for path in tmp_path.iterdir()] == [file.path.name]  # no temp file left
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX mode bits")
 def test_the_folder_and_the_file_are_private(tmp_path: Path) -> None:
     path = _saved(tmp_path / "chats", "a1", ("hi", "Hello."))
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
@@ -280,13 +282,14 @@ def test_a_chat_that_cannot_be_read_stops_the_run_before_the_session(
 
 
 def test_the_chat_folder_follows_the_setting_then_xdg_then_the_home_default(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # tmp_path is absolute everywhere. "/data" has no drive, so Windows calls it relative.
     monkeypatch.setenv("FISH_VOICE_CHAT_DIR", "/srv/chats")
-    monkeypatch.setenv("XDG_DATA_HOME", "/data")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     assert load_config().chat_dir == Path("/srv/chats")
     monkeypatch.delenv("FISH_VOICE_CHAT_DIR")
-    assert load_config().chat_dir == Path("/data/fish-audio-suite/chats")
+    assert load_config().chat_dir == tmp_path / "data" / "fish-audio-suite" / "chats"
     monkeypatch.setenv("XDG_DATA_HOME", "relative/data")  # the XDG spec ignores a relative one
     assert load_config().chat_dir == DEFAULT_CHAT_DIR
     monkeypatch.delenv("XDG_DATA_HOME")

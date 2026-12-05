@@ -9,6 +9,7 @@ is still usable by the next.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -248,6 +249,36 @@ def call_on_tts_loop(callback: Callable[[], object]) -> None:
     _tts_loop().call_soon_threadsafe(callback)
 
 
+def _start_turn(
+    coro: Coroutine[Any, Any, TtsResult], done: concurrent.futures.Future[TtsResult | _Escaped]
+) -> None:
+    """Start ``coro`` on the TTS loop and report its end through ``done``. Runs on the loop."""
+    if done.cancelled():
+        coro.close()  # Ctrl+C before the turn began: never start it
+        return
+    task = asyncio.get_running_loop().create_task(_guarded(coro))
+
+    def cancel_task(future: concurrent.futures.Future[TtsResult | _Escaped]) -> None:
+        if future.cancelled():
+            task.get_loop().call_soon_threadsafe(task.cancel)
+
+    def report(finished: asyncio.Task[TtsResult | _Escaped]) -> None:
+        if done.cancelled():
+            return
+        try:
+            if finished.cancelled():
+                done.cancel()
+            elif (error := finished.exception()) is not None:
+                done.set_exception(error)
+            else:
+                done.set_result(finished.result())
+        except concurrent.futures.InvalidStateError:
+            pass  # the caller cancelled it in between
+
+    done.add_done_callback(cancel_task)
+    task.add_done_callback(report)
+
+
 def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
     """Run ``coro`` on the TTS loop and wait for it on the calling thread.
 
@@ -274,13 +305,16 @@ def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
     share the caller's loop, so the LLM stream is not held up. Do not call this from the
     TTS loop itself, which would wait on its own work.
     """
-    future = asyncio.run_coroutine_threadsafe(_guarded(coro), _tts_loop())
+    done: concurrent.futures.Future[TtsResult | _Escaped] = concurrent.futures.Future()
     try:
-        outcome = future.result()
+        # The caller holds ``done`` before the turn is handed over, so Ctrl+C at any moment,
+        # even while the TTS thread is already starting the turn, has something to cancel.
+        _tts_loop().call_soon_threadsafe(_start_turn, coro, done)
+        outcome = done.result()
     except BaseException:
         # Ctrl+C on the caller's thread: the turn would go on playing on the TTS loop, and
         # keep its socket, unless it is cancelled too.
-        future.cancel()
+        done.cancel()
         raise
     if isinstance(outcome, _Escaped):
         raise outcome.error

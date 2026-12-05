@@ -1,0 +1,10 @@
+build/
+dist/
+logs/
+wheels/
+constraints.txt
+# Copies of the root CHANGELOG.md and LICENSE, and the generated third-party notices,
+# which the installers ship.
+CHANGELOG.md
+LICENSE
+src/fish_voice/THIRD_PARTY_NOTICES.txt

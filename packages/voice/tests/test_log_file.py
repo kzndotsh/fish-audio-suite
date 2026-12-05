@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import stat
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -70,7 +71,8 @@ def test_the_file_is_private_and_named_for_the_run(tmp_path: Path) -> None:
     assert path is not None
     assert path.name.startswith("fish-voice-")
     assert path.suffix == ".log"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600  # it holds what was said
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600  # it holds what was said
     assert log_file_path() == path
 
 

@@ -211,6 +211,24 @@ def test_the_nixos_module_default_matches_the_proxy_graceful_shutdown() -> None:
     assert int(default[1]) == DEFAULT_GRACEFUL_S
 
 
+def test_the_briefcase_app_packages_the_voice_version() -> None:
+    # The installer pins this version of the voice wheel. Fix packaging/briefcase/pyproject.toml.
+    voice = tomllib.loads((ROOT / "packages" / "voice" / "pyproject.toml").read_text())
+    briefcase = tomllib.loads((ROOT / "packaging" / "briefcase" / "pyproject.toml").read_text())
+    version = voice["project"]["version"]
+    app = briefcase["tool"]["briefcase"]
+    assert app["version"] == version
+    assert app["app"]["fish-voice"]["requires"] == [f"fish-audio-suite-voice[cli,tui]=={version}"]
+
+
+def test_every_license_copy_matches_the_root_license() -> None:
+    # Each package's wheel must hold its own copy (PEP 639 keeps license files inside the
+    # package). Copy the root LICENSE over the one named. The installers copy it in CI.
+    root = (ROOT / "LICENSE").read_bytes()
+    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice")]
+    assert [path for path in copies if path.read_bytes() != root] == []
+
+
 def test_voice_reads_the_environment_only_in_its_settings_layer() -> None:
     """Settings are read through ``config.env``, and only by the settings and the tune modules.
 

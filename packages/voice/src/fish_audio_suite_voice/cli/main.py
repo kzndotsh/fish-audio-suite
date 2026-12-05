@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import gc
 import importlib.util
 import sys
@@ -16,9 +17,11 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
+from importlib import metadata
 from pathlib import Path
 from typing import Final
 
+from fish_audio_suite_kit import __version__ as kit_version
 from fish_audio_suite_voice.asr.backends import recogniser_problem
 from fish_audio_suite_voice.asr.turn_stream import RecogniserSettings
 from fish_audio_suite_voice.capture.portaudio import parse_device
@@ -297,8 +300,33 @@ async def run_tui(c: VoiceCliConfig, *, debug: DebugLevel, resumed: SavedChat | 
     return code or ExitCode.OK
 
 
+def _utf8_output() -> None:
+    """Write stdout and stderr as UTF-8, so the transcript's ▸, ↳ and … never fail to print.
+
+    Piped or redirected on Windows, Python writes cp1252, which has none of them, and one
+    character the codec lacks would hide the whole conversation. A stream that cannot be
+    reconfigured (a test's capture, say) is left as it is.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        reconfigure = getattr(stream, "reconfigure", None)
+        if encoding != "utf8" and callable(reconfigure):
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(encoding="utf-8", errors="replace")
+
+
+def _versions() -> str:
+    """Return the voice and kit versions, as ``fish-voice --version`` prints them."""
+    try:
+        voice = metadata.version("fish-audio-suite-voice")
+    except metadata.PackageNotFoundError:
+        voice = "0+unknown"  # a bare source checkout
+    return f"fish-voice {voice} (kit {kit_version})"
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Fish Audio duplex CLI recipe (kit + live WS + sinks)")
+    p.add_argument("--version", action="version", version=_versions())
     p.add_argument("--smoke", action="store_true", help="TTS smoke test to a wav file")
     p.add_argument(
         "--log-dir",
@@ -417,6 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     it exists. ``--debug`` or ``FISH_VOICE_DEBUG=1`` turns on the stderr sink.
     Logging is configured here, not at import.
     """
+    _utf8_output()
     args = _parser().parse_args(argv)
     if args.tui and importlib.util.find_spec("textual") is None:
         # Checked first, while stderr still reaches the user.

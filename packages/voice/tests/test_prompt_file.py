@@ -34,7 +34,7 @@ def _clean_prompt_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _card(tmp_path: Path, text: str = CARD) -> Path:
     path = tmp_path / "mira.md"
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text.encode())  # as written, with no CRLF added on Windows
     return path
 
 
@@ -98,6 +98,7 @@ def test_a_file_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
 def test_a_home_relative_path_is_expanded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _card(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # what ~ means on Windows
     assert system_prompt_from_file("~/mira.md", "RULES") == f"{CARD}\n\nRULES"
 
 
@@ -122,14 +123,21 @@ def test_the_cli_flag_loads_the_file_and_a_bad_path_exits_2(
     )
 
 
-def test_a_directory_or_a_fifo_is_refused_without_reading_it(
+def test_a_directory_is_refused_without_reading_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert system_prompt_from_file(str(tmp_path), "RULES") is None
+    assert "is not a regular file" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no FIFOs")
+def test_a_fifo_is_refused_without_reading_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     fifo = tmp_path / "pipe"
     os.mkfifo(fifo)
     assert system_prompt_from_file(str(fifo), "RULES") is None
-    assert capsys.readouterr().err.count("is not a regular file") == 2
+    assert "is not a regular file" in capsys.readouterr().err
 
 
 class _CountingFile:
@@ -178,6 +186,12 @@ def test_a_slot_in_the_file_puts_the_voice_rules_where_the_file_says(tmp_path: P
     assert (
         system_prompt_from_file(str(middle), "RULES") == "Mira is dry.\nRULES\nShe never rambles."
     )
+
+
+def test_windows_line_ends_and_bom_never_reach_the_model(tmp_path: Path) -> None:
+    path = tmp_path / "mira.md"
+    path.write_bytes(b"\xef\xbb\xbfMira is dry.\r\n{{default_prompt}}\r\nShe never rambles.\r\n")
+    assert system_prompt_from_file(str(path), "RULES") == "Mira is dry.\nRULES\nShe never rambles."
 
 
 def test_a_file_without_the_slot_still_gets_the_rules_after_it(tmp_path: Path) -> None:

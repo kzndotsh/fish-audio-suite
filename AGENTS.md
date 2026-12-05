@@ -31,7 +31,7 @@ Unofficial Fish Audio toolkit, not affiliated with Fish Audio. Three distributio
 
 ## Rules for agents
 
-- **Until 1.0.0 nothing is released** (no tags, no PyPI, versions stay 0.1.0). Rename or remove public names outright. Do NOT add deprecation shims, aliases, `DeprecationWarning`s or old env-var fallbacks.
+- **Before 1.0.0, every release is a pre-release** (0.x tags, marked pre-release on GitHub, and any 0.x may break the last). The first stable release is 1.0.0. Rename or remove public names outright. Do NOT add deprecation shims, aliases, `DeprecationWarning`s or old env-var fallbacks.
 - Text, cue, scrub, error and caption logic lives in kit, and proxy and voice import kit only from its root. Never copy kit's regexes.
 - Never read `FISH_API_KEY` at import time, and never give a voice id a default.
 - Never `aclose()` the Fish websocket iterator; stop iterating and close the client.

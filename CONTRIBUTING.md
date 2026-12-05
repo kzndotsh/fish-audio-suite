@@ -35,13 +35,19 @@ and voice never import each other, kit imports neither, and voice modules import
 their own layer and the layers below it. Kit modules do the same under `kit-layers`. A new
 module goes in the lowest layer it fits.
 `pytest` also runs the `>>>` examples in kit and voice docstrings as doctests. `just check` runs
-the tests through `just cov`, which adds branch coverage and the CI floors.
+the tests through `just cov`, which adds branch coverage and the CI floors and spreads the
+tests over every CPU (`-n auto`, pytest-xdist), as CI does.
 
 `just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `uvx pre-commit install`
 runs the fast checks on every commit.
 
-CI also checks that the wheels build, `nix flake check`, the Docker image, the
-lowest declared dependency versions, and the GitHub workflows with zizmor. Run
+CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
+layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
+macOS and Windows, the commit messages, and the GitHub workflows with zizmor and actionlint. A draft pull request runs no CI
+until it is marked ready. On a ready pull request, the gates and the workflow lint always
+run, and the slower jobs run only when it touches what they test. A push to `main` runs
+everything. Branch protection needs one check, `CI ok`, which
+passes when every job passed or was skipped. Run
 `just workflows` and `just build` if you touch those, and `nix flake check` (or
 `nix flake show` to list the outputs) if you touch `flake.nix` or `nix/`. Keep the
 coverage floors in the `justfile` and `.github/actions/gates/action.yml` equal; a
@@ -144,8 +150,7 @@ exported from the package root. Proxy and voice import kit only through its root
 
 Changing a public name, signature, return type or documented behavior is an API
 change. Kit has a contract test that records its root exports and the signatures
-proxy and voice call. When it fails and the change is intended, regenerate and review the file (the
-version stays 0.1.0 until 1.0.0):
+proxy and voice call. When it fails and the change is intended, regenerate and review the file:
 
 ```sh
 UPDATE_GOLDEN=1 uv run pytest packages/kit/tests/test_api_contract.py
@@ -170,9 +175,10 @@ git diff packages/kit/tests/golden/kit_api.json
 
 ## Versioning and deprecation
 
-Nothing has been released: there are no tags and nothing is on PyPI, and nothing
-will be until 1.0.0. The three packages stay at 0.1.0 until then, and there is no
-changelog until a release. Until 1.0.0, rename and remove public names freely.
+Releases before 1.0.0 (0.x) are pre-releases, much like release candidates: each is
+tagged and gets a GitHub release marked pre-release, and any 0.x release may break the
+one before it. The first stable release is 1.0.0. Until then, rename and remove public
+names freely.
 Do NOT add deprecation shims, aliases, `DeprecationWarning`s, or renamed
 environment-variable fallbacks. A rename changes the code, `.env.example`, the
 READMEs and the docs-env test together, and keeps no old name.
@@ -184,24 +190,35 @@ release. A deprecated name keeps working and emits `DeprecationWarning`, with
 `stacklevel=2` so the warning points at the caller, and the message names the
 replacement and the version that deprecated it. A renamed environment variable
 keeps its old name the same way and logs a warning that names the new one.
-Proxy and voice pin kit to `>=0.1,<0.2` today; the pin follows the kit release. When
+Proxy and voice pin the kit releases that cannot break them: one minor before 1.0.0
+(`>=0.1,<0.2` for 0.1.x), and one major from 1.0.0 (`>=1.2,<2` for 1.2.x).
+`just release-prep` moves the range with the version. When
 a kit change breaks proxy or voice, bump that range in the same change, and release
 the three packages together.
 
 ## Releases and release notes
 
-Nothing is published before 1.0.0, so these steps apply from then. There is no `CHANGELOG.md`. The release notes are the
-changelog. GitHub's generated notes list every merged pull request by its title, and titles follow
-Conventional Commits, so mark a breaking change with `!` (`feat(kit)!: ...`) and
-describe it in the pull request body. To release:
+These steps apply to every release, 0.x pre-releases included. `CHANGELOG.md` says what
+changed for users, and the `.deb` installer ships a copy. The GitHub release opens with
+the version's changelog section, then lists the merged pull requests. Every commit follows
+Conventional Commits, which CI checks on each pull request (`scripts/check_commits.py`),
+so mark a breaking change with `!` (`feat(kit)!: ...`): `just release-prep` lists it
+under Breaking changes.
 
-1. Set the same new version in the three `packages/*/pyproject.toml` files and
-   commit it. The release workflow fails when the tag and the versions differ.
-2. Tag that commit and push the tag, for example `git tag v1.0.0 && git push origin v1.0.0`.
-   The workflow tests, builds and publishes when the repo variable `PYPI_PUBLISH` is `true`.
-3. Create the GitHub release with its notes:
-   `gh release create v1.0.0 --verify-tag --generate-notes`. The workflow does not do
-   this itself, so it never holds a token that can write to the repository.
+1. Run `just release-prep 0.2.0`, with the new version. It sets the version in the three
+   packages and the installer, moves the kit range, relocks, and drafts the
+   `CHANGELOG.md` section from the commits since the last tag. Edit the section, commit
+   it on a branch and merge it through a pull request.
+2. Tag the merge commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+   Both release workflows check the tag against every version and the changelog, and
+   stop if they differ, and the release waits for `CI ok` to pass on the tagged commit.
+   Tags matching `v*` cannot be moved or deleted afterwards.
+   - `release.yml` tests, builds and publishes the wheels to PyPI when the repo variable
+     `PYPI_PUBLISH` is `true`. It never holds a token that can write to the repository.
+   - `package.yml` builds, tests and attests the binaries and installers, then publishes
+     the GitHub release with them and `SHA256SUMS`, marked pre-release for a 0.x tag. A
+     published release is immutable, so a mistake ships as a new version. Its last job
+     alone can write to the repository, and only on a tag.
 
 ## Commits and pull requests
 

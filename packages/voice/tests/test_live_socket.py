@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import socket
 import tempfile
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -30,6 +31,11 @@ from fish_audio_suite_voice.tts.live_socket import (
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.turn import _tts_loop  # pyright: ignore[reportPrivateUsage]
 from fish_audio_suite_voice.tts.websocket import TurnSpec
+
+# The fake Fish server listens on a Unix socket, which Windows does not have. Only the tests
+# that start it skip there: through _with_fish, or with this mark when they serve it alone.
+_HAS_UNIX = hasattr(socket, "AF_UNIX")
+_NEEDS_UNIX = pytest.mark.skipif(not _HAS_UNIX, reason="needs a Unix socket")
 
 AUDIO = b"\x01\x02" * 8
 
@@ -129,6 +135,8 @@ async def _turn(socket: LiveSocket, *pieces: str) -> bytes:
 async def _with_fish(
     fish: FakeFish, sock_dir: Path, monkeypatch: pytest.MonkeyPatch, scene: Any
 ) -> Any:
+    if not _HAS_UNIX:
+        pytest.skip("needs a Unix socket")
     path = str(sock_dir / "fish")
 
     async def connect_over_unix(url: str, **kwargs: Any) -> Any:
@@ -340,6 +348,7 @@ def test_the_start_event_is_the_sdks() -> None:
     assert request["prosody"]["speed"] == 1.0
 
 
+@_NEEDS_UNIX
 def test_two_replies_from_one_speaker_share_one_socket(
     sock_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -468,6 +477,7 @@ def test_a_warm_up_fish_refuses_is_only_logged_and_the_turn_opens_its_own(
     assert fish.sessions == [["Hello."]]
 
 
+@_NEEDS_UNIX
 def test_a_speaker_warms_its_socket_before_the_first_reply(
     sock_dir: Path, monkeypatch: pytest.MonkeyPatch, allow_tts_warm: None
 ) -> None:

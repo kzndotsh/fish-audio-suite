@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fish Voice
+Comment=Talk with an LLM through Fish Audio speech to text and text to speech
+Exec=fish-voice
+Icon=fish-voice
+Terminal=true
+Categories=AudioVideo;Audio;Utility;

@@ -154,8 +154,10 @@ def _drive(harness: _Harness, scenario: Callable[[Pilot[int]], Awaitable[None]])
     asyncio.run(asyncio.wait_for(main(), 20))
 
 
-async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float = 5.0) -> None:
+async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float = 15.0) -> None:
     """Pause until ``ready()`` holds. A slow runner lays the screen out later than a fixed pause.
+
+    The limit is a tripwire for a hang: a loaded Windows runner took over 5 s after an Escape.
 
     ``ready`` raising ``ValueError`` (a widget not mounted yet) counts as not ready.
     """
@@ -166,6 +168,22 @@ async def _until(pilot: Pilot[int], ready: Callable[[], bool], timeout_s: float 
                 return
         assert time.monotonic() < deadline, "the screen never reached the state the test waits for"
         await pilot.pause(0.02)
+
+
+async def _until_still(pilot: Pilot[int], widget: Widget, timeout_s: float = 15.0) -> None:
+    """Pause until ``widget`` is laid out and stays put for one frame, so a click lands on it.
+
+    A fixed pause after the layout changes is too short on a slow runner.
+    """
+    deadline = time.monotonic() + timeout_s
+    before = widget.region
+    while True:
+        await pilot.pause(0.05)
+        now = widget.region
+        if now and now == before:
+            return
+        assert time.monotonic() < deadline, f"{widget!r} never stopped moving"
+        before = now
 
 
 def _laid_out(*widgets: Widget) -> bool:
@@ -359,6 +377,11 @@ def test_the_edit_keys_type_into_the_input_line_while_it_has_focus() -> None:
 
 def _editor(harness: _Harness) -> TextArea:
     return harness.pane.query_one(TurnEditor).query_one(TextArea)
+
+
+def _editing(harness: _Harness) -> bool:
+    """Whether the editor is open and has the keyboard, so the next key reaches it."""
+    return harness.pane.editing and harness.app.focused is _editor(harness)
 
 
 def test_a_reply_is_rewritten_in_place_without_its_cues_and_saved_or_left_as_it_was() -> None:
@@ -564,14 +587,14 @@ def test_clicking_a_message_selects_its_turn_and_a_second_click_edits_it() -> No
         its_reply = _bubbles(harness.rows()[1])[1]
         await _until(pilot, lambda: _laid_out(its_reply))
         assert await pilot.click(its_reply)  # its reply, now selected
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         assert _editor(harness).text == "second."
         await pilot.press("escape")
         await _until(pilot, lambda: not harness.pane.editing and _laid_out(you))
         assert await pilot.click(you)  # the first turn again, then its own line
         await _until(pilot, lambda: selected(0) and _laid_out(you))
         assert await pilot.click(you)
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         assert _editor(harness).text == "one"
 
     _drive(harness, scenario)
@@ -670,15 +693,19 @@ def test_the_selected_turn_and_its_action_hint_are_scrolled_fully_into_view() ->
         await pilot.press("G")
         await _until(pilot, lambda: _in_view(harness, _bubbles(newest)[0]))
         assert await pilot.click(_bubbles(newest)[0])  # its line, now selected
-        await _until(pilot, lambda: harness.pane.editing)
+        await _until(pilot, lambda: _editing(harness))
         editor = harness.pane.query_one(TurnEditor)
         await _until(pilot, lambda: _in_view(harness, editor))
         await pilot.press("escape")
         await _until(pilot, lambda: not harness.pane.editing)
         harness.app.query_one("#line").focus()
         await _until(pilot, lambda: not newest.query_one(".actions").region)
-        await pilot.pause(0.1)  # the pane settles before the click
-        assert await pilot.click(_bubbles(newest)[1])  # clicked from the composer
+        reply = _bubbles(newest)[1]
+        # The hint just closed, so the pane is moving: click once the reply is in view and
+        # has stopped, or the click lands beside it.
+        await _until(pilot, lambda: _in_view(harness, reply))
+        await _until_still(pilot, reply)
+        assert await pilot.click(reply)  # clicked from the composer
         await _until(pilot, lambda: _in_view(harness, newest.query_one(".actions")))
 
     _drive(harness, scenario)

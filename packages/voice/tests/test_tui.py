@@ -1551,9 +1551,10 @@ def test_the_strip_scrolls_at_one_speed_through_a_whole_turn() -> None:
         await pilot.press("ctrl+q")
 
     assert _drive(harness, scenario) == 0
-    # About eleven bars a second, the mic's own rate, whatever is feeding the strip.
+    # About eleven bars a second, the mic's own rate, whatever is feeding the strip. The floor
+    # catches a strip that stalls in a phase; a loaded parallel run measures down to about 6.
     for name, rate in rates.items():
-        assert 7.0 <= rate <= 13.0, f"{name}: {rate:.1f} bars a second"
+        assert 5.0 <= rate <= 13.0, f"{name}: {rate:.1f} bars a second"
 
 
 def test_the_words_appear_on_the_you_line_as_they_are_recognised_then_become_the_transcript() -> (

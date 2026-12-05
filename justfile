@@ -37,7 +37,7 @@ test *args:
 
 # Tests and kit doctests with branch coverage and the CI floors. Keep the numbers in step with .github/actions/gates.
 cov:
-    uv run pytest --cov --cov-report=term-missing --cov-fail-under=89
+    uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=89
     uv run coverage report --include="packages/kit/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/proxy/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/voice/*" --fail-under=85 --skip-covered
@@ -49,9 +49,10 @@ layers:
 # Every Python gate CI runs, in CI's order (the steps of .github/actions/gates).
 check: lint docstrings types types-public layers cov
 
-# Lint the GitHub workflows. Set GH_TOKEN to include the online checks.
+# Lint the GitHub workflows with zizmor and actionlint (in Docker). Set GH_TOKEN to include zizmor's online checks.
 workflows:
     uvx zizmor==1.33.1 --no-progress .github
+    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -no-color
 
 # Check the locked dependencies for known vulnerabilities.
 audit:
@@ -62,3 +63,7 @@ audit:
 build:
     uv build --all --out-dir dist
     uvx twine check --strict dist/*
+
+# Set a new version everywhere and draft its CHANGELOG.md section, e.g. `just release-prep 0.2.0`.
+release-prep version:
+    uv run python scripts/release_prep.py {{ version }}

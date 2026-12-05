@@ -212,7 +212,7 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 
 - **Description:** shared, pure functions and types. It holds every rule that both programs need, so it is written once: scrubbing markdown and thoughts out of TTS text, Fish `[cue]` tags, sentence cuts and stream holds for streaming TTS, ASR cleanup and hallucination checks, whether a transcript looks like a finished turn, the tone marks Fish ASR leaves in a transcript, the Fish error shape and retry policy, settings defaults and env readers, caption formatting, and W3C trace headers.
 - **Technologies:** Python 3.12+, standard library only (no runtime dependencies).
-- **Deployment:** a wheel. Proxy and voice pin `fish-audio-suite-kit>=0.1,<0.2`; in the workspace the local source is used.
+- **Deployment:** a wheel. Proxy and voice pin kit to its current minor release (`>=0.1,<0.2` for 0.1.x), which `just release-prep` moves; in the workspace the local source is used.
 - **Layout:** the root holds `__init__.py`, whose `__all__` is the only supported import path, and `_version.py`. Every other module sits in one of six subpackages, keeping its name; each subpackage's `__init__.py` says what it holds and exports nothing.
 - **Key modules by subpackage:**
   - `tts`: `cue_style` (`CueStyle`: how cues are shaped for one model, and the one call that shapes text), `scrub_tts`, `stream_holds`, `cuts`, `cues`, `dialogue`, `junk`, `prompt` (the default system prompt, built from the cue tables).
@@ -275,7 +275,7 @@ Keys stay with their own host. Each named LLM provider reads only its own key va
 
 - **Hosting:** self-hosted only, with no cloud provider required. The proxy runs wherever Python, Docker or NixOS runs. `fish-voice` runs on a desktop with a microphone and speakers.
 - **Packaging:** wheels built with `uv build --all` (hatchling); a Docker image (`python:3.12-slim-bookworm`, non-root user, `/health` healthcheck); and Nix packages, apps and a NixOS module from `flake.nix`.
-- **Releases:** none until 1.0.0. Versions stay at 0.1.0 and nothing is published to PyPI. `release.yml` publishes on a `v*` tag only when the repository variable `PYPI_PUBLISH` is `true`.
+- **Releases:** 0.x releases are pre-releases; 1.0.0 is the first stable one. A `v*` tag makes `package.yml` build, test and attach the binaries and installers to a GitHub release (marked pre-release for 0.x). `release.yml` publishes the wheels to PyPI only when the repository variable `PYPI_PUBLISH` is `true`.
 - **CI/CD:** GitHub Actions.
   - `ci.yml` runs the shared gates on Python 3.12, 3.13 and 3.14: ruff, pydoclint, basedpyright, type-completeness floors, the import-linter contracts, and pytest with coverage floors.
   - It also tests the lowest supported dependency versions, lints the workflows with zizmor, builds the wheels (`twine check`), runs `nix flake check`, and builds the Docker image and checks `/health`.

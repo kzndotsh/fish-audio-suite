@@ -5,7 +5,7 @@ How to install each part of fish-audio-suite, run the proxy as a service, and ke
 ## What you need
 
 - [ ] **A Fish Audio API key** (`FISH_API_KEY`) and a **voice id** (`FISH_VOICE_ID`), the id of a voice model on fish.audio.
-- [ ] **Python 3.12 or newer** and **[uv](https://docs.astral.sh/uv/)**, unless you use Docker or Nix.
+- [ ] **Python 3.12 or newer** and **[uv](https://docs.astral.sh/uv/)**, unless you use a [downloaded build](#prebuilt-binaries-and-installers), Docker or Nix.
 - [ ] **For `fish-voice`, the voice app:**
   - [ ] a microphone and speakers
   - [ ] the PortAudio C library (see [PortAudio](#portaudio))
@@ -21,7 +21,7 @@ How to install each part of fish-audio-suite, run the proxy as a service, and ke
 | The text helpers in your own pipeline | The kit | [As a library](#as-a-library) |
 
 > [!IMPORTANT]
-> Nothing is published to PyPI until 1.0.0, so everything installs from the repository.
+> Nothing is on PyPI yet, so the Python packages install from the repository. Each release, 0.x pre-releases included, also has [prebuilt binaries and installers](#prebuilt-binaries-and-installers).
 
 ## The voice app
 
@@ -64,6 +64,106 @@ nix run github:kzndotsh/fish-audio-suite#fish-audio-suite-voice -- --env-file ./
 ```
 
 The Nix build bundles PortAudio (and PulseAudio on Linux), so nothing else is needed.
+
+### Prebuilt binaries and installers
+
+Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library the app loads are inside. On Linux the one exception is ALSA (`libasound.so.2`, the `libasound2` or `alsa-lib` package), which every desktop has and which stays the system's own so PipeWire and PulseAudio keep working; a minimal server or container may need it installed. The installers differ: the `.deb` (Ubuntu 24.04, x86_64) runs on the system's own Python 3.12 and pulls in PortAudio and ALSA as package dependencies, while the `.pkg` (Apple silicon) and `.msi` carry their own Python like the archives.
+
+| File | Platform | Start it |
+|---|---|---|
+| `fish-voice-linux-x86_64.tar.gz`, `fish-voice-linux-arm64.tar.gz` | Linux with glibc 2.28 or newer (Ubuntu 20.04, Debian 10, RHEL 8 and later) | `tar -xzf` it, then `./fish-voice/fish-voice` |
+| `fish-voice-x86_64.AppImage`, `fish-voice-aarch64.AppImage` | The same Linux, as one file | `chmod +x` it, then run it |
+| `fish-voice-macos-arm64.zip`, `fish-voice-macos-x86_64.zip` | macOS on Apple silicon or Intel (Intel has no Silero VAD: `pysilero-vad` publishes no Intel build) | Unzip it, then `./fish-voice/fish-voice` |
+| `fish-voice-windows-x86_64.zip` | Windows (ARM PCs run it under emulation) | Unzip it, then `fish-voice\fish-voice.exe` |
+| `.deb`, `.pkg`, `.msi` | Ubuntu 24.04 x86_64, Apple silicon macOS and Windows x86_64 installers, built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
+
+The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
+
+Every download carries `LICENSE` and `THIRD_PARTY_NOTICES.txt`, the licenses of the
+Python runtime, PortAudio and each library inside it; the installers install the notices
+with the app. CI writes the notices from the environment it packages, and fails the build
+if a GPL-family license appears.
+
+Check a download against the release's checksums and its build attestation (the second
+needs the GitHub CLI):
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify fish-voice-linux-x86_64.tar.gz --repo kzndotsh/fish-audio-suite
+```
+
+The Linux archives and AppImages are also reproducible: the same tag builds the same
+bytes. CI rebuilds the x86_64 archive and AppImage on every run and compares them; the
+arm64 builds are made the same way but are not compared. To rebuild one yourself and compare it with the
+release, check out the tag and run the build in the same base image:
+
+```bash
+git checkout v0.1.0
+docker run --rm -v "$PWD":/src -w /src almalinux:8 bash -c '
+  dnf install -y epel-release && dnf install -y portaudio alsa-lib binutils file git
+  git config --global --add safe.directory /src
+  curl -LsSf https://astral.sh/uv/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+  packaging/build-binary.sh linux-x86_64'
+sha256sum build/binary/release/*   # compare with SHA256SUMS on the release
+```
+
+The macOS and Windows zips are built the same way but are not byte-for-byte reproducible.
+
+#### First run with a downloaded build
+
+`fish-voice` is a terminal program: start it from a terminal, not by double-clicking it,
+or the window closes before you can read its first message. It reads its settings from
+`.env` in the folder you start it from, or from the file `--env-file` names.
+
+1. Save [`.env.example`](https://github.com/kzndotsh/fish-audio-suite/blob/main/.env.example)
+   as `.env`, for example in your home folder.
+2. Set `FISH_API_KEY`, `FISH_VOICE_ID`, and an LLM: `FISH_LLM_API_KEY` and
+   `FISH_LLM_MODEL` (an OpenRouter model such as `author/model`), or the base URL of
+   another OpenAI-compatible server. On Windows, write paths with forward slashes or in
+   single quotes (`'C:\Users\you\chats'`): inside double quotes `\t` and `\n` become a
+   tab and a new line.
+3. Check Fish on its own. This writes one spoken line to a WAV file and needs no mic:
+   - Linux or macOS, from the unpacked folder:
+     `./fish-voice/fish-voice --env-file ~/.env --smoke`
+     (or the AppImage: `./fish-voice-x86_64.AppImage --env-file ~/.env --smoke`)
+   - Windows PowerShell: `.\fish-voice\fish-voice.exe --env-file "$env:USERPROFILE\.env" --smoke`
+     (Command Prompt: `fish-voice\fish-voice.exe --env-file "%USERPROFILE%\.env" --smoke`)
+   - An installer puts `fish-voice` on the PATH, so plain `fish-voice` works there.
+4. Talk: run the same without `--smoke`, or add `--tui` for the full-screen app.
+
+`fish-voice --version` names the build, which helps in a bug report.
+
+Build one yourself from the repo root. On Linux, PortAudio must be installed first:
+
+```bash
+packaging/build-binary.sh linux-x86_64
+```
+
+On an Intel Mac, leave out Silero, which has no Intel build:
+
+```bash
+EXTRAS="cli tui" packaging/build-binary.sh macos-x86_64
+```
+
+The files land in `build/binary/release`. For the installers:
+
+```bash
+rm -rf packaging/briefcase/wheels
+uv build --all --out-dir packaging/briefcase/wheels
+cp CHANGELOG.md LICENSE packaging/briefcase/
+uv run --isolated --frozen --no-dev --package fish-audio-suite-voice --extra cli --extra tui \
+  python packaging/third_party_notices.py packaging/briefcase/src/fish_voice/THIRD_PARTY_NOTICES.txt
+uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
+  --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
+# Kit is a workspace member, so the export leaves it out: pin it to the wheel just built.
+echo "fish-audio-suite-kit==$(ls packaging/briefcase/wheels/fish_audio_suite_kit-*.whl | cut -d- -f2)" \
+  >> packaging/briefcase/constraints.txt
+# A clean build: Briefcase would otherwise reuse the app, and the wheels, of an earlier one.
+cd packaging/briefcase && rm -rf build dist && uvx briefcase==0.4.7 package --adhoc-sign
+```
+
+On Linux the `.deb` must be built with the system's Python, which it runs on: use
+`uvx --python /usr/bin/python3 briefcase==0.4.7 package linux system --adhoc-sign`.
 
 ### PortAudio
 

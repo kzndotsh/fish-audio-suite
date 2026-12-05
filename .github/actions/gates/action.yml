@@ -41,7 +41,7 @@ runs:
       # kit 95.7, proxy 95.7, voice 86.0). Raise them when coverage rises. The
       # per-package steps read the .coverage file this run wrote. Keep the numbers
       # equal to the justfile `cov` recipe.
-      run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=89
+      run: uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=89
     - name: Coverage floor (kit)
       shell: bash
       run: uv run coverage report --include="packages/kit/*" --fail-under=94 --skip-covered

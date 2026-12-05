@@ -8,6 +8,7 @@
 <a href="https://www.python.org/downloads/"><img alt="Python" src="https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-3776AB?logo=python&logoColor=white&style=for-the-badge"></a>
 <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/uv-workspace-DE5FE9?logo=uv&logoColor=white&style=for-the-badge"></a>
 <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey?style=for-the-badge"></a>
+<a href="https://scorecard.dev/viewer/?uri=github.com/kzndotsh/fish-audio-suite"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/kzndotsh/fish-audio-suite?label=openssf%20scorecard&style=for-the-badge"></a>
 
 </div>
 
@@ -33,6 +34,11 @@ llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
 
 #### <img height="14" src="https://octicons-col.vercel.app/download/22D3EE">&nbsp;&nbsp;Install
 
+> To only talk to a model, download `fish-voice` for Linux, macOS or Windows from the
+> [releases](https://github.com/kzndotsh/fish-audio-suite/releases), with Python and the
+> audio libraries inside, and follow
+> [the first run](docs/INSTALL.md#first-run-with-a-downloaded-build). For everything else:
+>
 > ```sh
 > git clone https://github.com/kzndotsh/fish-audio-suite
 > cd fish-audio-suite
@@ -42,7 +48,7 @@ llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
 #### <img height="14" src="https://octicons-col.vercel.app/comment-discussion/22D3EE">&nbsp;&nbsp;Talk to a Model
 
 > ```sh
-> cp .env.example .env              # add FISH_API_KEY, FISH_VOICE_ID, and an LLM key
+> cp .env.example .env              # add FISH_API_KEY, FISH_VOICE_ID, an LLM key and model
 > ./packages/voice/dev.sh --smoke   # writes a WAV, no speakers or mic needed
 > ./packages/voice/dev.sh           # the live loop
 > ./packages/voice/dev.sh --debug   # same, with VAD, barge-in and LLM events

@@ -1,0 +1,52 @@
+# Briefcase builds native installers of fish-voice: a .deb on Linux, a .pkg on macOS and
+# an .msi on Windows. Build the wheels into ./wheels (`uv build --all --out-dir
+# packaging/briefcase/wheels` from the repo root), write ./constraints.txt (see
+# requirement_installer_args), copy CHANGELOG.md and LICENSE, and write the notices first,
+# so the app installs this commit's code at the locked versions and the installers carry
+# both. CI does all of it in .github/workflows/package.yml; docs/INSTALL.md lists the
+# commands.
+[tool.briefcase]
+project_name = "fish-voice"
+bundle = "io.github.kzndotsh"
+# Keep equal to packages/voice/pyproject.toml. tests/test_repo_rules.py checks.
+version = "0.1.0"
+license = "MIT"
+# The root LICENSE, copied here before packaging, as CHANGELOG.md is.
+license-files = ["LICENSE"]
+url = "https://github.com/kzndotsh/fish-audio-suite"
+author = "Logan Honeycutt"
+
+[tool.briefcase.app.fish-voice]
+formal_name = "Fish Voice"
+description = "Talk with an LLM through Fish Audio's speech to text and text to speech"
+long_description = """
+fish-voice is a terminal voice assistant. It listens on the microphone, turns speech into
+text with Fish Audio, sends it to an LLM, and speaks the reply with Fish Audio's text to
+speech. You can talk over a reply to interrupt it. Needs a Fish Audio API key and an
+OpenAI-compatible LLM endpoint.
+"""
+console_app = true
+sources = ["src/fish_voice"]
+requires = ["fish-audio-suite-voice[cli,tui]==0.1.0"]
+# ./wheels holds this commit's kit and voice wheels. ./constraints.txt pins every other
+# dependency to uv.lock, so an installer never picks up a release newer than the lock:
+#   uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
+#     --no-emit-workspace --no-dev --no-hashes --output-file packaging/briefcase/constraints.txt
+requirement_installer_args = ["--find-links", "./wheels", "--constraint", "./constraints.txt"]
+
+[tool.briefcase.app.fish-voice.macOS]
+# numpy's wheels cannot be merged into one universal binary. Each Mac gets the build for
+# the runner's architecture.
+universal_build = false
+
+[tool.briefcase.app.fish-voice.linux.system.debian]
+system_runtime_requires = ["libportaudio2"]
+
+[tool.briefcase.app.fish-voice.linux.system.rhel]
+system_runtime_requires = ["portaudio"]
+
+[tool.briefcase.app.fish-voice.linux.system.arch]
+system_runtime_requires = ["portaudio"]
+
+[tool.briefcase.app.fish-voice.linux.system.suse]
+system_runtime_requires = ["portaudio"]

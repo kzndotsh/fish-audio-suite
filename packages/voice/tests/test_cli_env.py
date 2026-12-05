@@ -488,3 +488,30 @@ def test_main_warns_once_for_each_key_sent_over_plain_http(
     err = capsys.readouterr().err
     assert err.count("10.0.0.5 is plain http") == 1
     assert err.count("10.0.0.6 is plain http") == 1
+
+
+def test_version_names_the_voice_and_kit_builds(capsys: pytest.CaptureFixture[str]) -> None:
+    from importlib.metadata import version
+
+    with pytest.raises(SystemExit) as stop:
+        main(["--version"])
+    assert stop.value.code == 0
+    voice, kit = version("fish-audio-suite-voice"), version("fish-audio-suite-kit")
+    assert capsys.readouterr().out.strip() == f"fish-voice {voice} (kit {kit})"
+
+
+def test_a_cp1252_stdout_is_switched_to_utf8_so_the_transcript_prints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import sys
+
+    from fish_audio_suite_voice.cli.main import _utf8_output  # pyright: ignore[reportPrivateUsage]
+
+    raw = io.BytesIO()
+    piped = io.TextIOWrapper(raw, encoding="cp1252")  # Windows, piped or redirected
+    monkeypatch.setattr(sys, "stdout", piped)
+    _utf8_output()
+    sys.stdout.write("llm ▸ ↳ …\n")  # cp1252 has none of these
+    piped.flush()
+    assert raw.getvalue().decode("utf-8").strip() == "llm ▸ ↳ …"
