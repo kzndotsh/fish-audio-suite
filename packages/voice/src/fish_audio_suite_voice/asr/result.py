@@ -133,8 +133,8 @@ class Transcript:
     trace_id : str or None
         The trace id shared with the reply's TTS turn.
     end_wait_ms : float or None
-        The silence the listener waited out after the last word. None when the recogniser
-        ended the turn itself.
+        The silence the listener waited out after the last word. 0 when a streaming
+        recogniser ended the turn itself, since ``started`` is then the last voiced audio.
     clips : int
         How many clips the end-of-turn check joined into ``text``. 1 for a single clip or a
         streamed turn.

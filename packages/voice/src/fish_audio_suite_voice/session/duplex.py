@@ -85,6 +85,7 @@ async def _answer_line(ctx: DuplexContext, heard: HeardLine) -> ExitCode | None:
             llm_first_token_ms=ttft_ms,
             trace_id=heard.trace_id,
             end_wait_ms=heard.end_wait_ms,
+            speculation_lead_ms=ctx.chat.speculation_lead_ms,
         )
         if ctx.turn_input.session.quit_requested.is_set():
             return ExitCode.OK

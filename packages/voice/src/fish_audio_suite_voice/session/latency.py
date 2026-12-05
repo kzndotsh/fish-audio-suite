@@ -41,7 +41,18 @@ class LatencySnapshot:
         the speaker. It does not count the silence the listener waited out first.
     end_wait_ms : float or None
         The silence the listener waited out after the last word before it sent the
-        utterance. None when the recogniser decided the end itself (Fish realtime).
+        utterance. 0 when a streaming recogniser (Fish realtime) decided the end itself:
+        its wait is inside ``asr_ms``, which starts at the last voiced audio. None when
+        the turn did not start from speech, such as a typed line.
+    output_ms : float
+        The speaker's device buffer: how long the first audio waited after it was
+        written before it could be heard.
+    first_chunk_chars : int or None
+        Characters of text Fish had been sent when its first audio arrived: what it had
+        to speak before it could start.
+    speculation_lead_ms : float or None
+        How long before the confirmed transcript a reply written ahead of time
+        (``FISH_VOICE_EAGER_EOT_THRESHOLD``) had started. None when no such reply was used.
     """
 
     asr_ms: float | None = None
@@ -52,26 +63,30 @@ class LatencySnapshot:
     trace_id: str | None = None
     first_audio_ms: float | None = None
     end_wait_ms: float | None = None
+    output_ms: float = 0.0
+    first_chunk_chars: int | None = None
+    speculation_lead_ms: float | None = None
 
     @property
     def since_stop_ms(self) -> float | None:
-        """The wait the user hears: from their last word until the first sound.
+        """The turn gap: from the user's last word until the first sound is heard.
 
         Returns
         -------
         float or None
-            ``end_wait_ms + first_audio_ms``, or None when either is unknown.
+            ``end_wait_ms + first_audio_ms + output_ms``, or None when either of the
+            first two is unknown.
 
         Examples
         --------
-        >>> LatencySnapshot(first_audio_ms=900, end_wait_ms=600).since_stop_ms
-        1500
+        >>> LatencySnapshot(first_audio_ms=900, end_wait_ms=600, output_ms=40).since_stop_ms
+        1540
         >>> LatencySnapshot(first_audio_ms=900).since_stop_ms is None
         True
         """
         if self.end_wait_ms is None or self.first_audio_ms is None:
             return None
-        return self.end_wait_ms + self.first_audio_ms
+        return self.end_wait_ms + self.first_audio_ms + self.output_ms
 
     def log_line(self) -> str:
         """One timing line for the log. Missing times are omitted. No utterance text.
@@ -95,7 +110,11 @@ class LatencySnapshot:
             _timing_field("end_wait", self.end_wait_ms),
             _timing_field("first_audio", self.first_audio_ms),
             _timing_field("voice_to_voice", self.voice_to_voice_ms),
+            _timing_field("since_stop", self.since_stop_ms),
+            _timing_field("speculation_lead", self.speculation_lead_ms),
         ]
+        if self.first_chunk_chars is not None:
+            parts.append(f"first_chunk={self.first_chunk_chars}chars")
         if self.trace_id:
             parts.append(f"trace={self.trace_id}")
         shown = [part for part in parts if part]

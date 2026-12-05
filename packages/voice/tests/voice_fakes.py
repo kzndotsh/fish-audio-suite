@@ -174,6 +174,8 @@ def make_result(
     tts_first_text_ms: float | None = None,
     error_status: int | None = None,
     error_message: str | None = None,
+    first_chunk_chars: int | None = None,
+    output_latency_ms: float = 0.0,
 ) -> TtsResult:
     """Build a ``TtsResult`` by keyword, so reordering its fields cannot change a test.
 
@@ -188,6 +190,8 @@ def make_result(
         tts_first_text_ms=tts_first_text_ms,
         error_status=error_status,
         error_message=error_message,
+        first_chunk_chars=first_chunk_chars,
+        output_latency_ms=output_latency_ms,
     )
 
 

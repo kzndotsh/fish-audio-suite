@@ -24,6 +24,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **End-of-turn check** | The Fish-path option (`FISH_VOICE_TURN_CHECK`) that ends the first clip on a short silence and reads the words to decide whether the turn is over. If it stops on "and", "because" or a comma, the mic keeps listening and the next clip is joined on. In `asr.turn_check` |
 | **End of turn (streaming)** | The streaming recogniser's own decision that you have finished speaking. If it has not decided by the silence limit, the app asks it to (`trigger=manual`) |
 | **Far end** | The audio sent to the speakers. Echo cancellation subtracts it from what the mic hears |
+| **First chunk** | The text Fish had been sent when its first audio arrived, counted in characters (`first_chunk` on the `turn timing` line). Fish speaks it before any sound comes back, so a long first chunk is a slow first audio |
 | **Flush** | Tells Fish to synthesize the text it holds. Fish waits for a flush (or a full chunk) before speaking |
 | **Held span** | Streamed text kept back because it is unfinished: an open `**`, `<think>`, `(` or URL that a scrub rule would remove once closed |
 | **Import contracts** | The rules in `pyproject.toml` (`[tool.importlinter]`) for which package and module may import which: the proxy and voice never import each other, kit imports neither, kit's and voice's modules import only their own layer and the layers below it (`kit-layers`, `voice-direction`), and the proxy's settings never import its HTTP layer (`proxy-settings-are-plain`). `just layers` checks them |
@@ -43,12 +44,14 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Sink** | Where audio goes: `SounddeviceSink` (speakers), `FileSink`, `StdoutSink`, `MpvSink` |
 | **Soft limiter** | Bends peaks above a knee toward a ceiling below full scale instead of cutting them flat, so a boosted reply does not clip |
 | **Speculative reply** | A reply written ahead of time for a turn the streaming recogniser thinks is probably over. Invisible and silent until it confirms the same words; otherwise thrown away. In `llm.speculate` |
+| **Speculation lead** | How long before the confirmed transcript a speculative reply that was used had started: the time it saved. `speculation_lead` on the `turn timing` line |
 | **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history when a reply fails partway or quit cuts it off; a barge-in keeps the whole reply. Estimated in `tts.played_text` |
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
 | **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
 | **TTFA / TTFT** | Time to first audio from Fish; time to first token from the LLM (`ttft` in the turn summary) |
 | **TTS loop** | The one asyncio event loop, on its own `fish-tts` thread, that every Fish TTS turn runs on, so the socket a turn leaves open is usable by the next (`run_on_tts_loop`) |
 | **Turn** | One user line and the bot's reply |
+| **Turn gap** | From your last word until the bot's first sound is heard: the end-of-speech silence, the wait for the first audio, and the speaker's device buffer. `since you stopped` in the turn summary, `since_stop` on the `turn timing` line |
 | **Underrun** | The speaker running out of audio, heard as a click or a gap. Logged as `tts underrun`, with `chunk_wait`, `in_python` and `write` timings that say whether the audio came late or the playback thread stalled |
 | **VAD** | Voice activity detection: deciding whether a 30 ms frame contains speech, for starting and ending a turn and for barge-in |
 | **VAD engine** | The detector `FISH_VOICE_VAD_ENGINE` picks: `webrtc` (the default), `silero` (the `silero` extra), or a `package.module:factory` plugin that returns an object with `is_speech(frame, sample_rate)`. `fish-voice` stops at start-up when it cannot load. In `capture.vad` |

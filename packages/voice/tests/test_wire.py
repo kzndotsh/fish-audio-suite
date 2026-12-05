@@ -710,3 +710,47 @@ def test_a_cancelled_turn_closes_the_client_and_never_acloses_the_websocket_iter
     assert result.cancelled
     assert socket.closed >= 1
     assert websocket.aclosed is False
+
+
+class _SpeaksAfterTheFirstFlush:
+    """A Fish socket that reads text until the first flush, as Fish does, then speaks."""
+
+    def __init__(self) -> None:
+        self.before_audio = ""
+
+    def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
+        del spec
+
+        async def audio() -> AsyncIterator[bytes]:
+            async for event in events:
+                if isinstance(event, FlushEvent):
+                    break
+                if isinstance(event, TextEvent):
+                    self.before_audio += event.text
+            yield b"\x01\x02" * 8
+            async for _rest in events:
+                pass
+
+        return audio()
+
+    async def close(self) -> None:
+        return None
+
+
+def test_the_result_counts_the_text_fish_had_before_its_first_audio() -> None:
+    run, sink = make_run()
+    socket = _SpeaksAfterTheFirstFlush()
+    text = WholeText("Hello there. How are you today?", 40, CueStyle())
+    result = asyncio.run(run_turn(run.spec, text, sink, threading.Event(), socket=socket))
+    assert socket.before_audio
+    assert result.first_chunk_chars == len(socket.before_audio)
+
+
+def test_a_turn_with_no_audio_has_no_first_chunk() -> None:
+    async def nothing() -> AsyncIterator[bytes]:
+        return
+        yield b""
+
+    result, _socket = asyncio.run(play_stream(nothing(), RecordingSink(), threading.Event()))
+    assert result.got_audio is False
+    assert result.first_chunk_chars is None

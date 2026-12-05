@@ -188,6 +188,8 @@ def test_a_turn_is_sent_as_it_is_spoken_and_ends_when_the_recogniser_says_so() -
     assert isinstance(result, Transcript)
     assert result.text == "hello there"
     assert result.asr_ms >= 0.0
+    # The recogniser's wait is inside asr_ms, so the turn gap adds no silence before it.
+    assert result.end_wait_ms == 0.0
     assert result.trace_id
     assert [len(chunk) for chunk in fake.sent] == [eighty_ms] * 3  # 80 ms at a time
     assert fake.forced == 0  # the recogniser decided; no need to ask

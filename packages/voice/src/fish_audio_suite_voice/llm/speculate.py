@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator
 
 from fish_audio_suite_kit import ChatMessage, is_same_utterance
@@ -33,10 +34,16 @@ class Speculation:
         The chat so far, with ``text`` already added as the user's last line.
     text : str
         The words the reply answers.
+
+    Attributes
+    ----------
+    started : float
+        ``time.perf_counter()`` when the reply was asked for.
     """
 
     def __init__(self, backend: ChatBackend, messages: list[ChatMessage], text: str) -> None:
         self.text: str = text
+        self.started: float = time.perf_counter()
         self._stop = asyncio.Event()
         self._queue: asyncio.Queue[_Item] = asyncio.Queue()
         self._task = asyncio.create_task(self._fill(backend, messages))

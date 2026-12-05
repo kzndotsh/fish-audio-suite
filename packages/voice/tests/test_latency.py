@@ -23,8 +23,27 @@ def test_the_wait_after_the_last_word_adds_the_silence_to_the_first_audio() -> N
     snapshot = LatencySnapshot(first_audio_ms=900, end_wait_ms=360)
     assert snapshot.since_stop_ms == 1260
     assert "end_wait=360ms" in snapshot.log_line()
-    assert LatencySnapshot(first_audio_ms=900).since_stop_ms is None  # Fish ended the turn
+    assert LatencySnapshot(first_audio_ms=900).since_stop_ms is None  # not from speech
     assert LatencySnapshot(end_wait_ms=360).since_stop_ms is None  # no sound was heard
+
+
+def test_the_turn_gap_counts_the_speaker_buffer_and_a_streamed_turn_has_one() -> None:
+    # The first audio waits in the device buffer before it is heard.
+    heard = LatencySnapshot(first_audio_ms=900, end_wait_ms=360, output_ms=45)
+    assert heard.since_stop_ms == 1305
+    # A streaming recogniser ends the turn itself: its wait is in first_audio_ms already.
+    streamed = LatencySnapshot(first_audio_ms=700, end_wait_ms=0.0, output_ms=45)
+    assert streamed.since_stop_ms == 745
+    assert "since_stop=745ms" in streamed.log_line()
+
+
+def test_the_timing_line_reports_the_first_chunk_and_the_speculation_lead() -> None:
+    line = LatencySnapshot(first_chunk_chars=58, speculation_lead_ms=212.4).log_line()
+    assert "first_chunk=58chars" in line
+    assert "speculation_lead=212ms" in line
+    plain = LatencySnapshot(asr_ms=40).log_line()
+    assert "first_chunk" not in plain
+    assert "speculation_lead" not in plain
 
 
 def test_latency_snapshot_log_line_names_every_time() -> None:

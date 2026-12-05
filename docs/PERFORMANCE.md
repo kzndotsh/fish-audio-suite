@@ -192,12 +192,18 @@ Run `./packages/voice/dev.sh --debug` (or `--trace` for more). Each turn ends wi
 turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · ttft 0.46s · tts first audio 1.01s · total 8.82s
 ```
 
-- **since you stopped:** from your last word to the first sound: the silence the listener waited out, plus `first audio`. Left out when a streaming recogniser ended the turn, because it decides that itself.
-- **first audio:** from the end of your speech to the first sound, not counting the end-of-speech silence. This is the wait you feel.
+- **since you stopped:** the turn gap, from your last word until the first sound is heard. It adds the silence the listener waited out, `first audio`, and the speaker's device buffer. With a streaming recogniser (`FISH_VOICE_STT=fish-realtime`) there is no separate silence: the recogniser's own wait is inside `first audio`, which then starts at your last voiced audio. Compare this number between settings and between the two recognisers.
+- **first audio:** from the end of your speech to the first audio going to the speaker, not counting the end-of-speech silence or the device buffer.
 - **asr:** Fish speech-to-text.
 - **ttft:** time to first token, from the model request to its first token.
 - **tts first audio:** from the start of the TTS turn (which opens the Fish socket unless one is kept from the last turn) to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
 - **total:** until the reply finished playing.
+
+The `turn timing` line (`--debug`) also has:
+
+- **since_stop:** the turn gap above, in milliseconds.
+- **first_chunk:** the characters of text Fish had been sent when its first audio arrived: what it had to speak before it could start. A long first chunk is a slow first audio.
+- **speculation_lead:** with `FISH_VOICE_EAGER_EOT_THRESHOLD` set, how long before the confirmed transcript the reply that was used had started. Missing when the reply was asked for the usual way.
 
 When the session ends, one line sums up all its turns: the middle value (p50) and the slow one in ten (p90) of each wait. With `--debug` it is the `session summary` log line instead.
 
