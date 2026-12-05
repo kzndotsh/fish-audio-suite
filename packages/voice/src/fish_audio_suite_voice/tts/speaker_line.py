@@ -16,8 +16,10 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any, Final
 
+import numpy as np
+
 from fish_audio_suite_voice.capture.aec import EchoCanceller
-from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES
+from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES, SAMPLE_DTYPE
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 from fish_audio_suite_voice.tts.room_tone import RoomTone, mix
 
@@ -30,12 +32,22 @@ __all__ = [
 _QUEUE_S: Final = 0.12
 # How long closing waits for the bed to fade out.
 _FADE_WAIT_S: Final = 0.6
+# How long a cut reply takes to fade to silence: short enough to stop at once, long enough
+# that the voice does not stop mid-waveform.
+_CUT_FADE_S: Final = 0.02
 # Beyond the queued audio itself, how long a finished reply waits for the queue to drain.
 _DRAIN_GRACE_S: Final = 1.0
 
 
 def _no_latency(_stream: Any) -> float:
     return 0.0
+
+
+def _fade_out(pcm: bytes) -> bytes:
+    """Fade 16-bit PCM from full to silence along an equal-power curve."""
+    samples = np.frombuffer(pcm, dtype=SAMPLE_DTYPE).astype(np.float64)
+    ramp = np.cos(np.pi / 2 * np.arange(samples.size) / samples.size)
+    return np.rint(samples * ramp).astype(SAMPLE_DTYPE).tobytes()
 
 
 class SpeakerLine:
@@ -196,18 +208,25 @@ class SpeakerLine:
         return underflowed
 
     def end_reply(self, *, kill: bool = False) -> None:
-        """End a reply once it is heard or, with ``kill``, at once, dropping what is queued.
+        """End a reply once it is heard or, with ``kill``, at once, fading out what is queued.
 
         Parameters
         ----------
         kill : bool, optional
-            Empty the queue now, as a barge-in does, instead of waiting for it to play.
+            Cut the reply now, as a barge-in does, instead of waiting for it to play. The
+            next 20 ms of it fade to silence and the rest is dropped, so the voice tails off
+            instead of stopping mid-waveform, which is heard as a click.
         """
         with self._room:
             if kill:
+                tail = self._take(round(self.sample_rate * _CUT_FADE_S) * SAMPLE_BYTES)
                 self._queue.clear()
                 self._queued = 0
                 self._head = 0
+                if tail:
+                    faded = _fade_out(tail)
+                    self._queue.append(faded)
+                    self._queued = len(faded)
                 self._cut += 1
                 self._room.notify_all()
             else:

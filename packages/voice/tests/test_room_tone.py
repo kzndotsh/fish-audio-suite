@@ -290,6 +290,21 @@ def test_a_cut_empties_the_queue_at_once_and_the_bed_plays_on() -> None:
     assert abs(np.median(after)) < 50  # none of the cut reply is heard
 
 
+def test_a_cut_fades_the_voice_out_instead_of_stopping_mid_waveform() -> None:
+    line, (stream,) = _line()
+    stream.pull_s(0.5)
+    line.begin_reply()
+    line.write_reply((np.ones(4410) * 8000).astype(np.int16).tobytes())
+    stream.pull(220)  # the reply is playing when the cut comes
+    line.end_reply(kill=True)
+    after = _pcm(b"".join(stream.pull(441) for _ in range(4)))
+    fade = after[: round(RATE * 0.02)]
+    assert fade[0] > 7000  # it carries on from where it was
+    assert np.all(np.diff(fade) < 300)  # and only ever falls, never steps
+    assert abs(fade[-1]) < 200
+    assert abs(np.median(after[round(RATE * 0.025) :])) < 50  # then the bed alone
+
+
 def test_a_write_waiting_on_a_full_queue_gives_up_at_a_cut() -> None:
     line, _streams = _line()
     line.begin_reply()

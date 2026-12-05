@@ -444,7 +444,8 @@ call, under the replies and in every pause, at `FISH_VOICE_ROOM_TONE_DB` (-66 dB
 - The speaker output stays open for the session instead of opening for each reply. PortAudio asks for
   each block through a callback, which mixes the bed with any reply audio waiting in a short queue, so
   nothing on a Python thread has to keep the speaker fed. The bed fills the wait before a reply too.
-- It fades in and out on an equal-power curve. Interrupting a reply empties its queue at once.
+- It fades in and out on an equal-power curve. Interrupting a reply fades it out over 20 ms and drops the
+  rest, so the voice tails off instead of clicking.
 - The level is steady by default. `FISH_VOICE_ROOM_TONE_LIFT_DB` raises it a little while a reply plays,
   as an open mic picks up more room, and `FISH_VOICE_ROOM_TONE_DIP_DB` lowers it after
   `FISH_VOICE_ROOM_TONE_DIP_AFTER` seconds with no reply, as call apps' noise suppression settles.
