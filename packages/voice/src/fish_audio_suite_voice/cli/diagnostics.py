@@ -150,7 +150,8 @@ def _recent_table(view: SessionView) -> Content:
                 f"{_seconds(turn.voice_to_voice_ms):>7}"
             )
         )
-    waits = [turn.first_audio_ms for turn in turns if turn.first_audio_ms is not None]
+    # The turn gap, as the bar above shows it. Typed lines have none and are left out.
+    waits = [turn.since_stop_ms for turn in turns if turn.since_stop_ms is not None]
     if waits:
         spread = (
             f"wait before audio: p50 {_seconds(percentile(waits, 0.5))}   "

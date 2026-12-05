@@ -10,6 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from real_mic import BLOCK_S, QUIET_BELOW, RMS, SPEECH_FROM
 
+from fish_audio_suite_voice.cli.diagnostics import _recent_table  # pyright: ignore[reportPrivateUsage]
 from fish_audio_suite_voice.cli.session_view import (
     RECENT_TURNS,
     SessionView,
@@ -320,3 +321,12 @@ def test_the_turn_summary_leads_with_the_wait_since_the_last_word() -> None:
     line = turn_summary(LatencySnapshot(first_audio_ms=900.0, end_wait_ms=360.0))
     assert line.startswith("since you stopped 1.26s · first audio 0.90s")
     assert "since you stopped" not in turn_summary(LatencySnapshot(first_audio_ms=900.0))
+
+
+def test_the_diagnostics_percentiles_use_the_turn_gap_the_bar_shows() -> None:
+    heard = LatencySnapshot(first_audio_ms=1000.0, end_wait_ms=600.0, output_ms=45.0)
+    typed = LatencySnapshot(first_audio_ms=900.0)  # no turn gap, so not in the percentiles
+    table = _recent_table(SessionView(recent_turns=(heard, typed), turns_timed=2)).plain
+    assert "p50 1.65 s" in table
+    assert "over 1 turn" in table
+    assert "1.00 s" in table  # the first-audio column is unchanged

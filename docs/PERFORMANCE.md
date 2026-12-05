@@ -193,7 +193,7 @@ turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · ttft 0
 ```
 
 - **since you stopped:** the turn gap, from your last word until the first sound is heard. It adds the silence the listener waited out, `first audio`, and the speaker's device buffer. With a streaming recogniser (`FISH_VOICE_STT=fish-realtime`) there is no separate silence: the recogniser's own wait is inside `first audio`, which then starts at your last voiced audio. Compare this number between settings and between the two recognisers.
-- **first audio:** from the end of your speech to the first audio going to the speaker, not counting the end-of-speech silence or the device buffer.
+- **first audio:** until the first audio goes to the speaker, not counting the device buffer. With the batch recogniser it starts when the end-of-speech silence has been waited out, so that silence is not in it. With a streaming recogniser it starts at your last voiced audio, so the recogniser's own wait is in it.
 - **asr:** Fish speech-to-text.
 - **ttft:** time to first token, from the model request to its first token.
 - **tts first audio:** from the start of the TTS turn (which opens the Fish socket unless one is kept from the last turn) to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
