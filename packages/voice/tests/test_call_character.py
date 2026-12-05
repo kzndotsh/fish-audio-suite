@@ -151,3 +151,11 @@ def test_the_setting_is_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> Non
         TtsTune(call_character="loud")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="amount"):
         CallCharacter(RATE, "off")
+
+
+def test_the_first_gain_reduction_ramps_instead_of_stepping() -> None:
+    seconds = np.arange(RATE // 2) / RATE
+    loud = 20000 * np.sin(2 * np.pi * 300 * seconds)  # loud from the very first sample
+    out = _float(CallCharacter(RATE, "strong").process(_pcm(loud)))
+    # A gain step on a 20000-high sine kinks the waveform by thousands; a ramp barely does.
+    assert np.abs(np.diff(out[: RATE // 20], n=2)).max() < 2000

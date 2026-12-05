@@ -167,9 +167,9 @@ class CallCharacter:
         rms = np.sqrt(self._sumsq / self._block)
         level = _DB * np.log10(max(rms, 1e-3) / _FULL_SCALE)
         if self._env_db is None and level > _VOICED_DB:
-            # The first voiced block: until now there was only silence, so the gain moves at once.
+            # The first voiced block: start the envelope at its level, not at silence, so the
+            # gain reaches it over the next block instead of tens of milliseconds.
             self._env_db = level
-            self._g_to = self._gain(level)
         elif self._env_db is not None:
             coeff = self._attack if level > self._env_db else self._release
             self._env_db = coeff * self._env_db + (1 - coeff) * level
