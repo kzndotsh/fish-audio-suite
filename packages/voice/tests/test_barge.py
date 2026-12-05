@@ -349,39 +349,83 @@ def test_barge_floor_follows_the_room_noise_above_the_seed(
     assert cancel3.is_set()
 
 
-class _ScriptedFarEnd(EchoCanceller):
-    """No echo cancellation, and the speaker plays while ``playing`` says so."""
+class _Reply:
+    """Whether the reply is playing, as the sink would mark it."""
 
     def __init__(self) -> None:
-        super().__init__(AecTune(enabled=False))
         self.playing = True
 
-    def far_end_playing(self, window_s: float = 0.0) -> bool:
-        del window_s
+    def is_playing(self) -> bool:
         return self.playing
 
 
 def test_speech_between_the_floor_and_the_boosted_need_does_not_raise_the_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    far = _ScriptedFarEnd()
+    reply = _Reply()
 
     def mic(stop: StopFlag | None) -> collections.abc.Iterator[bytes]:
         del stop
-        # While the speaker plays, with AEC off, the need is 220 x 2.2 = 484: speech at 300
+        # While the reply plays, with AEC off, the need is 220 x 2.2 = 484: speech at 300
         # is under it but over the 220 floor, so it is not the room's hiss.
         yield from [level_frame(300)] * 40
-        far.playing = False
+        reply.playing = False
         yield from [level_frame(400)] * 3
 
     install_detector(monkeypatch, lambda _frame: True)
     gate = BargeGate(
-        mic=ScriptedMic(mic, aec=far), tune=BargeTune(hit_frames=3, min_rms=220.0, playing_gain=2.2)
+        mic=ScriptedMic(mic, aec=EchoCanceller(AecTune(enabled=False))),
+        tune=BargeTune(hit_frames=3, min_rms=220.0, playing_gain=2.2),
+        playing=reply.is_playing,
     )
     cancel = threading.Event()
     gate.watch(cancel)
     # Had those 40 frames taught the floor (300 x 2.5), 400 could not trip it afterwards.
     assert cancel.is_set()
+
+
+def _gate_over_a_steady_far_end(
+    monkeypatch: pytest.MonkeyPatch, *, reply_playing: bool
+) -> threading.Event:
+    """Watch speech at 300 while the far-end tap hears sound the whole time, as room tone."""
+    aec = EchoCanceller(AecTune(enabled=False))
+    busy: list[bool] = []
+
+    def mic(stop: StopFlag | None) -> collections.abc.Iterator[bytes]:
+        del stop
+        for _ in range(6):
+            aec.tap_playback(b"\x00\x01" * 480, 16000)  # a steady bed on the speaker
+            busy.append(aec.far_end_playing())
+            yield level_frame(300)
+
+    install_detector(monkeypatch, lambda _frame: True)
+    gate = BargeGate(
+        mic=ScriptedMic(mic, aec=aec),
+        tune=BargeTune(hit_frames=3, min_rms=220.0, playing_gain=2.2),
+        playing=lambda: reply_playing,
+    )
+    cancel = threading.Event()
+    gate.watch(cancel)
+    assert busy
+    assert all(busy)  # the tap was busy throughout
+    return cancel
+
+
+def test_sound_on_the_far_end_tap_alone_does_not_count_as_the_reply_playing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No reply is playing, so speech at 300 clears the 220 floor despite the busy tap.
+    assert _gate_over_a_steady_far_end(monkeypatch, reply_playing=False).is_set()
+    # While the reply plays, the need is 484 and the same speech does not stop it.
+    assert not _gate_over_a_steady_far_end(monkeypatch, reply_playing=True).is_set()
+
+
+def test_a_gate_without_a_playing_check_falls_back_to_the_far_end_tap() -> None:
+    aec = EchoCanceller(AecTune(enabled=False))
+    gate = BargeGate(mic=ScriptedMic(aec=aec))
+    assert not gate._playing()  # pyright: ignore[reportPrivateUsage]
+    aec.tap_playback(b"\x00\x01" * 1600, 16000)
+    assert gate._playing()  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_gate_without_an_aec_runs_without_one() -> None:

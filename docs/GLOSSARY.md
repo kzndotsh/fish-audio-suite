@@ -39,6 +39,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **p50 / p90** | The median, and the value 90% of requests stay under. For an LLM's first token, p90 is the slow turn you notice |
 | **Provider sort** | OpenRouter's `provider.sort`: which of a model's providers to prefer. The voice app sends `latency` by default |
 | **Reference id / voice id** | The id of a Fish voice model. Fish calls it `reference_id`; OpenAI clients send it as `voice`; the voice app reads `FISH_VOICE_ID` |
+| **Reply mark** | When the reply's own voice last reached the speaker, marked by the sink for each reply slice it plays (`ReplyMark`, in `tts.reply_mark`). Barge-in reads it to know the bot is talking, and raises its loudness need while it does with AEC off. It ignores anything else on the speaker, such as a sound that plays all the time |
 | **Session connection (Fish realtime)** | The one connection to Fish's realtime speech to text that a session keeps across turns (`FishRealtimeSession`), told the conversation so far. It closes after `FISH_VOICE_STT_IDLE` without a turn, and after a turn Fish did not commit |
 | **Session mic** | The one mic stream (`SessionMic`) that stays open for the whole session. A reader thread cleans every frame and keeps the last 30 s, so a listen that starts late, such as the one after a barge-in, misses no words. Mute releases it. In `capture.mic` |
 | **Sink** | Where audio goes: `SounddeviceSink` (speakers), `FileSink`, `StdoutSink`, `MpvSink` |

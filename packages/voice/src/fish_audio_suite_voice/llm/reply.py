@@ -45,6 +45,7 @@ from fish_audio_suite_voice.tts.played_text import (
     heard_written,
     unheard,
 )
+from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 from fish_audio_suite_voice.tts.websocket import TtsResult
 
 __all__ = [
@@ -349,13 +350,16 @@ def _duck_switch(duck: Duck | None) -> Callable[[bool], None] | None:
 
 
 def _reply_sink(
-    ctx: DuplexContext, cancel: threading.Event, duck: Duck | None = None
+    ctx: DuplexContext,
+    cancel: threading.Event,
+    duck: Duck | None = None,
+    mark: ReplyMark | None = None,
 ) -> PlaybackSink:
     """Open the session's playback sink for one reply. It says which format Fish sends.
 
     A sink that plays on the sound card also says how much of the reply has been heard:
     ``ReplyHeard(0)`` now, then the count as it grows. ``duck`` lowers it while Fish
-    judges speech over it.
+    judges speech over it. ``mark`` is marked with each reply slice it plays, for barge-in.
     """
     c = ctx.config
     sink = make_sink(
@@ -368,6 +372,7 @@ def _reply_sink(
         latency=ctx.sink_latency,
         on_played=_HeardReport(c.tts.speed),
         duck=duck,
+        reply_mark=mark,
     )
     if isinstance(sink, SounddeviceSink):
         EVENTS.emit(ReplyHeard(0))
@@ -438,6 +443,7 @@ async def speak_reply(
         return snapshot, None
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
+    mark = ReplyMark()
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -445,9 +451,10 @@ async def speak_reply(
         muted=ctx.turn_input.muted,
         judge=judge,
         duck=_duck_switch(duck),
+        playing=mark.playing,
     )
     thread = barge.start_after_bleed(cancel)
-    sink = _reply_sink(ctx, cancel, duck)
+    sink = _reply_sink(ctx, cancel, duck, mark)
     try:
         try:
             first_audio: list[float] = []
@@ -529,6 +536,7 @@ async def stream_turn(
     pipe = _TokenPipe()
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
+    mark = ReplyMark()
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -536,6 +544,7 @@ async def stream_turn(
         muted=ctx.turn_input.muted,
         judge=judge,
         duck=_duck_switch(duck),
+        playing=mark.playing,
     )
     barge_threads: list[threading.Thread] = []
     first_audio: list[float] = []
@@ -544,7 +553,7 @@ async def stream_turn(
         _first_audio(first_audio)
         barge_threads.append(barge.start_after_bleed(cancel))
 
-    sink = _reply_sink(ctx, cancel, duck)
+    sink = _reply_sink(ctx, cancel, duck, mark)
     snapshot = LatencySnapshot(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
     )
