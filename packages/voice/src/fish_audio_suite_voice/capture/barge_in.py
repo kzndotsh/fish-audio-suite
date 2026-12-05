@@ -163,14 +163,17 @@ class BargeGate:
         Called with True when a trip waits for the judge, so the reply can play quieter
         while it decides, and with False when the reply goes on at full volume again.
         Unused without a judge, since the reply then stops at the trip.
+    playing : Callable or None, optional
+        Says whether the reply's own audio is playing, as the sink marks it
+        (``ReplyMark.playing``). None counts the reply as never playing.
 
     Notes
     -----
     The bleed delay is ``BargeTune.aec_bleed_delay_s`` when echo cancellation is loaded and
     ``BargeTune.bleed_delay_s`` otherwise, so the speaker's own voice is not taken for
     the user. The floor follows the room: it is the quiet-percentile of recent frames,
-    never below ``min_rms``. It is multiplied by ``playing_gain`` while audio plays,
-    only when AEC3 is not running. A frame counts only when it is over the floor and the
+    never below ``min_rms``. It is multiplied by ``playing_gain`` while the reply plays
+    (``playing``, not activity on the far-end tap), only when AEC3 is not running. A frame counts only when it is over the floor and the
     voice detector calls it speech; the detector is asked only about frames over the
     floor (see ``capture.scoring.FrameScorer``). A trip keeps the last 20 frames and the mic
     position after them; the next listen starts from that clip, reads on from that position,
@@ -188,8 +191,10 @@ class BargeGate:
         muted: Callable[[], bool] | None = None,
         judge: BargeJudge | None = None,
         duck: Callable[[bool], None] | None = None,
+        playing: Callable[[], bool] | None = None,
     ) -> None:
         self.mic: Mic = mic
+        self._playing: Callable[[], bool] = playing or never
         self._duck: Callable[[bool], None] = duck or _no_duck
         self.tune: BargeTune = tune or BargeTune()
         self.aec: EchoCanceller = self.mic.aec
@@ -276,7 +281,7 @@ class BargeGate:
             self.mic.frames(any_of(cancel, self._muted), since=start),
             start=1,
         ):
-            far = self.aec.far_end_playing()
+            far = self._playing()
             need = barge_rms_need(
                 scorer.floor, far_playing=far, playing_gain=self.tune.playing_gain, aec_on=aec_on
             )

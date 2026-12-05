@@ -30,6 +30,7 @@ from fish_audio_suite_voice.config.playback_kind import PlaybackKind, parse_play
 from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.events import EVENTS, OutputLevel
 from fish_audio_suite_voice.tts.duck import Duck
+from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 
 __all__ = [
     "FileSink",
@@ -266,7 +267,9 @@ class SounddeviceSink(_Played):
     Without ``aec`` nothing is tapped. ``on_played``, when given, is called with the
     seconds of the turn the listener has heard (what was played, less the device buffer)
     each time a level is reported, so it costs the write loop one call per level. ``duck``,
-    when given, sets the gain of each slice, before the far-end tap. Missing
+    when given, sets the gain of each slice, before the far-end tap. ``reply_mark``, when
+    given, is marked with each slice of the reply, so barge-in can tell whether the reply
+    is playing from the reply alone, not from everything sent to the speaker. Missing
     PortAudio raises ``PortAudioMissingError`` when the stream opens, not at import.
     """
 
@@ -282,8 +285,10 @@ class SounddeviceSink(_Played):
         latency: str = "low",
         on_played: Callable[[float], None] | None = None,
         duck: Duck | None = None,
+        reply_mark: ReplyMark | None = None,
     ) -> None:
         super().__init__()
+        self._reply_mark = reply_mark
         self.latency = latency
         self._duck = duck
         self._on_played = on_played
@@ -342,6 +347,8 @@ class SounddeviceSink(_Played):
                 self._odd = b""
                 return
             piece = raw if self._duck is None else self._duck.apply(raw)
+            if self._reply_mark is not None:
+                self._reply_mark.note(len(piece) / SAMPLE_BYTES / self.sample_rate)
             # Tap before the blocking DAC write so AEC has far-end while this slice plays.
             if self._aec is not None:
                 self._aec.tap_playback(piece, self.sample_rate)
@@ -537,6 +544,7 @@ def make_sink(
     latency: str = "low",
     on_played: Callable[[float], None] | None = None,
     duck: Duck | None = None,
+    reply_mark: ReplyMark | None = None,
 ) -> PlaybackSink:
     """Build the sink named by ``FISH_VOICE_PLAYBACK`` or ``--playback``.
 
@@ -562,6 +570,9 @@ def make_sink(
     duck : Duck or None, optional
         Passed to the sounddevice sink, which lowers a reply while speech over it is
         judged. The other sinks ignore it.
+    reply_mark : ReplyMark or None, optional
+        Passed to the sounddevice sink, which marks each reply slice it plays on it, for
+        barge-in to read. The other sinks ignore it.
 
     Returns
     -------
@@ -591,5 +602,6 @@ def make_sink(
             latency=latency,
             on_played=on_played,
             duck=duck,
+            reply_mark=reply_mark,
         )
     raise ValueError(f"unknown playback sink {name!r}")
