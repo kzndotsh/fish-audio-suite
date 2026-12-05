@@ -345,18 +345,45 @@ async def _hanging_audio() -> AsyncIterator[bytes]:
     yield b"\x03\x04"
 
 
+class _SignallingSink(RecordingSink):
+    """Records chunks and sets ``written`` on the loop after each, from any thread."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, written: asyncio.Event) -> None:
+        super().__init__()
+        self._loop = loop
+        self._written = written
+
+    def write(self, chunk: bytes) -> None:
+        super().write(chunk)
+        self._loop.call_soon_threadsafe(self._written.set)
+
+
 def test_a_timeout_around_a_turn_is_not_swallowed() -> None:
     # The turn's cancel flag is never set, so the CancelledError the timeout throws in
     # is not the turn's own: it must reach asyncio.timeout, which turns it into TimeoutError.
-    sink = RecordingSink()
+    sinks: list[_SignallingSink] = []
 
     async def main() -> None:
-        async with asyncio.timeout(0.2):
-            await play_stream(_hanging_audio(), sink, threading.Event())
+        written = asyncio.Event()
+        sink = _SignallingSink(asyncio.get_running_loop(), written)
+        sinks.append(sink)
+        # The deadline falls once the first chunk is played, not at a fixed time, so a
+        # slow runner cannot hit it before the chunk.
+        async with asyncio.timeout(None) as deadline:
+
+            async def expire_after_first_chunk() -> None:
+                await written.wait()
+                deadline.reschedule(asyncio.get_running_loop().time())
+
+            expiry = asyncio.create_task(expire_after_first_chunk())
+            try:
+                await play_stream(_hanging_audio(), sink, threading.Event())
+            finally:
+                expiry.cancel()
 
     with pytest.raises(TimeoutError):
         asyncio.run(main())
-    assert sink.chunks == [b"\x01\x02"]
+    assert sinks[0].chunks == [b"\x01\x02"]
 
 
 def test_an_outer_task_cancel_reaches_the_caller() -> None:
