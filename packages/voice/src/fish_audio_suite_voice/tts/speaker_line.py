@@ -158,7 +158,6 @@ class SpeakerLine:
         with self._room:
             reply = self._take(size)
             self._played += len(reply)
-            playing = self._reply_on
             mark = self._mark
             if getattr(status, "output_underflow", False):
                 self._underflowed = True
@@ -167,9 +166,10 @@ class SpeakerLine:
             # These samples are heard once the device's own buffer has played out.
             mark.note(len(reply) / SAMPLE_BYTES / self.sample_rate + self.output_latency_s)
         padded = reply + bytes(size - len(reply))
-        # Lift the bed only under reply audio this block actually plays, so a reply that
-        # stalls neither lifts the bed nor holds off the long-gap dip.
-        block = mix(padded, self.tone.next(frames, reply_playing=playing and bool(reply)))
+        # Lift the bed only under reply audio this block actually plays: a reply that stalls
+        # neither lifts the bed nor holds off the long-gap dip, and a cut's faded tail keeps
+        # the lift until it has played.
+        block = mix(padded, self.tone.next(frames, reply_playing=bool(reply)))
         outdata[:] = block
         if self._aec is not None:
             self._aec.tap_playback(block, self.sample_rate)

@@ -427,6 +427,19 @@ def test_a_stalled_reply_does_not_lift_the_bed() -> None:
     assert stalled == pytest.approx(steady, rel=0.25)
 
 
+def test_a_cut_reply_keeps_the_lift_while_its_faded_tail_plays() -> None:
+    line, (stream,) = _line()
+    line.tone.tune = RoomToneTune(enabled=True, lift_db=6.0)
+    stream.pull_s(0.5)
+    line.begin_reply()
+    line.write_reply(b"\x00\x00" * 4410)  # silent reply audio, so only the bed is measured
+    stream.pull_s(0.05)  # the lift has ramped part of the way
+    level = line.tone._level  # pyright: ignore[reportPrivateUsage]
+    line.end_reply(kill=True)
+    stream.pull(441)  # half of the 20 ms faded tail
+    assert line.tone._level >= level  # pyright: ignore[reportPrivateUsage]  # still lifting
+
+
 def test_the_bed_alone_never_marks_the_reply_as_playing() -> None:
     line, (stream,) = _line()
     mark = ReplyMark()
