@@ -100,12 +100,13 @@ class TtsTune:
         to -6, or None to play it as Fish sends it. PCM only.
     call_character : {"off", "light", "medium", "strong"}
         How much the reply is made to sound like a person on a VoIP call: a small room,
-        gentle levelling and no rumble. Off by default. PCM only.
+        gentle leveling and no rumble. Off by default. PCM only.
 
     Raises
     ------
     ValueError
-        When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts.
+        When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts, or
+        ``call_character`` is not one of its amounts.
 
     Notes
     -----
@@ -134,7 +135,8 @@ class TtsTune:
         Raises
         ------
         ValueError
-            When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts.
+            When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts, or
+        ``call_character`` is not one of its amounts.
         """
         fit = {
             "speed": clamp_number(self.speed, *TTS_RANGES.speed, _STOCK.speed, float),

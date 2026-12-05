@@ -124,8 +124,8 @@ class FishSpeaker:
     model : str
         Fish TTS model, sent as the ``model`` header.
     tune : TtsTune
-        Latency, speed, sampling, chunking, volume, the cut window, and the fade and level
-        applied before the sink. ``TtsTune.from_env()`` reads them from the environment.
+        Latency, speed, sampling, chunking, volume, the cut window, and the fade, call
+        character and level applied before the sink. ``TtsTune.from_env()`` reads them from the environment.
     cue_style : CueStyle or None
         How cues are shaped before Fish reads them. When it is None, the style is
         ``CueStyle.for_model(model, official=False, lead=False)``: every cue as written, or

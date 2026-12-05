@@ -461,7 +461,7 @@ This gives each reply three light touches, in this order, after the sentence fad
 
 - Everything under about 80 Hz is removed, as a call app's mic chain does.
 - A few faint early reflections of a small room (3 to 20 ms, no reverb tail), so the voice sounds placed.
-- Gentle soft-knee levelling (about 1.6:1 to 2.6:1), so quiet syllables come up a little, as call
+- Gentle soft-knee leveling (about 1.6:1 to 2.3:1), so quiet syllables come up a little, as call
   apps' gain control does. Part of the level it takes is given back, and a loudness target still holds.
 
 It never narrows the voice to a telephone band and adds no codec damage: the voice stays wideband and

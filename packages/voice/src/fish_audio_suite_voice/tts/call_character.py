@@ -1,7 +1,7 @@
 """Make a reply sound like a person on a VoIP call, not a dry studio recording.
 
 Fish's voice is clean and placeless. Someone on Discord, Zoom or FaceTime sounds like they are
-somewhere: a little of their room, the gentle levelling call apps apply, and no rumble under
+somewhere: a little of their room, the gentle leveling call apps apply, and no rumble under
 the voice. ``CallCharacter`` adds those, lightly, to the reply as it streams. It never
 narrows the voice to a telephone band and adds no codec damage: the voice stays wideband.
 """
@@ -36,6 +36,8 @@ _HP_BLOCK: Final = 256
 _FULL_SCALE: Final = 32767.0
 # A typical speech level, for the make-up gain.
 _SPEECH_DB: Final = -18.0
+# Below this a block is silence, and does not seed the envelope.
+_VOICED_DB: Final = -70.0
 _DB: Final = 20.0
 
 
@@ -66,14 +68,14 @@ def _gain_db(level_db: NDArray[np.float64], amount: _Amount) -> NDArray[np.float
 
 
 class CallCharacter:
-    """Give a streamed reply a small room, call-app levelling and no rumble.
+    """Give a streamed reply a small room, call-app leveling and no rumble.
 
     Parameters
     ----------
     sample_rate : int
         Samples per second of the 16-bit mono PCM.
     amount : {"light", "medium", "strong"}
-        How much: the room's level, and how hard the voice is levelled.
+        How much: the room's level, and how hard the voice is leveled.
 
     Notes
     -----
@@ -97,18 +99,20 @@ class CallCharacter:
             [10 ** ((db + self._amount.room_db) / _DB) for _, db in _REFLECTIONS]
         )
         self._history = np.zeros(int(self._delays.max()))
+        self._odd = b""  # a trailing odd byte, held for the next chunk
         self._block = max(1, round(sample_rate * _BLOCK_MS / MS_PER_S))
         self._attack = float(np.exp(-_BLOCK_MS / _ATTACK_MS))
         self._release = float(np.exp(-_BLOCK_MS / _RELEASE_MS))
-        self._env_db = -120.0
+        # Seeded from the first voiced block, so a loud start is leveled at once instead of
+        # climbing from silence over tens of milliseconds while the make-up gain is applied.
+        self._env_db: float | None = None
         self._pos = 0  # samples into the current 5 ms block
         self._sumsq = 0.0
         self._g_from = 1.0
         self._g_to = 1.0
         # Give back half of what the compressor takes from typical speech, so the voice keeps
         # most of its loudness; a loudness target, when set, evens out the rest after this.
-        taken_db = float(_gain_db(np.array([_SPEECH_DB]), self._amount)[0])
-        self._makeup = 10 ** (-taken_db / 2 / _DB)
+        self._makeup = 1 / np.sqrt(self._gain(_SPEECH_DB))
 
     def _high_pass(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
         """One-pole high-pass, y[n] = a * (y[n-1] + x[n] - x[n-1]), solved a block at a time."""
@@ -156,13 +160,22 @@ class CallCharacter:
                 self._close_block()
         return out * self._makeup
 
+    def _gain(self, level_db: float) -> float:
+        return 10 ** (float(_gain_db(np.array([level_db]), self._amount)[0]) / _DB)
+
     def _close_block(self) -> None:
         rms = np.sqrt(self._sumsq / self._block)
         level = _DB * np.log10(max(rms, 1e-3) / _FULL_SCALE)
-        coeff = self._attack if level > self._env_db else self._release
-        self._env_db = coeff * self._env_db + (1 - coeff) * level
-        gain = 10 ** (float(_gain_db(np.array([self._env_db]), self._amount)[0]) / _DB)
-        self._g_from, self._g_to = self._g_to, gain
+        if self._env_db is None and level > _VOICED_DB:
+            # The first voiced block: until now there was only silence, so the gain moves at once.
+            self._env_db = level
+            self._g_to = self._gain(level)
+        elif self._env_db is not None:
+            coeff = self._attack if level > self._env_db else self._release
+            self._env_db = coeff * self._env_db + (1 - coeff) * level
+        self._g_from = self._g_to
+        if self._env_db is not None:
+            self._g_to = self._gain(self._env_db)
         self._pos = 0
         self._sumsq = 0.0
 
@@ -175,14 +188,17 @@ class CallCharacter:
         Parameters
         ----------
         pcm : bytes
-            Mono 16-bit PCM, any length. An odd trailing byte is dropped.
+            Mono 16-bit PCM, any length. A trailing odd byte is held for the next chunk.
 
         Returns
         -------
         bytes
             The processed PCM, clipped to full scale.
         """
-        samples = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=SAMPLE_DTYPE).astype(np.float64)
+        data = self._odd + pcm
+        usable = len(data) // 2 * 2
+        self._odd = data[usable:]
+        samples = np.frombuffer(data[:usable], dtype=SAMPLE_DTYPE).astype(np.float64)
         if samples.size == 0:
             return b""
         return _to_pcm(self._apply(samples))
@@ -195,6 +211,7 @@ class CallCharacter:
         bytes
             A few milliseconds of PCM, as the room dies away.
         """
+        self._odd = b""  # half a sample at the very end cannot be played
         tail = self._apply(np.zeros(self._history.size))
         return _to_pcm(tail) if np.any(np.abs(tail) >= 0.5) else b""
 

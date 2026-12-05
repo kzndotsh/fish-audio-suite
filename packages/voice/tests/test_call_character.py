@@ -69,14 +69,40 @@ def test_the_result_does_not_depend_on_how_the_reply_is_chunked() -> None:
     assert chunked == whole
 
 
-def test_a_reply_starts_and_ends_without_a_click() -> None:
-    start = np.concatenate([np.zeros(441), np.random.default_rng(3).normal(0, 3000, RATE)])
+def test_the_room_dies_away_after_the_voice_without_a_jump() -> None:
+    seconds = np.arange(RATE) / RATE
+    # A tone that fades to nothing over its last 10 ms, as the edge fade leaves a sentence.
+    voice = (
+        3000 * np.sin(2 * np.pi * 300 * seconds) * np.clip((RATE - 1 - np.arange(RATE)) / 441, 0, 1)
+    )
+    start = np.concatenate([np.zeros(441), voice])
     call = CallCharacter(RATE, "strong")
     out = _float(call.process(_pcm(start)))
     assert np.abs(out[:441]).max() < 1  # silence in, silence out
     tail = _float(call.finish())
-    assert tail.size > 0  # the small room dies away after the voice
-    assert abs(tail[-1]) < np.abs(tail[: tail.size // 4]).max() / 4 + 1
+    assert tail.size > 0  # the small room sounds on after the voice
+    joined = np.concatenate([out, tail])
+    steps = np.abs(np.diff(joined[out.size - 441 :]))
+    # Across the join no step is bigger than the voice's own steps just before it.
+    assert steps.max() <= np.abs(np.diff(out[-882:])).max() + 1
+    quarter = tail.size // 4
+    assert np.abs(tail[-quarter:]).max() < np.abs(tail[:quarter]).max() / 4 + 1
+
+
+def test_an_odd_byte_is_carried_to_the_next_chunk() -> None:
+    pcm = _pcm(_speech_like(1.0))
+    whole = CallCharacter(RATE, "medium").process(pcm)
+    pieces = CallCharacter(RATE, "medium")
+    chunked = b"".join(pieces.process(pcm[at : at + 1001]) for at in range(0, len(pcm), 1001))
+    assert chunked == whole
+
+
+def test_a_loud_start_is_leveled_at_once() -> None:
+    loud = np.random.default_rng(4).normal(0, 9000, RATE // 2)
+    out = _float(CallCharacter(RATE, "strong").process(_pcm(loud)))
+    settled = np.sqrt(np.mean(out[RATE // 4 :] ** 2))
+    opening = np.sqrt(np.mean(out[441:882] ** 2))  # 10 to 20 ms in
+    assert opening < settled * 1.12  # no tens of milliseconds of make-up gain unchecked
 
 
 def test_off_leaves_the_audio_chain_unchanged() -> None:
