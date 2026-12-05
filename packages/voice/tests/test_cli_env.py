@@ -260,7 +260,13 @@ def test_catalog_model_and_latency_are_canonical(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("FISH_TTS_MODEL", "MyModel")
     settings = load_config()
     assert settings.tts_model == "MyModel"
-    assert settings.tts.latency == "normal"
+    assert settings.tts.latency == "balanced"
+
+
+def test_voice_latency_defaults_to_balanced(monkeypatch: pytest.MonkeyPatch) -> None:
+    # On s3-pro, `normal` holds back all audio until the whole first chunk is spoken.
+    monkeypatch.delenv("FISH_LATENCY", raising=False)
+    assert load_config().tts.latency == "balanced"
 
 
 def test_parse_device_strips_index_and_blank() -> None:

@@ -28,6 +28,10 @@ __all__ = [
 ]
 
 _STOCK: Final = SuiteDefaults()
+# A live conversation waits on the first audio, so the voice app does not take the suite's
+# `normal`: on `s3-pro`, `normal` sends nothing until the whole first chunk of text is
+# audio, which Fish measured at 3 to 5 s for a first chunk of 400 to 600 characters.
+DEFAULT_VOICE_LATENCY: Final[FishLatency] = "balanced"
 # Fade, in milliseconds, at each edge between a sound and silence, so a sentence does not
 # click when it starts or stops. 0 turns it off.
 DEFAULT_FADE_MS: Final = 4.0
@@ -57,7 +61,7 @@ class TtsTune:
     Attributes
     ----------
     latency : {"normal", "balanced", "low"}
-        Fish's latency mode. ``low`` is faster on ``s3-pro`` only.
+        Fish's latency mode, ``balanced`` by default. ``low`` is faster on ``s3-pro`` only.
     speed : float
         Speaking rate, kept in 0.5 to 2.
     sample_rate : int
@@ -95,7 +99,7 @@ class TtsTune:
     as the environment.
     """
 
-    latency: FishLatency = _STOCK.latency
+    latency: FishLatency = DEFAULT_VOICE_LATENCY
     speed: float = _STOCK.speed
     sample_rate: int = _STOCK.sample_rate
     temperature: float = _STOCK.temperature
@@ -149,7 +153,9 @@ class TtsTune:
         # The Fish knobs keep the policy they have in the proxy: no warning, a number that
         # does not parse is the default and one out of range is clamped.
         return cls(
-            latency=known_latency(read_word("FISH_LATENCY", _STOCK.latency), _STOCK.latency),
+            latency=known_latency(
+                read_word("FISH_LATENCY", DEFAULT_VOICE_LATENCY), DEFAULT_VOICE_LATENCY
+            ),
             speed=_fish_float("FISH_SPEED", _STOCK.speed, TTS_RANGES.speed),
             temperature=_fish_float("FISH_TEMPERATURE", _STOCK.temperature, TTS_RANGES.temperature),
             top_p=_fish_float("FISH_TOP_P", _STOCK.top_p, TTS_RANGES.top_p),

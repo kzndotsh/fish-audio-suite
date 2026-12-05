@@ -166,7 +166,7 @@ The ones you touch first. Every package lists its full table.
 > | `FISH_VOICE_ID` | voice | none, bring your own |
 > | `FISH_TTS_MODEL` | proxy, voice | `s3-pro` |
 > | `FISH_ASR_MODEL` | proxy, voice | `transcribe-2-pro` |
-> | `FISH_LATENCY` | proxy, voice | `normal` |
+> | `FISH_LATENCY` | proxy, voice | proxy `normal`, voice `balanced` |
 > | `FISH_BASE` | proxy, voice | `https://api.fish.audio` |
 > | `FISH_PROXY_HOST` / `FISH_PROXY_PORT` | proxy | `127.0.0.1` / `8849` |
 > | `FISH_PROXY_API_KEYS` | proxy | none, any client key accepted |

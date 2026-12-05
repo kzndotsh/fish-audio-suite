@@ -25,7 +25,7 @@ With `FISH_VOICE_STT=fish-realtime` the first two rows change. Your speech is re
 
 ```bash
 FISH_VOICE_STREAM_TTS=1          # speak while the model is still writing
-FISH_LATENCY=balanced            # Fish's recommended mode for voice agents
+FISH_LATENCY=balanced            # Fish's recommended mode for voice agents (the voice default)
 FISH_VOICE_SILENCE_FRAMES=25     # end your turn after 0.75 s of silence (default 1.2 s)
 # or, instead of a fixed short silence, let the words decide (Fish ASR):
 # FISH_VOICE_TURN_CHECK=1
@@ -79,7 +79,7 @@ In normal use, scrubbing costs about 50 µs per token. Per-frame mic work stays 
 | Setting | Default | Faster | Trade-off |
 | --- | --- | --- | --- |
 | `FISH_TTS_MODEL` | `s3-pro` | | Already the fastest at the same price. On the voice app's socket the first audio came in about 0.9 s against 1.7 s for `s2.1-pro` at `normal`, and 0.52 s against 0.63 s at `balanced` (nine runs each, 2026-12-02). On a kept socket at `normal`, Fish took a median 0.30 s from the first text to the first audio, 0.55 s on the socket's first reply (six replies, 2026-12-03) |
-| `FISH_LATENCY` | `normal` | `balanced` | Fish quotes about 300 ms against about 500 ms to the first audio; in practice it was 400 ms against 650 to 800 ms. The voice can sound a little less polished |
+| `FISH_LATENCY` | `normal` in the proxy, `balanced` in the voice app | `balanced`, or `low` on `s3-pro` | On `s3-pro`, `normal` sends no audio until the whole first chunk of text is audio: Fish measured 3 to 5 s for a first chunk of 400 to 600 characters. Fish quotes about 300 ms against about 500 ms to the first audio; in practice it was 400 ms against 650 to 800 ms. The voice can sound a little less polished |
 | `FISH_CHUNK_LENGTH` | `200` | `100`–`150` | Smaller chunks start sooner. Fish allows 100 to 300 on the cloud. Prosody across long sentences can suffer. No effect on `s3-pro`, which chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | lower | Allowed range 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` | `24000` | About 45% less audio over the wire. Fish documents no difference in time to first audio |
