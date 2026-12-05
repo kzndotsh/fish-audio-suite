@@ -24,6 +24,7 @@ from typing import Final
 from fish_audio_suite_kit import __version__ as kit_version
 from fish_audio_suite_voice.asr.backends import recogniser_problem
 from fish_audio_suite_voice.asr.turn_stream import RecogniserSettings
+from fish_audio_suite_voice.capture.pcm import SAMPLE_RATE
 from fish_audio_suite_voice.capture.portaudio import parse_device
 from fish_audio_suite_voice.capture.vad import vad_problem
 from fish_audio_suite_voice.cli.console_sink import ConsoleSink, console_print
@@ -499,10 +500,12 @@ def main(argv: list[str] | None = None) -> int:
 def _record_room_tone(path: Path, c: VoiceCliConfig) -> int:
     """Record the room's own quiet for room tone, and say how to use it."""
     console_print(f"recording 30 s of room tone to {path}: stay silent until it ends")
+    device = parse_device(c.device)
     try:
-        level_db = record_room_tone(
-            path, sample_rate=c.tts.sample_rate, device=parse_device(c.device)
-        )
+        try:
+            level_db = record_room_tone(path, sample_rate=c.tts.sample_rate, device=device)
+        except Exception:  # noqa: BLE001 - some mics refuse the playback rate; the session's works
+            level_db = record_room_tone(path, sample_rate=SAMPLE_RATE, device=device)
     except KeyboardInterrupt:
         return _quit_line()
     except Exception as exc:  # noqa: BLE001 - any recording failure is reported, not raised

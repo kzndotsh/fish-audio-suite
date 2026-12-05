@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+import wave
 from contextlib import AsyncExitStack
 from dataclasses import replace
 from pathlib import Path
@@ -286,7 +287,13 @@ async def _session(
         if (stt_turns := open_shared_turns(ctx)) is not None:
             stack.push_async_callback(stt_turns.close)
             ctx = replace(ctx, stt_turns=stt_turns)
-        if (line := _room_tone_line(ctx)) is not None:
+        try:
+            line = _room_tone_line(ctx)
+        except (OSError, EOFError, ValueError, wave.Error) as exc:
+            file = c.room_tone.file
+            warn(f"fish-voice: cannot use FISH_VOICE_ROOM_TONE_FILE={file}: {exc}")
+            return ExitCode.FATAL
+        if line is not None:
             try:
                 stack.enter_context(line)
             except PortAudioMissingError as exc:

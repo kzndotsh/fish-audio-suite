@@ -245,7 +245,9 @@ class RoomTone:
         fades = np.sin(np.pi / 2 * np.linspace(self._fade, fade_end, count, endpoint=False))
         self._fade = fade_end
         target, ramp_s = self._level_target(reply_playing)
-        delta = seconds / ramp_s * max(1.0, target, self._level)
+        # A whole ramp covers the distance from the steady level to the target.
+        span = max(abs(target - 1.0), abs(self._level - 1.0), 1e-9)
+        delta = seconds / ramp_s * span
         level_end = (
             min(target, self._level + delta)
             if target > self._level

@@ -320,7 +320,8 @@ class SounddeviceSink(_Played):
         if self._line is not None:
             # The session's line is already open and the echo canceller already knows it.
             self._stream = self._line
-            self.output_latency_s = self._line.output_latency_s
+            # A reply slice waits in the line's queue and then in the device buffer.
+            self.output_latency_s = self._line.output_latency_s + self._line.queue_s
             # The line marks the reply as its samples reach the speaker.
             self._line.begin_reply(self._reply_mark)
             return
@@ -371,7 +372,10 @@ class SounddeviceSink(_Played):
             before = time.perf_counter()
             if self._line is not None:
                 # The line mixes room tone under the slice and taps the mix for the AEC.
-                underflowed = self._line.write_reply(piece)
+                queued, underflowed = self._line.write_reply(piece)
+                if not queued:  # a cut came first: the slice is never heard
+                    self._odd = b""
+                    return
             else:
                 # Tap before the blocking DAC write so AEC has far-end while this slice plays.
                 if self._aec is not None:

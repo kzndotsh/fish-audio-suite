@@ -95,6 +95,14 @@ def test_the_lift_raises_the_bed_only_while_a_reply_plays() -> None:
     assert _rms(back[RATE // 2 :]) == pytest.approx(steady, rel=0.15)
 
 
+def test_the_lift_takes_its_whole_ramp() -> None:
+    tone = _faded_in(RoomToneTune(enabled=True, lift_db=6.0))
+    step = RATE // 100
+    steady = _rms(tone.next(step))
+    halfway = [tone.next(step, reply_playing=True) for _ in range(5)]  # 50 ms of a 100 ms ramp
+    assert _rms(halfway[-1]) / steady < 10 ** (6 / 20) * 0.9  # not at the full lift yet
+
+
 def test_the_dip_lowers_the_bed_only_after_a_long_silence() -> None:
     tone = _faded_in(RoomToneTune(enabled=True, dip_db=6.0, dip_after_s=2.0))
     early = _rms(_run(tone, 1.0))
@@ -170,6 +178,8 @@ def test_a_recording_too_short_to_loop_is_refused(tmp_path: Path) -> None:
 
 
 def test_room_tone_settings_are_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    for suffix in ("", "_DB", "_LIFT_DB", "_DIP_DB", "_DIP_AFTER", "_FILE"):
+        monkeypatch.delenv(f"FISH_VOICE_ROOM_TONE{suffix}", raising=False)
     assert RoomToneTune.from_env() == RoomToneTune()  # off, -66 dBFS, steady
     monkeypatch.setenv("FISH_VOICE_ROOM_TONE", "1")
     monkeypatch.setenv("FISH_VOICE_ROOM_TONE_DB", "-60")
@@ -309,7 +319,7 @@ def test_a_write_waiting_on_a_full_queue_gives_up_at_a_cut() -> None:
     line, _streams = _line()
     line.begin_reply()
     slice_ = b"\x00\x10" * 441
-    while line.write_reply(slice_) is False and line._queued < RATE * 0.12 * 2:  # pyright: ignore[reportPrivateUsage]
+    while line.write_reply(slice_)[0] and line._queued < RATE * 0.12 * 2:  # pyright: ignore[reportPrivateUsage]
         pass  # fill the queue to its limit
     waiting = threading.Thread(target=line.write_reply, args=(slice_,))
     waiting.start()
@@ -319,12 +329,31 @@ def test_a_write_waiting_on_a_full_queue_gives_up_at_a_cut() -> None:
     assert not waiting.is_alive()
 
 
+def test_a_slice_dropped_by_a_cut_is_not_counted_as_played() -> None:
+    line, _streams = _line()
+    sink = SounddeviceSink(line=line)
+    sink.start()
+    line.end_reply(kill=True)  # a cut lands while the reply thread is about to write
+    original = line.write_reply
+    line.write_reply = lambda pcm: (False, False)  # type: ignore[method-assign]
+    sink.write(b"\x00\x10" * 441)
+    line.write_reply = original  # type: ignore[method-assign]
+    assert sink.bytes_played() == 0
+
+
+def test_the_reply_sink_counts_the_queue_in_its_latency() -> None:
+    line, _streams = _line()
+    sink = SounddeviceSink(line=line)
+    sink.start()
+    assert sink.output_latency_s == pytest.approx(line.output_latency_s + line.queue_s)
+
+
 def test_an_underflow_is_reported_by_the_next_write() -> None:
     line, (stream,) = _line()
     line.begin_reply()
     stream.pull(underflow=True)
-    assert line.write_reply(b"\x00\x10" * 441) is True
-    assert line.write_reply(b"\x00\x10" * 441) is False
+    assert line.write_reply(b"\x00\x10" * 441) == (True, True)
+    assert line.write_reply(b"\x00\x10" * 441) == (True, False)
 
 
 def test_closing_fades_the_bed_out_before_stopping() -> None:
@@ -377,6 +406,17 @@ def test_a_recording_of_the_room_is_written_as_a_loopable_wav(
         assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, RATE)
     tone = _faded_in(RoomToneTune(enabled=True, file=str(path)))
     assert _rms(_run(tone, 1.0)) == pytest.approx(level_rms(-66.0), rel=0.2)
+
+
+def test_a_room_tone_file_that_cannot_be_read_ends_the_session_cleanly(tmp_path: Path) -> None:
+    ctx = make_ctx()
+    bad = replace(
+        ctx.config,
+        playback="sounddevice",
+        room_tone=RoomToneTune(enabled=True, file=str(tmp_path / "missing.wav")),
+    )
+    with pytest.raises(FileNotFoundError):
+        duplex._room_tone_line(replace(ctx, config=bad))  # pyright: ignore[reportPrivateUsage]
 
 
 def test_a_session_opens_a_line_only_for_room_tone_on_the_speaker(

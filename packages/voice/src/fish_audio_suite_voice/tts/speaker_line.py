@@ -182,7 +182,7 @@ class SpeakerLine:
             self._reply_on = True
             self._mark = mark
 
-    def write_reply(self, pcm: bytes) -> bool:
+    def write_reply(self, pcm: bytes) -> tuple[bool, bool]:
         """Queue one slice of reply PCM, waiting while the queue is full.
 
         Parameters
@@ -192,8 +192,9 @@ class SpeakerLine:
 
         Returns
         -------
-        bool
-            True when the device ran dry since the last write, as PortAudio reports.
+        tuple[bool, bool]
+            Whether the slice was queued (False when a cut or a close came first), and
+            whether the device ran dry since the last write, as PortAudio reports.
         """
         limit = round(self.sample_rate * _QUEUE_S) * SAMPLE_BYTES
         with self._room:
@@ -201,11 +202,16 @@ class SpeakerLine:
             while self._queued >= limit and self._cut == cut and self._stream is not None:
                 self._room.wait(timeout=_QUEUE_S)
             if self._cut != cut or self._stream is None:
-                return False
+                return False, False
             self._queue.append(pcm)
             self._queued += len(pcm)
         underflowed, self._underflowed = self._underflowed, False
-        return underflowed
+        return True, underflowed
+
+    @property
+    def queue_s(self) -> float:
+        """Seconds of reply audio the queue holds ahead of the device when it is full."""
+        return _QUEUE_S
 
     def end_reply(self, *, kill: bool = False) -> None:
         """End a reply once it is heard or, with ``kill``, at once, fading out what is queued.
