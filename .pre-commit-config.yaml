@@ -2,6 +2,10 @@
 # type check and the tests stay in `just check` because they need the full env.
 # Revisions are commit hashes, like the GitHub Actions pins. Refresh them with
 # `uvx pre-commit autoupdate --freeze`.
+# `pre-commit install` sets up both git hooks. Every hook runs before the commit, except
+# the commit message check, which runs once the message is written.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
@@ -26,3 +30,12 @@ repos:
       # Fails when a pyproject changed and uv.lock was not regenerated.
       - id: uv-lock
         args: [--check]
+  - repo: local
+    hooks:
+      # The check CI runs on every commit of a pull request, on the message as it is
+      # written, so a bad subject never needs a rebase. Standard library only.
+      - id: commit-subject
+        name: commit subject is a Conventional Commit
+        entry: python3 scripts/check_commits.py --message-file
+        language: system
+        stages: [commit-msg]

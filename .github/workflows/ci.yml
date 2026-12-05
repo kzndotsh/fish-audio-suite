@@ -188,8 +188,8 @@ jobs:
         shell: bash
         run: uv cache prune --ci
   commits:
-    # just release-prep drafts the changelog from commit subjects, so one that is not a
-    # Conventional Commit would drop out of the release notes. Pull requests only: main
+    # just release-prep drafts the changelog from commit subjects and the release notes list
+    # pull request titles, so each must be a Conventional Commit. Pull requests only: main
     # gets these commits through them.
     name: Commit messages
     needs: changes
@@ -208,6 +208,12 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
         run: python3 scripts/check_commits.py "$BASE"
+      - name: Check the pull request title
+        # GitHub's generated release notes list pull request titles. Editing only the
+        # title starts no run, so a renamed title is checked on the next push.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_commits.py --title "$TITLE"
   workflows:
     name: Workflow lint
     needs: changes

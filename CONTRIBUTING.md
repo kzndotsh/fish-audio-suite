@@ -39,7 +39,7 @@ the tests through `just cov`, which adds branch coverage and the CI floors and s
 tests over every CPU (`-n auto`, pytest-xdist), as CI does.
 
 `just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `uvx pre-commit install`
-runs the fast checks on every commit.
+runs the fast checks on every commit and checks each commit message as you write it.
 
 CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
 layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
@@ -241,7 +241,8 @@ repository the commit changes, and the changelog prints it before the subject:
 | `deps` | Dependency updates, as Dependabot titles them |
 
 Leave the scope off for work across several of these. CI rejects any other scope, so a
-typo never reaches the release notes. Keep the subject imperative and
+typo never reaches the release notes. CI checks the pull request title the same way,
+since the release notes list it; after renaming one, push to check it again. Keep the subject imperative and
 under about 72 characters, and explain why in the body, not which files changed.
 Title the pull request the same way. One reviewable concern per commit.
 
