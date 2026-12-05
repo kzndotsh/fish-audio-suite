@@ -377,4 +377,5 @@ class FishSpeaker:
             config=_sdk_config(tune, sink_format(sink), model),
             fade_ms=tune.fade_ms,
             loudness_db=tune.loudness_db,
+            call_character=tune.call_character,
         )

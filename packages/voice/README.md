@@ -381,7 +381,7 @@ What happens, and what leaves your machine:
 
 ### Sounding more human (opt in)
 
-Four settings, each off by default, so nothing changes until you turn one on.
+Five settings, each off by default, so nothing changes until you turn one on.
 
 **End-of-turn check** (`FISH_VOICE_TURN_CHECK=1`, Fish speech recognition only). The Fish path waits
 `FISH_VOICE_SILENCE_FRAMES` (1.2 s) of quiet before every reply, because a shorter wait cuts you off
@@ -454,6 +454,19 @@ call, under the replies and in every pause, at `FISH_VOICE_ROOM_TONE_DB` (-66 dB
   reach the mic's speech floor is warned about at the start.
 - The level meter shows only the reply.
 - It applies to the speaker sink only. Files, stdout and mpv get the reply alone.
+
+**Call character** (`FISH_VOICE_CALL_CHARACTER=light`, `medium` or `strong`). Fish's voice is clean and
+dry, like a studio recording. Someone on Discord, Zoom or FaceTime sounds like they are somewhere.
+This gives each reply three light touches, in this order, after the sentence fades and before loudness:
+
+- Everything under about 80 Hz is removed, as a call app's mic chain does.
+- A few faint early reflections of a small room (3 to 20 ms, no reverb tail), so the voice sounds placed.
+- Gentle soft-knee levelling (about 1.6:1 to 2.6:1), so quiet syllables come up a little, as call
+  apps' gain control does. Part of the level it takes is given back, and a loudness target still holds.
+
+It never narrows the voice to a telephone band and adds no codec damage: the voice stays wideband and
+clear. It pairs with room tone: room tone fills the gaps, call character places the voice. PCM only;
+mpv plays mp3 and is left alone.
 
 ## Extras
 
@@ -585,6 +598,7 @@ Sounding more human. All off by default. See [Sounding more human](#sounding-mor
 | `FISH_VOICE_TURN_EXTENSIONS` | `1` | Continuations one turn may have, 1 or 2 |
 | `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish ASR puts in its text |
 | `FISH_VOICE_NORMALIZE_LOUDNESS` | off | Bring each reply to a steady level, with a soft limiter, before it plays |
+| `FISH_VOICE_CALL_CHARACTER` | `off` | Make each reply sound like a person on a VoIP call: `light`, `medium` or `strong` |
 | `FISH_VOICE_ROOM_TONE` | off | A quiet bed of room sound under the whole call, on the speaker sink only |
 | `FISH_VOICE_ROOM_TONE_DB` | `-66` | Its level in dB below full scale, -80 to -35 |
 | `FISH_VOICE_ROOM_TONE_LIFT_DB` | `0` | How much it rises while a reply plays, 0 to 6. 0 keeps it steady |
