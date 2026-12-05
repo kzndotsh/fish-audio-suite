@@ -199,7 +199,7 @@ turn summary since you stopped 1.54s · first audio 1.18s · asr 0.15s · ttft 0
 - **tts first audio:** from the start of the TTS turn (which opens the Fish socket unless one is kept from the last turn) to the first audio, so it includes waiting for the LLM. Fish's own delay is the gap between `tts_first_text` and `tts_first_audio` on the `turn timing` line (in `--trace`).
 - **total:** until the reply finished playing.
 
-The `turn timing` line (`--debug`) also has:
+The `turn timing` line (`--trace`) also has:
 
 - **since_stop:** the turn gap above, in milliseconds.
 - **first_chunk:** the characters of text Fish had been sent when its first audio arrived: what it had to speak before it could start. A long first chunk is a slow first audio.

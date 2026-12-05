@@ -42,8 +42,9 @@ class HeardLine:
     started: float = 0.0
     trace_id: str | None = None
     code: ExitCode = ExitCode.OK
-    # The silence waited out after the last word: 0 when a streaming recogniser ended the
-    # turn, None when the line did not come from speech.
+    # The silence waited out after the last word. 0 for every streamed turn, whose wait is
+    # inside asr_ms. None when no clip's end silence was timed: a typed line, or words
+    # heard over a reply and read afterwards.
     end_wait_ms: float | None = None
     # How Fish heard the voice (``laughter``, ``tired``). Only set with ``FISH_VOICE_HEAR_TONE``,
     # and only the model's request for this turn sees it.

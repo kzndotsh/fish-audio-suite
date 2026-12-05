@@ -41,9 +41,9 @@ class LatencySnapshot:
         the speaker. It does not count the silence the listener waited out first.
     end_wait_ms : float or None
         The silence the listener waited out after the last word before it sent the
-        utterance. 0 when a streaming recogniser (Fish realtime) decided the end itself:
-        its wait is inside ``asr_ms``, which starts at the last voiced audio. None when
-        the turn did not start from speech, such as a typed line.
+        utterance. 0 for every streamed turn (Fish realtime): its wait is inside
+        ``asr_ms``, which starts at the last voiced audio. None when no clip's end silence
+        was timed, such as a typed line or words heard over a reply.
     output_ms : float
         The speaker's device buffer: how long the first audio waited after it was
         written before it could be heard.

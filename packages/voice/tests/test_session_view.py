@@ -165,6 +165,30 @@ def test_a_turns_wait_is_split_into_asr_llm_and_the_rest_and_adds_up() -> None:
     assert sum(ms for _, ms in timings.stages) == timings.wait_ms
 
 
+def test_the_wait_is_the_whole_turn_gap_with_the_silence_first_and_the_buffer_last() -> None:
+    timings = turn_timings(
+        LatencySnapshot(
+            end_wait_ms=600.0,
+            asr_ms=300.0,
+            llm_first_token_ms=400.0,
+            first_audio_ms=1000.0,
+            output_ms=45.0,
+        )
+    )
+    assert timings is not None
+    assert timings.stages == (
+        ("silence", 600.0),
+        ("asr", 300.0),
+        ("llm", 400.0),
+        ("tts", 300.0),
+        ("buffer", 45.0),
+    )
+    assert timings.wait_ms == 1645.0  # the turn gap, as since_stop_ms reports it
+    streamed = turn_timings(LatencySnapshot(end_wait_ms=0.0, asr_ms=200.0, first_audio_ms=800.0))
+    assert streamed is not None
+    assert "silence" not in dict(streamed.stages)  # the recogniser's wait is inside asr
+
+
 def test_a_turn_without_asr_or_without_a_wait_is_handled() -> None:
     typed = turn_timings(LatencySnapshot(llm_first_token_ms=400.0, first_audio_ms=900.0))
     assert typed is not None
