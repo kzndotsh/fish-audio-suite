@@ -7,7 +7,7 @@ r"""Check that commit subjects follow Conventional Commits with a known scope.
 `just release-prep` drafts the changelog from commit subjects, and GitHub's generated
 release notes list pull request titles, so one that does not parse drops out of the notes
 or reads wrong in them. CI checks every commit and the title of each pull request; the
-pre-commit `commit-msg` hook checks each message as it is written. Merge commits are
+`commit-msg` hook in lefthook.yml checks each message as it is written. Merge commits are
 skipped: GitHub writes their subjects.
 """
 

@@ -38,8 +38,9 @@ module goes in the lowest layer it fits.
 the tests through `just cov`, which adds branch coverage and the CI floors and spreads the
 tests over every CPU (`-n auto`, pytest-xdist), as CI does.
 
-`just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `uvx pre-commit install`
-runs the fast checks on every commit and checks each commit message as you write it.
+`just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `just hooks`
+installs the git hooks in `lefthook.yml`: ruff on the staged files at each commit, the
+commit message check as you write it, and `just check` before each push.
 
 CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
 layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on

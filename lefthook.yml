@@ -1,0 +1,41 @@
+# Local git hooks: `just hooks` (or `uv run lefthook install`) installs them.
+# They run the repo's own tools through uv, so a hook and CI use the same versions.
+# Commits stay fast: lint and format on the staged files only. The full gate runs on
+# push and in CI either way. Personal overrides, such as skipping the push gate, go in
+# lefthook-local.yml, which git ignores. `git commit --no-verify` skips them once.
+
+min_version: 2.0.0
+
+pre-commit:
+  parallel: true
+  skip:
+    - merge
+    - rebase
+  commands:
+    ruff-format:
+      glob: "*.py"
+      run: uv run ruff format {staged_files}
+      stage_fixed: true
+    ruff-check:
+      glob: "*.py"
+      run: uv run ruff check {staged_files}
+    uv-lock:
+      # A pyproject changed without regenerating uv.lock.
+      glob: ["pyproject.toml", "**/pyproject.toml", "uv.lock"]
+      run: uv lock --check
+
+commit-msg:
+  commands:
+    # The check CI runs on every commit of a pull request, on the message as it is
+    # written, so a bad subject never needs a rebase.
+    conventional-commit:
+      run: python3 scripts/check_commits.py --message-file {1}
+
+pre-push:
+  skip:
+    - merge
+    - rebase
+  commands:
+    check:
+      # Every Python gate, about a minute: types and tests fail here, not in CI.
+      run: just check
