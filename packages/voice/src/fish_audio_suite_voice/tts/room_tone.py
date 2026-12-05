@@ -52,6 +52,8 @@ _FILTER_FRAME: Final = 32_768
 # How much the level wanders, and how slowly, so it never sounds like static. One cycle
 # per loop keeps the loop seamless.
 _DRIFT_DEPTH: Final = 0.12
+# A recording may hold digital silence this long at most: longer plays as a dropout.
+_MAX_GAP_S: Final = 0.05
 # A recording's loop point is crossfaded over this long.
 _SEAM_MS: Final = 50.0
 # How fast the level follows a change: the speaking lift is quick, the long-gap dip slow.
@@ -131,6 +133,16 @@ def _room_band(samples: NDArray[np.float64], sample_rate: int) -> NDArray[np.flo
     return out[size : size + samples.size]
 
 
+def _refuse_gaps(samples: NDArray[np.float64], sample_rate: int, path: Path) -> None:
+    """Refuse a recording with a stretch of digital silence, which would play as a dropout."""
+    silent = np.concatenate([[False], samples == 0, [False]])
+    edges = np.flatnonzero(np.diff(silent.astype(np.int8)))
+    longest = int((edges[1::2] - edges[::2]).max()) if edges.size else 0
+    if longest > sample_rate * _MAX_GAP_S:
+        msg = f"{path} has {longest / sample_rate:.1f} s of digital silence; record the room again"
+        raise ValueError(msg)
+
+
 def _recorded(path: Path, sample_rate: int) -> NDArray[np.float64]:
     """Load a recording as mono at ``sample_rate``, crossfade its loop point, scale to RMS 1."""
     with wave.open(str(path.expanduser()), "rb") as wav:
@@ -146,6 +158,7 @@ def _recorded(path: Path, sample_rate: int) -> NDArray[np.float64]:
         samples = np.interp(
             np.linspace(0, samples.size, target, endpoint=False), np.arange(samples.size), samples
         )
+    _refuse_gaps(samples, sample_rate, path)
     samples = _room_band(samples, sample_rate)
     seam = round(sample_rate * _SEAM_MS / MS_PER_S)
     if samples.size <= 2 * seam:

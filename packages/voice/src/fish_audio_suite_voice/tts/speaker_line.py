@@ -167,7 +167,9 @@ class SpeakerLine:
             # These samples are heard once the device's own buffer has played out.
             mark.note(len(reply) / SAMPLE_BYTES / self.sample_rate + self.output_latency_s)
         padded = reply + bytes(size - len(reply))
-        block = mix(padded, self.tone.next(frames, reply_playing=playing))
+        # Lift the bed only under reply audio this block actually plays, so a reply that
+        # stalls neither lifts the bed nor holds off the long-gap dip.
+        block = mix(padded, self.tone.next(frames, reply_playing=playing and bool(reply)))
         outdata[:] = block
         if self._aec is not None:
             self._aec.tap_playback(block, self.sample_rate)

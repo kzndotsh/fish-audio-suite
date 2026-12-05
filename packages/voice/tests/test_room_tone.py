@@ -171,6 +171,15 @@ def test_the_generated_bed_follows_a_measured_quiet_room() -> None:
     assert octave(16000) - octave(8000) > -4.0
 
 
+def test_a_recording_with_a_stretch_of_digital_silence_is_refused(tmp_path: Path) -> None:
+    rng = np.random.default_rng(4)
+    take = rng.normal(0, 200, RATE * 3)
+    take[RATE : RATE * 2] = 0  # a second of dropout in the middle
+    path = _wav(tmp_path / "gap.wav", take, rate=RATE)
+    with pytest.raises(ValueError, match="digital silence"):
+        RoomTone(RoomToneTune(enabled=True, file=str(path)), RATE)
+
+
 def test_a_recording_too_short_to_loop_is_refused(tmp_path: Path) -> None:
     path = _wav(tmp_path / "blip.wav", np.ones(100) * 1000)
     with pytest.raises(ValueError, match="too short"):
@@ -406,6 +415,16 @@ def test_closing_fades_the_bed_out_before_stopping() -> None:
     pulls.join()
     assert line.tone.silent
     assert stream.stopped
+
+
+def test_a_stalled_reply_does_not_lift_the_bed() -> None:
+    line, (stream,) = _line()
+    line.tone.tune = RoomToneTune(enabled=True, lift_db=6.0)
+    stream.pull_s(0.5)
+    steady = _rms(_pcm(stream.pull_s(0.3)))
+    line.begin_reply()  # the reply has started, but none of its audio has arrived
+    stalled = _rms(_pcm(stream.pull_s(0.3)))
+    assert stalled == pytest.approx(steady, rel=0.25)
 
 
 def test_the_bed_alone_never_marks_the_reply_as_playing() -> None:
