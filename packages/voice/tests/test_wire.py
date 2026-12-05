@@ -712,24 +712,25 @@ def test_a_cancelled_turn_closes_the_client_and_never_acloses_the_websocket_iter
     assert websocket.aclosed is False
 
 
-class _SpeaksAfterTheFirstFlush:
-    """A Fish socket that reads text until the first flush, as Fish does, then speaks."""
+class _SpeaksAfterTheFirstSentence:
+    """A Fish socket that starts speaking once it has the first text, before the rest arrives."""
 
     def __init__(self) -> None:
         self.before_audio = ""
+        self.after_audio = ""
 
     def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
         del spec
 
         async def audio() -> AsyncIterator[bytes]:
             async for event in events:
-                if isinstance(event, FlushEvent):
-                    break
                 if isinstance(event, TextEvent):
                     self.before_audio += event.text
+                    break
             yield b"\x01\x02" * 8
-            async for _rest in events:
-                pass
+            async for event in events:
+                if isinstance(event, TextEvent):
+                    self.after_audio += event.text
 
         return audio()
 
@@ -737,13 +738,14 @@ class _SpeaksAfterTheFirstFlush:
         return None
 
 
-def test_the_result_counts_the_text_fish_had_before_its_first_audio() -> None:
+def test_the_result_counts_only_the_text_fish_had_before_its_first_audio() -> None:
     run, sink = make_run()
-    socket = _SpeaksAfterTheFirstFlush()
+    socket = _SpeaksAfterTheFirstSentence()
     text = WholeText("Hello there. How are you today?", 40, CueStyle())
     result = asyncio.run(run_turn(run.spec, text, sink, threading.Event(), socket=socket))
-    assert socket.before_audio
-    assert result.first_chunk_chars == len(socket.before_audio)
+    assert socket.before_audio == "Hello there. "
+    assert socket.after_audio  # more text was sent once the audio had started
+    assert result.first_chunk_chars == len("Hello there. ")
 
 
 def test_a_turn_with_no_audio_has_no_first_chunk() -> None:
