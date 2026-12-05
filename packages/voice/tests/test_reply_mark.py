@@ -50,3 +50,18 @@ def test_a_fresh_mark_is_not_playing_even_right_after_the_clock_starts(
 ) -> None:
     monkeypatch.setattr(reply_mark.time, "monotonic", lambda: 0.1)
     assert not ReplyMark().playing()
+
+
+def test_the_sink_marks_a_slice_as_playing_until_it_leaves_the_device_buffer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [50.0]
+    monkeypatch.setattr(reply_mark.time, "monotonic", lambda: now[0])
+    mark = ReplyMark()
+    stream = FakeOutputStream(latency=0.2)
+    sink = open_sounddevice_sink(monkeypatch, stream, reply_mark=mark)
+    sink.write(b"\x00\x10" * 441)  # one 10 ms slice at 44.1 kHz
+    now[0] = 50.15  # past the slice itself, but it is still in the 0.2 s buffer
+    assert mark.playing(0.0)
+    now[0] = 50.25
+    assert not mark.playing(0.0)

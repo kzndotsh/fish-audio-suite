@@ -348,7 +348,9 @@ class SounddeviceSink(_Played):
                 return
             piece = raw if self._duck is None else self._duck.apply(raw)
             if self._reply_mark is not None:
-                self._reply_mark.note(len(piece) / SAMPLE_BYTES / self.sample_rate)
+                # The slice is heard only after what the device buffer already holds.
+                seconds = len(piece) / SAMPLE_BYTES / self.sample_rate
+                self._reply_mark.note(seconds + self.output_latency_s)
             # Tap before the blocking DAC write so AEC has far-end while this slice plays.
             if self._aec is not None:
                 self._aec.tap_playback(piece, self.sample_rate)
