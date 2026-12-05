@@ -367,9 +367,10 @@ def test_a_timeout_around_a_turn_is_not_swallowed() -> None:
         written = asyncio.Event()
         sink = _SignallingSink(asyncio.get_running_loop(), written)
         sinks.append(sink)
-        # The deadline falls once the first chunk is played, not at a fixed time, so a
-        # slow runner cannot hit it before the chunk.
-        async with asyncio.timeout(None) as deadline:
+        # The deadline moves to the moment the first chunk is played, so a slow runner
+        # cannot hit it before the chunk. The 10 s ceiling only ends a turn that never
+        # plays one, which then fails on the chunks below instead of hanging.
+        async with asyncio.timeout(10) as deadline:
 
             async def expire_after_first_chunk() -> None:
                 await written.wait()
