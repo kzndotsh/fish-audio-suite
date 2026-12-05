@@ -25,6 +25,7 @@ from fish_audio_suite_voice.session.events import ChatShown
 from fish_audio_suite_voice.session.signals import DuplexSession
 from fish_audio_suite_voice.tts.played_text import Unheard
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
+from fish_audio_suite_voice.tts.speaker_line import SpeakerLine
 
 __all__ = [
     "CarryOver",
@@ -213,6 +214,9 @@ class DuplexContext:
     stt_turns : SharedTurns or None
         The streaming recogniser's connection kept open across turns, for one that keeps it
         (``Recogniser.shared``). None opens a connection for each turn, or hears no stream.
+    speaker_line : SpeakerLine or None
+        The speaker output kept open for the session with room tone under it, when room tone
+        is on. None opens an output for each reply.
     """
 
     config: VoiceCliConfig
@@ -223,6 +227,7 @@ class DuplexContext:
     asr_http: httpx.AsyncClient
     sink_latency: SinkLatency
     stt_turns: SharedTurns | None = None
+    speaker_line: SpeakerLine | None = None
 
 
 def chat_file(

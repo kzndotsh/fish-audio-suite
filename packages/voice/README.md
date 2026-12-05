@@ -381,7 +381,7 @@ What happens, and what leaves your machine:
 
 ### Sounding more human (opt in)
 
-Three settings, each off by default, so nothing changes until you turn one on.
+Four settings, each off by default, so nothing changes until you turn one on.
 
 **End-of-turn check** (`FISH_VOICE_TURN_CHECK=1`, Fish speech recognition only). The Fish path waits
 `FISH_VOICE_SILENCE_FRAMES` (1.2 s) of quiet before every reply, because a shorter wait cuts you off
@@ -429,6 +429,31 @@ arrives and brings it to `FISH_VOICE_LOUDNESS_TARGET_DB` (-18 dBFS while speakin
   what the speaker plays. It does not touch your system volume and adds no delay.
 - It applies to PCM playback (the default speakers). mpv plays mp3 and is left alone.
 
+**Room tone** (`FISH_VOICE_ROOM_TONE=1`). On a real call the line is never silent: an open mic always
+carries a little room. Here the speaker otherwise plays true silence before, between and after replies,
+which sounds like the line dropped. With room tone on, a quiet bed of soft room air plays for the whole
+call, under the replies and in every pause, at `FISH_VOICE_ROOM_TONE_DB` (-66 dBFS, the level of a measured quiet room).
+
+- No file is needed. The bed is generated, shaped on a measured quiet room: a gentle fall of about
+  2.4 dB an octave, darker above about 1.2 kHz, over a faint hiss floor, with a slow drift.
+- To use a room of your own instead, run `fish-voice --record-room-tone room.wav`, stay silent for 30
+  seconds, and set `FISH_VOICE_ROOM_TONE_FILE=room.wav`. It loops with a crossfaded seam at
+  `FISH_VOICE_ROOM_TONE_DB`, whatever level it was recorded at. Everything under 80 Hz and the mains
+  hum are cut first: a desk recording is often mostly fan or building rumble, which would otherwise
+  set the level and leave the audible room far too quiet.
+- The speaker output stays open for the session instead of opening for each reply. PortAudio asks for
+  each block through a callback, which mixes the bed with any reply audio waiting in a short queue, so
+  nothing on a Python thread has to keep the speaker fed. The bed fills the wait before a reply too.
+- It fades in and out on an equal-power curve. Interrupting a reply empties its queue at once.
+- The level is steady by default. `FISH_VOICE_ROOM_TONE_LIFT_DB` raises it a little while a reply plays,
+  as an open mic picks up more room, and `FISH_VOICE_ROOM_TONE_DIP_DB` lowers it after
+  `FISH_VOICE_ROOM_TONE_DIP_AFTER` seconds with no reply, as call apps' noise suppression settles.
+- The echo canceller hears the bed with the voice and removes both. Barge-in knows a reply is playing from
+  the reply alone, so the bed never counts as the bot talking. Without echo cancellation, a level that could
+  reach the mic's speech floor is warned about at the start.
+- The level meter shows only the reply.
+- It applies to the speaker sink only. Files, stdout and mpv get the reply alone.
+
 ## Extras
 
 | Extra | Pulls in |
@@ -460,6 +485,7 @@ To compare detectors on your own room and keyboard, record once and play it thro
 | Flag | Does |
 | --- | --- |
 | `--smoke` | Speak one line to a WAV file and exit. Opens no mic and needs no LLM |
+| `--record-room-tone PATH` | Record 30 s of your quiet room from the mic to a WAV for `FISH_VOICE_ROOM_TONE_FILE`, then exit |
 | `--out PATH` | Where `--smoke` writes. Default: a new file in the temp directory |
 | `--playback NAME` | `sounddevice`, `file`, `stdout` or `mpv`. Overrides `FISH_VOICE_PLAYBACK` |
 | `--prompt-file PATH` | A character file. Overrides `FISH_VOICE_SYSTEM_PROMPT_FILE` |
@@ -558,6 +584,12 @@ Sounding more human. All off by default. See [Sounding more human](#sounding-mor
 | `FISH_VOICE_TURN_EXTENSIONS` | `1` | Continuations one turn may have, 1 or 2 |
 | `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish ASR puts in its text |
 | `FISH_VOICE_NORMALIZE_LOUDNESS` | off | Bring each reply to a steady level, with a soft limiter, before it plays |
+| `FISH_VOICE_ROOM_TONE` | off | A quiet bed of room sound under the whole call, on the speaker sink only |
+| `FISH_VOICE_ROOM_TONE_DB` | `-66` | Its level in dB below full scale, -80 to -35 |
+| `FISH_VOICE_ROOM_TONE_LIFT_DB` | `0` | How much it rises while a reply plays, 0 to 6. 0 keeps it steady |
+| `FISH_VOICE_ROOM_TONE_DIP_DB` | `0` | How much it sinks after a long silence, 0 to 12. 0 keeps it steady |
+| `FISH_VOICE_ROOM_TONE_DIP_AFTER` | `6` | Seconds with no reply before the dip, 1 to 60 |
+| `FISH_VOICE_ROOM_TONE_FILE` | unset | A 16-bit WAV to loop instead of the generated bed. `fish-voice --record-room-tone PATH` records one |
 | `FISH_VOICE_LOUDNESS_TARGET_DB` | `-18` | The level, in dB below full scale, that speech is brought to. Read only with `FISH_VOICE_NORMALIZE_LOUDNESS`. -40 to -6 |
 
 Listen and interrupt. Times are approximate at 30 ms frames.

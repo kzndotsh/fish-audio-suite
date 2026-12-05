@@ -373,6 +373,7 @@ def _reply_sink(
         on_played=_HeardReport(c.tts.speed),
         duck=duck,
         reply_mark=mark,
+        line=ctx.speaker_line,
     )
     if isinstance(sink, SounddeviceSink):
         EVENTS.emit(ReplyHeard(0))
