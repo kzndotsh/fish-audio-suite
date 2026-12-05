@@ -14,6 +14,9 @@ uv sync --all-packages --extra cli --group dev --group test
 
 Python 3.12 or newer. Use uv for everything; there is no pip or requirements file.
 
+With Nix, `nix develop` gives a shell with Python 3.12, uv, just and the audio libraries,
+and installs the git hooks the first time. Run the same `uv sync` (or `just sync`) inside it.
+
 ## Run the checks
 
 `just check` runs every Python gate that CI runs. Without `just`, the commands are:
