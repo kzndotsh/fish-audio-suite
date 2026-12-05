@@ -75,7 +75,7 @@ Each release attaches builds for every platform to its [GitHub release](https://
 | `fish-voice-x86_64.AppImage`, `fish-voice-aarch64.AppImage` | The same Linux, as one file | `chmod +x` it, then run it |
 | `fish-voice-macos-arm64.zip`, `fish-voice-macos-x86_64.zip` | macOS on Apple silicon or Intel (Intel has no Silero VAD: `pysilero-vad` publishes no Intel build) | Unzip it, then `./fish-voice/fish-voice` |
 | `fish-voice-windows-x86_64.zip` | Windows (ARM PCs run it under emulation) | Unzip it, then `fish-voice\fish-voice.exe` |
-| `.deb`, `.pkg`, `.msi` | Ubuntu 24.04 x86_64, Apple silicon macOS and Windows x86_64 installers, built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
+| `fish-voice_<version>_amd64.deb`, `fish-voice-macos-arm64.pkg`, `fish-voice-windows-x86_64.msi` | Ubuntu 24.04 x86_64, Apple silicon macOS and Windows x86_64 installers (0.1.0 named them `Fish_Voice-0.1.0.pkg` and so on), built with [Briefcase](https://briefcase.beeware.org) | Install it, then run `fish-voice` |
 
 The builds are not signed yet. macOS blocks a downloaded binary until you clear its quarantine flag (`xattr -dr com.apple.quarantine fish-voice`), and Windows asks before it starts an app from an unknown publisher. NixOS has no `/usr/lib` for them to use, so use the Nix build there.
 

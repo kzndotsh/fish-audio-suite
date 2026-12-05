@@ -382,9 +382,25 @@ jobs:
           merge-multiple: true
       - name: Safe names and checksums
         working-directory: assets
-        # GitHub renames some characters in asset names (the .deb has a "~"). Renaming first
-        # keeps SHA256SUMS, the attestations and the release on the same names.
+        env:
+          TAG: ${{ github.ref_name }}
+        # The installers get names like the binaries' instead of Briefcase's ("Fish
+        # Voice-0.1.0.msi", "fish-voice_0.1.0-1~ubuntu-noble_amd64.deb"); the .deb keeps
+        # Debian's name_version_arch form. Exactly one of each, or the release stops.
+        # GitHub also renames some characters in asset names, so anything else left is made
+        # safe first; that keeps SHA256SUMS, the attestations and the release on one name.
         run: |
+          name_installer() {
+            local found=(*."$1")
+            if [ "${#found[@]}" -ne 1 ] || [ ! -e "${found[0]}" ]; then
+              echo "::error::Expected one .$1 installer, found: ${found[*]}"
+              exit 1
+            fi
+            mv -- "${found[0]}" "$2"
+          }
+          name_installer msi fish-voice-windows-x86_64.msi
+          name_installer pkg fish-voice-macos-arm64.pkg
+          name_installer deb "fish-voice_${TAG#v}_amd64.deb"
           for file in *; do
             safe=$(printf '%s' "$file" | tr -c 'A-Za-z0-9._+-' '_')
             [ "$file" = "$safe" ] || mv -- "$file" "$safe"
