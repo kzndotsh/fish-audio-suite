@@ -29,6 +29,7 @@ __all__ = [
     "DEFAULT_LOUDNESS_TARGET_DB",
     "DEFAULT_ROOM_TONE_DB",
     "CallCharacterAmount",
+    "CallCharacterSetting",
     "RoomToneTune",
     "TtsTune",
 ]
@@ -36,9 +37,18 @@ __all__ = [
 _STOCK: Final = SuiteDefaults()
 # How much the reply is made to sound like a person on a VoIP call (``tts.call_character``).
 CallCharacterAmount = Literal["off", "light", "medium", "strong"]
-CALL_CHARACTERS: Final[tuple[CallCharacterAmount, ...]] = ("off", "light", "medium", "strong")
-_CALL_CHARACTER: Final[ChoiceSetting[CallCharacterAmount]] = ChoiceSetting(
-    "FISH_VOICE_CALL_CHARACTER", "off", CALL_CHARACTERS
+# ``auto`` is light on the speaker, where a person listens as on a call, and off for a file,
+# stdout or mpv, which keep the reply as Fish made it.
+CallCharacterSetting = Literal["auto", "off", "light", "medium", "strong"]
+CALL_CHARACTERS: Final[tuple[CallCharacterSetting, ...]] = (
+    "auto",
+    "off",
+    "light",
+    "medium",
+    "strong",
+)
+_CALL_CHARACTER: Final[ChoiceSetting[CallCharacterSetting]] = ChoiceSetting(
+    "FISH_VOICE_CALL_CHARACTER", "auto", CALL_CHARACTERS
 )
 # A live conversation waits on the first audio, so the voice app does not take the suite's
 # `normal`: on `s3-pro`, `normal` sends nothing until the whole first chunk of text is
@@ -98,9 +108,10 @@ class TtsTune:
     loudness_db : float or None
         The level, in dB below full scale, each reply is brought to while it plays, from -40
         to -6, or None to play it as Fish sends it. PCM only.
-    call_character : {"off", "light", "medium", "strong"}
+    call_character : {"auto", "off", "light", "medium", "strong"}
         How much the reply is made to sound like a person on a VoIP call: a small room,
-        gentle leveling and no rumble. Off by default. PCM only.
+        gentle leveling and no rumble. ``auto``, the default, is light on the speaker and
+        off for every other sink. PCM only.
 
     Raises
     ------
@@ -127,7 +138,7 @@ class TtsTune:
     partial_chars: int = _STOCK.tts_partial_chars
     fade_ms: float = DEFAULT_FADE_MS
     loudness_db: float | None = None
-    call_character: CallCharacterAmount = "off"
+    call_character: CallCharacterSetting = "auto"
 
     def __post_init__(self) -> None:
         """Bring the Fish settings into the ranges Fish accepts, and check the audio ones.

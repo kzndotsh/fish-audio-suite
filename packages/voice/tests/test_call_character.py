@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from fish_audio_suite_voice.tts.audio_chain import AudioChain
 from fish_audio_suite_voice.tts.call_character import CallCharacter
+from fish_audio_suite_voice.tts.playback import FileSink, MpvSink, SounddeviceSink, StdoutSink
+from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.tune import TtsTune
 
 RATE = 44100
@@ -144,7 +148,7 @@ def test_encoded_audio_passes_through_untouched() -> None:
 
 def test_the_setting_is_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FISH_VOICE_CALL_CHARACTER", raising=False)
-    assert TtsTune.from_env().call_character == "off"
+    assert TtsTune.from_env().call_character == "auto"
     monkeypatch.setenv("FISH_VOICE_CALL_CHARACTER", "Medium")
     assert TtsTune.from_env().call_character == "medium"
     with pytest.raises(ValueError, match="call_character"):
@@ -159,3 +163,17 @@ def test_the_first_gain_reduction_ramps_instead_of_stepping() -> None:
     out = _float(CallCharacter(RATE, "strong").process(_pcm(loud)))
     # A gain step on a 20000-high sine kinks the waveform by thousands; a ramp barely does.
     assert np.abs(np.diff(out[: RATE // 20], n=2)).max() < 2000
+
+
+def test_auto_is_light_on_the_speaker_and_off_everywhere_else() -> None:
+    def amount(tune: TtsTune, sink: object) -> str:
+        speaker = FishSpeaker(api_key="k", voice_id="v", tune=tune)
+        return speaker._spec(sink, None).call_character  # type: ignore[arg-type]
+
+    auto = TtsTune()
+    assert amount(auto, SounddeviceSink()) == "light"
+    for sink in (StdoutSink(), FileSink(Path("x.wav")), MpvSink()):
+        assert amount(auto, sink) == "off"
+    # A chosen amount applies to every sink.
+    assert amount(TtsTune(call_character="medium"), StdoutSink()) == "medium"
+    assert amount(TtsTune(call_character="off"), SounddeviceSink()) == "off"

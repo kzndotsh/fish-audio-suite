@@ -26,9 +26,9 @@ from fish_audio_suite_kit import (
 from fish_audio_suite_voice.logutil.debug import warn
 from fish_audio_suite_voice.session.cancel import is_cancel_noise
 from fish_audio_suite_voice.tts.live_socket import FishLink, socket_key
-from fish_audio_suite_voice.tts.playback import PlaybackSink, sink_format
+from fish_audio_suite_voice.tts.playback import PlaybackSink, SounddeviceSink, sink_format
 from fish_audio_suite_voice.tts.text import WholeText, delta_events
-from fish_audio_suite_voice.tts.tune import TtsTune
+from fish_audio_suite_voice.tts.tune import CallCharacterAmount, TtsTune
 from fish_audio_suite_voice.tts.turn import call_on_tts_loop, run_on_tts_loop, run_turn
 from fish_audio_suite_voice.tts.websocket import TtsResult, TurnSpec
 
@@ -104,6 +104,13 @@ def _quiet_result(cancelled: bool) -> TtsResult:
         tts_first_audio_ms=None,
         tts_first_text_ms=None,
     )
+
+
+def _call_character(tune: TtsTune, sink: PlaybackSink) -> CallCharacterAmount:
+    """Pick the amount for this sink: ``auto`` is light on the speaker and off elsewhere."""
+    if tune.call_character != "auto":
+        return tune.call_character
+    return "light" if isinstance(sink, SounddeviceSink) else "off"
 
 
 @dataclass(kw_only=True, eq=False)
@@ -377,5 +384,5 @@ class FishSpeaker:
             config=_sdk_config(tune, sink_format(sink), model),
             fade_ms=tune.fade_ms,
             loudness_db=tune.loudness_db,
-            call_character=tune.call_character,
+            call_character=_call_character(tune, sink),
         )
