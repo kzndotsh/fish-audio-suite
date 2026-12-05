@@ -121,12 +121,17 @@ def _ctx_with(reply: str, asked: str) -> tuple[DuplexContext, list[str]]:
 def test_a_confirmed_turn_uses_the_reply_that_was_already_being_written() -> None:
     async def run() -> tuple[str, list[str]]:
         ctx, calls = _ctx_with("Hi back.", "hello there")
-        ctx.chat.speculation = Speculation(ctx.chat.backend, ctx.chat.messages(), "Hello there.")
+        ahead = Speculation(ctx.chat.backend, ctx.chat.messages(), "Hello there.")
+        ahead.started -= 0.5  # asked for half a second before the turn is confirmed
+        ctx.chat.speculation = ahead
         await asyncio.sleep(0.01)
         reply, _ = await collect_reply(
             ctx.chat, llm_cancel=asyncio.Event(), trace_id=None, started=0.0
         )
         assert ctx.chat.speculation is None
+        lead = ctx.chat.speculation_lead_ms
+        assert lead is not None
+        assert lead >= 500
         return reply, calls
 
     reply, calls = asyncio.run(run())
@@ -142,6 +147,7 @@ def test_when_the_words_changed_the_reply_is_asked_for_again() -> None:
         reply, _ = await collect_reply(
             ctx.chat, llm_cancel=asyncio.Event(), trace_id=None, started=0.0
         )
+        assert ctx.chat.speculation_lead_ms is None  # not used, so no head start
         return reply, calls
 
     reply, calls = asyncio.run(run())

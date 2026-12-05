@@ -10,6 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from real_mic import BLOCK_S, QUIET_BELOW, RMS, SPEECH_FROM
 
+from fish_audio_suite_voice.cli.diagnostics import _recent_table  # pyright: ignore[reportPrivateUsage]
 from fish_audio_suite_voice.cli.session_view import (
     RECENT_TURNS,
     SessionView,
@@ -165,6 +166,30 @@ def test_a_turns_wait_is_split_into_asr_llm_and_the_rest_and_adds_up() -> None:
     assert sum(ms for _, ms in timings.stages) == timings.wait_ms
 
 
+def test_the_wait_is_the_whole_turn_gap_with_the_silence_first_and_the_buffer_last() -> None:
+    timings = turn_timings(
+        LatencySnapshot(
+            end_wait_ms=600.0,
+            asr_ms=300.0,
+            llm_first_token_ms=400.0,
+            first_audio_ms=1000.0,
+            output_ms=45.0,
+        )
+    )
+    assert timings is not None
+    assert timings.stages == (
+        ("silence", 600.0),
+        ("asr", 300.0),
+        ("llm", 400.0),
+        ("tts", 300.0),
+        ("buffer", 45.0),
+    )
+    assert timings.wait_ms == 1645.0  # the turn gap, as since_stop_ms reports it
+    streamed = turn_timings(LatencySnapshot(end_wait_ms=0.0, asr_ms=200.0, first_audio_ms=800.0))
+    assert streamed is not None
+    assert "silence" not in dict(streamed.stages)  # the recogniser's wait is inside asr
+
+
 def test_a_turn_without_asr_or_without_a_wait_is_handled() -> None:
     typed = turn_timings(LatencySnapshot(llm_first_token_ms=400.0, first_audio_ms=900.0))
     assert typed is not None
@@ -296,3 +321,12 @@ def test_the_turn_summary_leads_with_the_wait_since_the_last_word() -> None:
     line = turn_summary(LatencySnapshot(first_audio_ms=900.0, end_wait_ms=360.0))
     assert line.startswith("since you stopped 1.26s · first audio 0.90s")
     assert "since you stopped" not in turn_summary(LatencySnapshot(first_audio_ms=900.0))
+
+
+def test_the_diagnostics_percentiles_use_the_turn_gap_the_bar_shows() -> None:
+    heard = LatencySnapshot(first_audio_ms=1000.0, end_wait_ms=600.0, output_ms=45.0)
+    typed = LatencySnapshot(first_audio_ms=900.0)  # no turn gap, so not in the percentiles
+    table = _recent_table(SessionView(recent_turns=(heard, typed), turns_timed=2)).plain
+    assert "p50 1.65 s" in table
+    assert "over 1 turn" in table
+    assert "1.00 s" in table  # the first-audio column is unchanged

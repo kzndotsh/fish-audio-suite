@@ -146,7 +146,7 @@ class TurnTimings:
     Attributes
     ----------
     wait_ms : float
-        From the end of the utterance until the first audio played.
+        The turn gap: from the user's last word until the first audio was heard.
     total_ms : float or None
         From the end of the utterance until the reply finished playing, when known.
     stages : tuple[tuple[str, float], ...]
@@ -160,7 +160,7 @@ class TurnTimings:
 
 
 def turn_timings(snapshot: LatencySnapshot) -> TurnTimings | None:
-    """Break a turn's wait into recognising, thinking and speaking.
+    """Break a turn's gap into the end silence, recognising, thinking, speaking and the buffer.
 
     Parameters
     ----------
@@ -174,26 +174,37 @@ def turn_timings(snapshot: LatencySnapshot) -> TurnTimings | None:
 
     Notes
     -----
-    ``tts`` is what is left of the wait after ``asr`` and ``llm``: the time from the model's
-    first token to audio playing. It is not ``tts_first_audio_ms``, which is measured from
-    the start of the TTS turn and so includes the wait for the model.
+    ``tts`` is what is left of ``first_audio_ms`` after ``asr`` and ``llm``: the time from
+    the model's first token to audio playing. It is not ``tts_first_audio_ms``, which is
+    measured from the start of the TTS turn and so includes the wait for the model.
+    ``silence`` (the end-of-speech silence the listener waited out) comes first and
+    ``buffer`` (the speaker's device buffer) last, so the wait is the turn gap.
 
     Examples
     --------
     >>> t = turn_timings(LatencySnapshot(asr_ms=300, llm_first_token_ms=700, first_audio_ms=1500))
     >>> t.stages
     (('asr', 300), ('llm', 700), ('tts', 500))
+    >>> heard = LatencySnapshot(end_wait_ms=600, asr_ms=300, first_audio_ms=900, output_ms=40)
+    >>> turn_timings(heard).stages
+    (('silence', 600), ('asr', 300), ('tts', 600), ('buffer', 40))
     >>> turn_timings(LatencySnapshot(asr_ms=300)) is None
     True
     """
-    wait = snapshot.first_audio_ms
-    if wait is None:
+    first_audio = snapshot.first_audio_ms
+    if first_audio is None:
         return None
     known = [("asr", snapshot.asr_ms), ("llm", snapshot.llm_first_token_ms)]
     stages = [(name, ms) for name, ms in known if ms is not None and ms > 0]
-    rest = wait - sum(ms for _, ms in stages)
+    rest = first_audio - sum(ms for _, ms in stages)
     if rest > 0:
         stages.append(("tts", rest))
+    silence = snapshot.end_wait_ms or 0
+    if silence > 0:
+        stages.insert(0, ("silence", silence))
+    if snapshot.output_ms > 0:
+        stages.append(("buffer", snapshot.output_ms))
+    wait = silence + first_audio + snapshot.output_ms
     return TurnTimings(wait, snapshot.voice_to_voice_ms, tuple(stages))
 
 

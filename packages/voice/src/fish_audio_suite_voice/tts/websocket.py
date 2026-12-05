@@ -13,6 +13,7 @@ from fishaudio import FlushEvent, TextEvent
 from fishaudio.types import LatencyMode, TTSConfig
 
 from fish_audio_suite_kit import (
+    MS_PER_S,
     AudioFormat,
     FishAuthError,
     FishHttpError,
@@ -71,6 +72,11 @@ class TtsResult:
     error : FishHttpError or None
         The failure as a kit error, set when there is a status. ``fatal`` says whether
         it is a ``FishAuthError`` (401, 402, 403), which ends duplex.
+    first_chunk_chars : int or None
+        Characters of text Fish had been sent when its first audio arrived: the text it
+        had to speak before it could start. None when no audio arrived.
+    output_latency_ms : float
+        The sink's device buffer: how long written audio waits before it is heard.
     """
 
     spoken_so_far: str
@@ -82,6 +88,8 @@ class TtsResult:
     error_status: int | None = None
     error_message: str | None = None
     error: FishHttpError | None = None
+    first_chunk_chars: int | None = None
+    output_latency_ms: float = 0.0
 
     def __post_init__(self) -> None:
         """Derive ``error`` from ``error_status`` when only the status was given."""
@@ -166,6 +174,8 @@ class AudioArrival:
 
     got_audio: bool = False
     tts_first_audio_ms: float | None = None
+    # Characters of text Fish had been sent when its first audio arrived.
+    first_chunk_chars: int | None = None
 
 
 @dataclass(slots=True)
@@ -264,15 +274,20 @@ def _note_first_audio(
     size: int,
     t0: float,
     on_first_audio: Callable[[], None] | None = None,
+    *,
+    sent: SentText | None = None,
 ) -> None:
     if audio.got_audio:
         return
     audio.got_audio = True
     audio.tts_first_audio_ms = elapsed_ms(t0)
+    if sent is not None:
+        audio.first_chunk_chars = sum(len(piece) for piece in sent.pieces)
     debug(
-        "tts.first_audio {:.0f}ms after tts.start ({} bytes)",
+        "tts.first_audio {:.0f}ms after tts.start ({} bytes, after {} chars of text)",
         audio.tts_first_audio_ms,
         size,
+        audio.first_chunk_chars,
     )
     if on_first_audio is not None:
         on_first_audio()
@@ -333,7 +348,7 @@ async def _pump_ws_audio(
     )
 
     def arrived(size: int) -> None:
-        _note_first_audio(run.audio, size, run.t0, run.on_first_audio)
+        _note_first_audio(run.audio, size, run.t0, run.on_first_audio, sent=run.acc)
 
     reader = asyncio.create_task(_read_stream(aiter(stream), queue, chain, arrived))
     cancelled, stop_watching = _watch_cancel(run.cancel)
@@ -487,4 +502,6 @@ def tts_result(run: TurnRun) -> TtsResult:
         tts_first_text_ms=run.acc.tts_first_text_ms,
         error_status=run.error_status,
         error_message=run.error_message,
+        first_chunk_chars=audio.first_chunk_chars,
+        output_latency_ms=sink_output_latency(run.sink) * MS_PER_S,
     )

@@ -132,6 +132,24 @@ def test_a_spoken_reply_records_only_audio_that_was_played(
     assert _reply(ctx) == "Yeah. What's up?"
 
 
+def test_a_spoken_reply_carries_the_first_chunk_and_the_speaker_buffer_into_its_timings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _asked()
+    result = make_result(
+        "Hello there friend",
+        bytes_played=8,
+        got_audio=True,
+        tts_first_audio_ms=12.0,
+        first_chunk_chars=18,
+        output_latency_ms=45.0,
+    )
+    updated, code = _speak_once(monkeypatch, ctx, result)
+    assert code is None
+    assert updated.first_chunk_chars == 18
+    assert updated.output_ms == 45.0
+
+
 class _ClosedStdout:
     def write(self, _text: str) -> int:
         raise BrokenPipeError

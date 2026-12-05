@@ -443,6 +443,9 @@ def _outcome(turn: _Turn, *, local_end: bool, reader_done: bool) -> Transcript |
         text,
         asr_ms=elapsed_ms(started),
         started=started,
+        # The recogniser's own wait for the end of the turn is inside asr_ms, which starts
+        # at the last voiced audio, so the turn gap adds nothing before it.
+        end_wait_ms=0.0,
         trace_id=trace_id_of(make_traceparent()),
     )
 

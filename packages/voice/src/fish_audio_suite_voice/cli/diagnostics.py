@@ -32,10 +32,17 @@ __all__ = [
 
 LOG_LINES = 1000  # log lines kept, whether or not the screen is open
 _NO_TURNS = "no turns yet"
-_STAGE_TONES = {"asr": "$text-secondary", "llm": "$text-primary", "tts": "$text-accent"}
+_STAGE_TONES = {
+    "silence": "$text-muted",
+    "asr": "$text-secondary",
+    "llm": "$text-primary",
+    "tts": "$text-accent",
+    "buffer": "$text-muted",
+}
 # Each stage has its own pattern as well as its own colour, so the bar reads without colour:
-# dots in the top half, in every row, and in the bottom half.
-_STAGE_DOTS = {"asr": "⠛", "llm": "⣿", "tts": "⣤"}
+# dots in the top half, in every row, and in the bottom half. The two waits that are not
+# work, the end silence and the speaker buffer, are sparse.
+_STAGE_DOTS = {"silence": "⠒", "asr": "⠛", "llm": "⣿", "tts": "⣤", "buffer": "⠤"}
 
 
 def cue_content(text: str) -> Content:
@@ -143,7 +150,8 @@ def _recent_table(view: SessionView) -> Content:
                 f"{_seconds(turn.voice_to_voice_ms):>7}"
             )
         )
-    waits = [turn.first_audio_ms for turn in turns if turn.first_audio_ms is not None]
+    # The turn gap, as the bar above shows it. Typed lines have none and are left out.
+    waits = [turn.since_stop_ms for turn in turns if turn.since_stop_ms is not None]
     if waits:
         spread = (
             f"wait before audio: p50 {_seconds(percentile(waits, 0.5))}   "

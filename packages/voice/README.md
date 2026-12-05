@@ -304,7 +304,7 @@ A file that is not a chat is left out of the list, and one that cannot be read w
 
 F12 opens a screen for tuning, not for chatting. F12 or Escape goes back. Its tabs:
 
-- **Timings**: the last turn as a bar showing where the wait before you heard audio went (asr, llm, tts), a table of the last 20 turns (heard, first word, first audio, total, newest first) and the median and 95th percentile wait.
+- **Timings**: the last turn as a bar showing where the wait from your last word until you heard audio went (silence, asr, llm, tts, buffer), a table of the last 20 turns (heard, first word, first audio, total, newest first) and the median and 95th percentile wait.
 - **Log**: the log. The app keeps the last 1000 lines while this screen is closed, so nothing that happened while you were chatting is lost.
 - **Sent to Fish**: the last reply as Fish read it, with its cues.
 - **Session**: the models and voice, and how many of the chat's turns the model is sent (`the model sees 12 of 30 turns`). A turn the model is not sent is hidden, or older than the last `FISH_VOICE_HISTORY_TURNS` visible turns.

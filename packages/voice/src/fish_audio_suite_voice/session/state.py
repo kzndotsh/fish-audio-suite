@@ -126,12 +126,16 @@ class Chat:
         starts it, and the reply uses it if the same words are confirmed.
     file : ChatFile or None
         Where ``save`` writes the record. None when chats are not saved.
+    speculation_lead_ms : float or None
+        For the reply being written now, how long before its confirmed transcript a reply
+        written ahead of time had started. None when the reply was asked for as usual.
     """
 
     backend: ChatBackend
     history: Conversation
     view: HistoryView
     speculation: Speculation | None = None
+    speculation_lead_ms: float | None = None
     file: ChatFile | None = None
     _failed_file: Path | None = field(default=None, repr=False, compare=False)
 

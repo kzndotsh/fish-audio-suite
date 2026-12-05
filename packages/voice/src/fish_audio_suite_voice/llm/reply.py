@@ -172,8 +172,13 @@ def _tokens_for(
 ) -> AsyncIterator[str]:
     """Return the reply's tokens: the one already being written if it answers this line."""
     ahead, chat.speculation = chat.speculation, None
+    chat.speculation_lead_ms = None
     if ahead is not None and ahead.matches(chat.history.last_user()):
-        debug("llm.speculate hit, the reply was already being written")
+        chat.speculation_lead_ms = elapsed_ms(ahead.started)
+        debug(
+            "llm.speculate hit, the reply was already being written ({:.0f}ms ahead)",
+            chat.speculation_lead_ms,
+        )
         return ahead.replay(llm_cancel)
     if ahead is not None:
         debug("llm.speculate miss: the words changed, asking again")
@@ -286,6 +291,8 @@ def _after_speech(
             # From the start of ASR, so it covers the whole wait after you stop talking.
             first_audio_ms=None if first_audio_at is None else (first_audio_at - started) * 1000,
             voice_to_voice_ms=elapsed_ms(started),
+            output_ms=result.output_latency_ms,
+            first_chunk_chars=result.first_chunk_chars,
         ),
         None,
     )
@@ -572,7 +579,11 @@ async def stream_turn(
             unusable = True
         finally:
             pipe.close()
-        snapshot = replace(snapshot, llm_first_token_ms=ttft_ms)
+        snapshot = replace(
+            snapshot,
+            llm_first_token_ms=ttft_ms,
+            speculation_lead_ms=ctx.chat.speculation_lead_ms,
+        )
         if not reply.strip():
             # Stop the turn before Fish is asked to flush nothing.
             cancel.set()
