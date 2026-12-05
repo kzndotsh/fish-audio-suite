@@ -165,7 +165,8 @@ class BargeGate:
         Unused without a judge, since the reply then stops at the trip.
     playing : Callable or None, optional
         Says whether the reply's own audio is playing, as the sink marks it
-        (``ReplyMark.playing``). None counts the reply as never playing.
+        (``ReplyMark.playing``). None falls back to activity on the echo canceller's
+        far-end tap, which also counts any other sound sent to the speaker.
 
     Notes
     -----
@@ -194,10 +195,10 @@ class BargeGate:
         playing: Callable[[], bool] | None = None,
     ) -> None:
         self.mic: Mic = mic
-        self._playing: Callable[[], bool] = playing or never
         self._duck: Callable[[bool], None] = duck or _no_duck
         self.tune: BargeTune = tune or BargeTune()
         self.aec: EchoCanceller = self.mic.aec
+        self._playing: Callable[[], bool] = playing or self.aec.far_end_playing
         self._heard: deque[bytes] = deque(maxlen=BARGE_LOOKBACK_FRAMES)
         self.captured: bytes = b""
         # The mic position just after the frame that tripped the gate.

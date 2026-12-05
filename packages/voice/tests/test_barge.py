@@ -420,6 +420,14 @@ def test_sound_on_the_far_end_tap_alone_does_not_count_as_the_reply_playing(
     assert not _gate_over_a_steady_far_end(monkeypatch, reply_playing=True).is_set()
 
 
+def test_a_gate_without_a_playing_check_falls_back_to_the_far_end_tap() -> None:
+    aec = EchoCanceller(AecTune(enabled=False))
+    gate = BargeGate(mic=ScriptedMic(aec=aec))
+    assert not gate._playing()  # pyright: ignore[reportPrivateUsage]
+    aec.tap_playback(b"\x00\x01" * 1600, 16000)
+    assert gate._playing()  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_gate_without_an_aec_runs_without_one() -> None:
     gate = BargeGate(mic=ScriptedMic())
     assert gate.aec.available() is False

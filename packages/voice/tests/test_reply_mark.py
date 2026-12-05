@@ -42,4 +42,11 @@ def test_the_speaker_sink_marks_each_reply_slice_it_plays(
     assert not mark.playing()
     sink.write(b"\x00\x10" * 4410)  # 0.1 s at 44.1 kHz
     assert stream.written
-    assert mark.playing(0.0)
+    assert mark.playing()  # the default window, so a slow test machine cannot expire it
+
+
+def test_a_fresh_mark_is_not_playing_even_right_after_the_clock_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reply_mark.time, "monotonic", lambda: 0.1)
+    assert not ReplyMark().playing()

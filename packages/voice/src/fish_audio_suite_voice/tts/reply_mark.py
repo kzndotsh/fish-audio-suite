@@ -16,9 +16,11 @@ __all__ = [
     "ReplyMark",
 ]
 
-# How long after the last reply slice the reply still counts as playing: the tail that is
-# still in the device buffer and the room, as the far-end tap allowed.
+# How long after the last slice audio still counts as playing: its tail is still in the
+# device buffer and the room. The far-end tap uses the same window.
 RECENT_S: Final = 0.4
+# Before any slice, and after a clear: so far back that no window reaches now.
+_NEVER: Final = float("-inf")
 
 
 class ReplyMark:
@@ -32,7 +34,7 @@ class ReplyMark:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._until = 0.0
+        self._until = _NEVER
 
     def note(self, duration_s: float) -> None:
         """Extend the mark by one slice of reply audio about to play.
@@ -49,7 +51,7 @@ class ReplyMark:
     def clear(self) -> None:
         """Forget the reply, as at the start of a new one."""
         with self._lock:
-            self._until = 0.0
+            self._until = _NEVER
 
     def playing(self, window_s: float = RECENT_S) -> bool:
         """Say whether reply audio was still playing within ``window_s``.

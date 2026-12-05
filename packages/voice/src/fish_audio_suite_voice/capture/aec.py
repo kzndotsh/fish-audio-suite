@@ -17,6 +17,7 @@ import numpy as np
 from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES, SAMPLE_RATE, even_pcm, pcm_rms
 from fish_audio_suite_voice.config.tune import AecTune
 from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.tts.reply_mark import RECENT_S
 
 __all__ = [
     "EchoCanceller",
@@ -26,9 +27,8 @@ __all__ = [
 
 _FAR_HOLD_S: Final = 2
 _FAR_HOLD_SAMPLES: Final = SAMPLE_RATE * _FAR_HOLD_S
-# Playback that ended this recently still counts as playing: its tail is still in the
-# device buffer and the room.
-_FAR_RECENT_S: Final = 0.4
+# Playback that ended this recently still counts as playing: the reply mark's window.
+_FAR_RECENT_S: Final = RECENT_S
 # A far-end frame quieter than this has no echo worth cancelling, so the mic frame is
 # treated as if nothing played.
 _FAR_SILENCE_RMS: Final = 40.0
