@@ -10,6 +10,10 @@ default:
 sync:
     uv sync --all-packages --extra cli --group dev --group test
 
+# Install the git hooks in lefthook.yml: lint on commit, the message check, the gate on push.
+hooks:
+    uv run lefthook install
+
 # Ruff check and the format check, as CI runs them.
 lint:
     uv run ruff check packages .github/scripts scripts examples tests

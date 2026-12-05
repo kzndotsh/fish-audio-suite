@@ -34,7 +34,6 @@
       forAllSystems = lib.genAttrs [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
 
@@ -123,6 +122,47 @@
           program = "${self.packages.${system}.fish-audio-suite-voice}/bin/fish-voice";
         };
       });
+
+      # `nix develop`: the tools to work on the repo. uv still manages the virtualenv from
+      # uv.lock, on the Nix Python, so `just sync` and `just check` work as anywhere else.
+      # That virtualenv is .venv-nix, not .venv: its Python finds the libraries below only
+      # inside this shell, so sharing .venv would break it for every tool outside.
+      devShells = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          python = pkgs.python312;
+          linux = pkgs.stdenv.hostPlatform.isLinux;
+          # PyPI wheels expect the libraries of a usual Linux (libstdc++, zlib, ...), and
+          # sounddevice loads PortAudio, so the shell puts them on the loader path.
+          libs =
+            [ pkgs.portaudio ]
+            ++ lib.optionals linux (pkgs.pythonManylinuxPackages.manylinux1 ++ [ pkgs.libpulseaudio ]);
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [
+              python
+              pkgs.uv
+              pkgs.just
+            ];
+            env = {
+              UV_PYTHON = python.interpreter;
+              UV_PYTHON_DOWNLOADS = "never";
+              UV_PROJECT_ENVIRONMENT = ".venv-nix";
+              ${if linux then "LD_LIBRARY_PATH" else "DYLD_FALLBACK_LIBRARY_PATH"} = lib.makeLibraryPath libs;
+            };
+            # Install the git hooks once, as `just hooks` would. A failure (no network for
+            # the first sync, say) leaves the shell usable.
+            shellHook = ''
+              unset PYTHONPATH
+              if [ -f lefthook.yml ] && [ ! -e "$(git rev-parse --git-path hooks/pre-push 2>/dev/null)" ]; then
+                uv run --quiet lefthook install >/dev/null 2>&1 || echo "Run 'just hooks' to install the git hooks."
+              fi
+            '';
+          };
+        }
+      );
 
       nixosModules.default = import ./nix/module.nix self;
 

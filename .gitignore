@@ -1,4 +1,5 @@
 .venv/
+.venv-nix/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -31,3 +32,6 @@ prompts.md
 
 # fish-voice logs (FISH_VOICE_LOG_DIR): they hold what was said
 logs/
+
+# Personal lefthook overrides
+lefthook-local.yml

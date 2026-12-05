@@ -14,6 +14,9 @@ uv sync --all-packages --extra cli --group dev --group test
 
 Python 3.12 or newer. Use uv for everything; there is no pip or requirements file.
 
+With Nix, `nix develop` gives a shell with Python 3.12, uv, just and the audio libraries,
+and installs the git hooks the first time. Run the same `uv sync` (or `just sync`) inside it.
+
 ## Run the checks
 
 `just check` runs every Python gate that CI runs. Without `just`, the commands are:
@@ -38,8 +41,9 @@ module goes in the lowest layer it fits.
 the tests through `just cov`, which adds branch coverage and the CI floors and spreads the
 tests over every CPU (`-n auto`, pytest-xdist), as CI does.
 
-`just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `uvx pre-commit install`
-runs the fast checks on every commit.
+`just fmt` (or `uv run ruff format packages .github/scripts scripts examples tests`) rewrites the formatting. `just hooks`
+installs the git hooks in `lefthook.yml`: ruff on the staged files at each commit, the
+commit message check as you write it, and `just check` before each push.
 
 CI also checks that the wheels build, `nix flake check`, the Docker image (built with a
 layer cache and scanned with Trivy), the lowest declared dependency versions, the tests on
@@ -223,9 +227,26 @@ under Breaking changes.
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
-`type(scope): subject`, with a type of `feat`, `fix`, `docs`, `refactor`, `test`,
-`chore`, `ci` or `perf`, and a scope of `kit`, `proxy`, `voice`, `nix` or `ci`
-(leave the scope off for cross-cutting work). Keep the subject imperative and
+`type(scope): subject`. The type is one of `feat`, `fix`, `perf`, `docs`, `refactor`,
+`test`, `style`, `build`, `ci`, `chore` or `revert`. The scope names the part of the
+repository the commit changes, and the changelog prints it before the subject:
+
+| Scope | Covers |
+|---|---|
+| `kit` | `packages/kit` |
+| `proxy` | `packages/proxy` |
+| `voice` | `packages/voice`; add a sub-scope when it helps, such as `voice/tts` |
+| `examples` | `examples/` |
+| `scripts` | `scripts/` and the `justfile` recipes that run them |
+| `packaging` | Binaries, installers and license notices under `packaging/` |
+| `release` | The release workflow and `just release-prep` |
+| `docker` | The `Dockerfile` and the image |
+| `nix` | `flake.nix` and `nix/` |
+| `deps` | Dependency updates, as Dependabot titles them |
+
+Leave the scope off for work across several of these. CI rejects any other scope, so a
+typo never reaches the release notes. CI checks the pull request title the same way,
+since the release notes list it; after renaming one, push to check it again. Keep the subject imperative and
 under about 72 characters, and explain why in the body, not which files changed.
 Title the pull request the same way. One reviewable concern per commit.
 

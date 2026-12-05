@@ -32,9 +32,9 @@ Order: dependencies first (kit → proxy/voice → docs-only leftovers).
 
 Conventional: `type(scope): subject`
 
-Types: `feat` `fix` `docs` `refactor` `test` `chore` `ci` `perf`.
-Scopes used here: `kit`, `proxy`, `voice`, `nix`, `ci`. Omit scope for
-cross-cutting work. Match `git log` when unsure.
+Types and scopes: the lists in `scripts/check_commits.py`, which CI and the
+`commit-msg` hook enforce (CONTRIBUTING.md has the scope table). `ci` and
+`build` are types, not scopes. Omit the scope for cross-cutting work.
 
 Subject: imperative, lowercase after the colon, no trailing period,
 ~72 chars. Body (when needed): why, not a file list. No emojis.

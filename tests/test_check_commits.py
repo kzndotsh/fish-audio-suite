@@ -29,6 +29,7 @@ def _script(name: str) -> ModuleType:
         "chore(deps): bump httpx from 0.28 to 0.29",
         "docs: first-run steps for a downloaded build",
         "build(packaging): ship notices",
+        "fix(voice/tts): a sub-scope after a known scope",
     ],
 )
 def test_a_conventional_subject_passes(subject: str) -> None:
@@ -43,6 +44,11 @@ def test_a_conventional_subject_passes(subject: str) -> None:
         "fix(voice):missing space",
         "fix(Voice): scopes are lower case",
         "wip",
+        "fix(vocie): a typo in the scope",
+        "ci(ci): the type already says ci",
+        "fix(build): build is a type, not a scope",
+        "fix(kit,proxy): one scope or none",
+        "fix(tts/voice): the first part must be a known scope",
     ],
 )
 def test_anything_else_is_named(subject: str) -> None:
@@ -56,3 +62,40 @@ def test_every_subject_that_passes_is_one_the_changelog_can_read() -> None:
     assert _script("check_commits").bad_subjects([passing]) == []
     section = _script("release_prep").changelog_section("0.2.0", [passing])
     assert "voice/tts: one heard-turn record" in section
+
+
+def test_contributing_lists_every_scope_the_check_accepts() -> None:
+    table = (ROOT / "CONTRIBUTING.md").read_text().split("| Scope |", 1)[1].split("\n\n", 1)[0]
+    listed = {cell.strip("` ") for row in table.splitlines()[2:] for cell in row.split("|")[1:2]}
+    assert listed == set(_script("check_commits").SCOPES)
+
+
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [
+        ("# git's comment comes first\nfeat(voice): a subject\n\nThe body.\n", 0),
+        ("fix(vocie): a typo in the scope\n\n# Please enter the commit message\n", 1),
+        ("fixup! anything at all\n", 0),
+        ("# only comments, so git aborts the commit itself\n", 0),
+    ],
+)
+def test_the_commit_msg_hook_checks_the_subject_git_keeps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, message: str, code: int
+) -> None:
+    script = _script("check_commits")
+    path = tmp_path / "COMMIT_EDITMSG"
+    path.write_text(message, encoding="utf-8")
+    monkeypatch.setattr(script.sys, "argv", ["check_commits.py", "--message-file", str(path)])
+    assert script.main() == code
+
+
+@pytest.mark.parametrize(
+    ("title", "code"),
+    [("ci: accept only the documented commit scopes", 0), ("Fish December update", 1)],
+)
+def test_a_pull_request_title_is_checked_like_a_subject(
+    monkeypatch: pytest.MonkeyPatch, title: str, code: int
+) -> None:
+    script = _script("check_commits")
+    monkeypatch.setattr(script.sys, "argv", ["check_commits.py", "--title", title])
+    assert script.main() == code
