@@ -1,5 +1,8 @@
 """What the process costs while a session runs: CPU, memory, threads, loop lag and GC.
 
+Each line also says how busy the whole machine was (``machine_cpu``, ``load1``), so a
+glitch while another program loads the CPU can be told from one this app caused.
+
 ``ResourceLog`` writes a ``proc.sample`` line every few seconds and a ``proc.turn`` line at
 the end of each turn, so a slow turn can be checked against a busy machine or a blocked
 loop. It uses the standard library only: CPU from ``os.times``, memory from
@@ -28,6 +31,7 @@ from fish_audio_suite_voice.session.events import EVENTS, Event, TurnEnded
 __all__ = [
     "ResourceLog",
     "logged_resources",
+    "machine_cpu_ticks",
     "memory_mb",
     "watched_process",
 ]
@@ -64,6 +68,43 @@ def memory_mb() -> tuple[str, float] | None:
     return "peak_rss", peak / _MB if sys.platform == "darwin" else peak / 1024
 
 
+def machine_cpu_ticks() -> tuple[int, int] | None:
+    """Return the whole machine's busy and total CPU time, in ticks, from ``/proc/stat``.
+
+    Returns
+    -------
+    tuple of int, or None
+        ``(busy, total)`` since boot, every core added up. None where ``/proc`` cannot be
+        read (not Linux). Two readings give the machine's CPU use between them.
+    """
+    try:
+        first = Path("/proc/stat").read_text(encoding="ascii").split("\n", 1)[0]
+        ticks = [int(value) for value in first.split()[1:]]
+    except (OSError, ValueError):
+        return None
+    idle = ticks[3] + (ticks[4] if len(ticks) > 4 else 0)  # idle and iowait
+    total = sum(ticks[:8])  # leave out guest time, already in user
+    return total - idle, total
+
+
+def _load_1m() -> float | None:
+    try:
+        return os.getloadavg()[0]
+    except (AttributeError, OSError):  # not on Windows
+        return None
+
+
+def _machine(before: tuple[int, int] | None, after: tuple[int, int] | None) -> str:
+    """Say how busy the whole machine was, so a glitch can be told from other programs."""
+    parts = []
+    if before is not None and after is not None and after[1] > before[1]:
+        busy = (after[0] - before[0]) / (after[1] - before[1]) * 100
+        parts.append(f"machine_cpu={busy:.0f}%")
+    if (load := _load_1m()) is not None:
+        parts.append(f"load1={load:.2f} cores={os.cpu_count() or 0}")
+    return " ".join(parts) or "machine_cpu=-"
+
+
 def _cpu_s() -> float:
     times = os.times()
     return times.user + times.system
@@ -75,6 +116,7 @@ class _Window:
 
     wall: float
     cpu: float
+    machine: tuple[int, int] | None = None
     lag_max_ms: float = 0.0
     lag_sum_ms: float = 0.0
     probes: int = 0
@@ -104,7 +146,7 @@ class ResourceLog:
         # Re-entrant: a collection can start, and its callback take the lock, on a
         # thread that already holds it.
         self._lock = threading.RLock()
-        self._window = _Window(wall=time.perf_counter(), cpu=_cpu_s())
+        self._window = _Window(wall=time.perf_counter(), cpu=_cpu_s(), machine=machine_cpu_ticks())
         self._task: asyncio.Task[None] | None = None
         self._stop_events = lambda: None
         self._gc_began = 0.0
@@ -163,8 +205,8 @@ class ResourceLog:
 
     def _write(self, kind: str) -> None:
         with self._lock:  # measured and swapped together, so two writers cannot cross
-            now, cpu = time.perf_counter(), _cpu_s()
-            w, self._window = self._window, _Window(wall=now, cpu=cpu)
+            now, cpu, machine = time.perf_counter(), _cpu_s(), machine_cpu_ticks()
+            w, self._window = self._window, _Window(wall=now, cpu=cpu, machine=machine)
         span = max(now - w.wall, 1e-6)
         memory = memory_mb()
         lag = (
@@ -173,9 +215,11 @@ class ResourceLog:
             else "loop_lag_avg=- loop_lag_max=-"
         )
         debug(
-            "proc.{} cpu={:.0f}% window={:.1f}s {}={} threads={} {} gc_runs={} gc={:.1f}ms gc_max={:.1f}ms",
+            "proc.{} cpu={:.0f}% {} window={:.1f}s {}={} threads={} {} gc_runs={} gc={:.1f}ms"
+            " gc_max={:.1f}ms",
             kind,
             (cpu - w.cpu) / span * 100,
+            _machine(w.machine, machine),
             span,
             "rss" if memory is None else memory[0],
             "-" if memory is None else f"{memory[1]:.0f}MB",

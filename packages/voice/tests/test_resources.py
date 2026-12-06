@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
-from fish_audio_suite_voice.logutil.resources import logged_resources, memory_mb
+from fish_audio_suite_voice.logutil.resources import logged_resources, machine_cpu_ticks, memory_mb
 from fish_audio_suite_voice.session.events import EVENTS, TurnEnded
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 
@@ -85,3 +85,21 @@ def test_memory_is_read_in_megabytes() -> None:
     label, rss = memory
     assert label == "rss"
     assert abs(rss - expected) < max(5.0, expected * 0.2)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_each_line_says_how_busy_the_whole_machine_was(debug_log: list[str]) -> None:
+    ticks = machine_cpu_ticks()
+    assert ticks is not None
+    busy, total = ticks
+    assert 0 < busy < total
+
+    async def run() -> None:
+        async with logged_resources(0.1):
+            await asyncio.sleep(0.25)
+
+    asyncio.run(run())
+    (sample, *_) = [line for line in debug_log if line.startswith("proc.sample")]
+    share = re.search(r"machine_cpu=(\d+)% load1=[\d.]+ cores=\d+", sample)
+    assert share is not None
+    assert 0 <= int(share.group(1)) <= 100
