@@ -405,6 +405,17 @@ async def _write(
         raise WebSocketError(_DROPPED) from exc
 
 
+def _drop_recv(recv: asyncio.Future[Any]) -> None:
+    """Stop a pending read, or take the error of one that ended as the turn was cut."""
+    if not recv.done():
+        # Cancelling a websockets recv() loses no data.
+        recv.cancel()
+    elif not recv.cancelled():
+        # The socket closed as the turn was cut: its error is expected. Reading it keeps
+        # asyncio from reporting it as never retrieved.
+        recv.exception()
+
+
 async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
     """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
@@ -450,6 +461,5 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if event == "error":
                 raise WebSocketError(_ERROR_EVENT.format(message.get("error")))
     finally:
-        if recv is not None and not recv.done():
-            # Cancelling a websockets recv() loses no data.
-            recv.cancel()
+        if recv is not None:
+            _drop_recv(recv)

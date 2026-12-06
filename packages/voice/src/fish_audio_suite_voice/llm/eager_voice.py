@@ -48,6 +48,7 @@ class EagerVoice:
     """
 
     def __init__(self, tts: FishSpeaker, shape: PlaybackSink, pipe: TokenPipe) -> None:
+        self._tts = tts
         self._cancel = threading.Event()
         self._sink = HeldSink(shape, wait_s=_HOLD_S)
         self._taken = False
@@ -68,6 +69,9 @@ class EagerVoice:
             return
         self._cancel.set()
         self._sink.drop()
+        # Cutting a Fish turn closes its socket. Open the next one now, or the next reply
+        # waits for it.
+        self.task.add_done_callback(lambda _task: self._tts.warm())
         debug("tts.eager dropped")
 
     def take(

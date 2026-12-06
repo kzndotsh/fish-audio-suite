@@ -191,9 +191,13 @@ def test_changed_words_drop_the_early_voice_and_speak_the_reply_fresh(
     turns = _fake_fish(monkeypatch, ctx)
     played = _Recorder()
     monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
+    warmed: list[bool] = []
+    monkeypatch.setattr(type(ctx.tts), "warm", lambda _self: warmed.append(True))
     _run_turn(ctx, "can you", "Can you hear me now?")
     # The early voice was spoken but never played; the reply was spoken again for the words.
     assert len(turns) == 2
+    # Cutting the early voice closed its socket, so the next one was opened at once.
+    assert warmed
     assert bytes(played.audio) == b"Sure, here it is."
 
 
