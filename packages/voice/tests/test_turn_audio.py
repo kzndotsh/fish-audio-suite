@@ -179,3 +179,15 @@ def test_the_real_model_answers_with_a_chance() -> None:
     took_ms = (time.perf_counter() - started) * 1000
     assert 0.0 <= chance <= 1.0
     print(f"smart turn: {chance:.3f} in {took_ms:.0f} ms")  # noqa: T201 - a measurement
+
+
+def test_a_fetched_model_that_fails_its_checksum_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fetch(_url: str, target: Path) -> None:
+        target.write_bytes(b"not the model")
+
+    monkeypatch.setattr("urllib.request.urlretrieve", fetch)
+    with pytest.raises(RuntimeError, match="checksum"):
+        SmartTurn(cache=tmp_path).load()
+    assert list(tmp_path.iterdir()) == []

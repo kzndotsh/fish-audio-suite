@@ -12,6 +12,7 @@ no other library.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import threading
 import urllib.request
@@ -27,6 +28,7 @@ from fish_audio_suite_voice.logutil.debug import debug
 
 __all__ = [
     "MODEL_FILE",
+    "MODEL_SHA256",
     "MODEL_URL",
     "AudioTurnJudge",
     "SmartTurn",
@@ -35,6 +37,8 @@ __all__ = [
 ]
 
 MODEL_FILE: Final = "smart-turn-v3.2-cpu.onnx"
+# The fetched file must hash to this, so a changed or broken download is never loaded.
+MODEL_SHA256: Final = "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
 MODEL_URL: Final = f"https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/{MODEL_FILE}"
 # The model hears the last 8 s of the turn, zero-padded at the start when shorter.
 _SECONDS: Final = 8
@@ -125,6 +129,11 @@ def _fetched(folder: Path) -> Path:
         debug("turn.model fetching {} once", MODEL_URL)
         partial = path.with_suffix(".part")
         urllib.request.urlretrieve(MODEL_URL, partial)
+        digest = hashlib.sha256(partial.read_bytes()).hexdigest()
+        if digest != MODEL_SHA256:
+            partial.unlink()
+            msg = f"the Smart Turn model from {MODEL_URL} does not match its checksum"
+            raise RuntimeError(msg)
         partial.replace(path)
     return path
 
@@ -157,11 +166,12 @@ class SmartTurn:
         Raises
         ------
         RuntimeError
-            When onnxruntime is not installed.
+            When onnxruntime is not installed, or a fetched model fails its checksum.
         """
         with self._lock:
             if self._session is not None:
                 return
+            path = self._path or _fetched(self._cache)
             try:
                 ort: Any = importlib.import_module("onnxruntime")  # optional, on first use
             except ImportError as exc:
@@ -174,7 +184,6 @@ class SmartTurn:
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             options.inter_op_num_threads = 1
             options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            path = self._path or _fetched(self._cache)
             self._session = ort.InferenceSession(str(path), sess_options=options)
 
     def probability(self, pcm: bytes) -> float:
