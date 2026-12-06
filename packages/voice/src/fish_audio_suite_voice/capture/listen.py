@@ -484,9 +484,10 @@ def record_utterance(
     -----
     With the defaults, speech starts after 4 frames in a row that the detector
     calls speech and that reach the adaptive floor. When the pre-pad holds a
-    peak at least 8 times the floor, the run must be 10 frames and this frame
-    at least half the peak. A clip with such a peak and at most 24 voiced
-    frames is an impulse and is dropped. About 1.2 seconds of silence ends the
+    knock, a peak at least 8 times the floor with at most 2 frames within half
+    of it, the run must be 10 frames and this frame at least half the peak. A
+    clip with such a knock and at most 24 voiced frames is dropped. A loud
+    voice, which stays near its peak for longer, gets neither rule. About 1.2 seconds of silence ends the
     turn. Each call opens a fresh detector from ``tune.vad_engine``, because a
     detector keeps state between frames.
     """
