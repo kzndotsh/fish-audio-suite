@@ -142,3 +142,34 @@ def test_a_stuck_loop_dumps_every_stack_beside_the_log(tmp_path: Path) -> None:
     stacks = log.with_suffix(".stacks.txt").read_text(encoding="utf-8")
     assert "Timeout" in stacks
     assert "test_a_stuck_loop_dumps_every_stack_beside_the_log" in stacks
+
+
+def test_a_stream_is_described_with_its_device_host_and_real_buffer(tmp_path: Path) -> None:
+    from fish_audio_suite_voice.capture.portaudio import describe_stream
+
+    configure_voice_logging(debug=False, log_dir=str(tmp_path))
+
+    class _Sd:
+        @staticmethod
+        def query_devices(_index: int) -> dict[str, object]:
+            return {"name": "pipewire", "hostapi": 0}
+
+        @staticmethod
+        def query_hostapis(_index: int) -> dict[str, object]:
+            return {"name": "ALSA"}
+
+    class _Stream:
+        device = 7
+        samplerate = 44100.0
+        latency = 0.0853
+        blocksize = 0
+
+    describe_stream(_Sd(), _Stream(), "speaker")
+    (record,) = [r for r in _records(tmp_path) if r["event"] == "audio.speaker"]
+    assert record["fields"] == {
+        "device": "pipewire",
+        "hostapi": "ALSA",
+        "rate": 44100.0,
+        "latency_ms": 85,
+        "blocksize": 0,
+    }

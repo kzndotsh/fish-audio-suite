@@ -22,6 +22,7 @@ from fish_audio_suite_voice.capture.pcm import (
     write_mono_wav,
 )
 from fish_audio_suite_voice.capture.portaudio import (
+    describe_stream,
     load_sounddevice,
     open_audio,
     pcm_stream_kwargs,
@@ -342,6 +343,7 @@ class SounddeviceSink(_Played):
         )
         self._stream = stream
         open_audio(sd, stream.start, self.device, "speaker")
+        describe_stream(sd, stream, "speaker")
         self.output_latency_s = _stream_latency_s(self._stream)
         if self._aec is not None:
             self._aec.output_latency_s = self.output_latency_s
@@ -390,23 +392,35 @@ class SounddeviceSink(_Played):
                 # chunk_wait is how long since the last slice when this chunk came in, in_python
                 # how long this thread spent between two writes, and write how long this write
                 # call took, which includes waiting to get the GIL back after it.
-                in_python_ms = (before - self._wrote_at) * 1000 if self._wrote_at else 0.0
-                reason = _underrun_reason(self._chunk_idle_ms, in_python_ms, self._played)
-                self._underruns[reason] = self._underruns.get(reason, 0) + 1
-                debug(
-                    "tts.underrun reason={} after {} kB played "
-                    "(chunk_wait {:.0f} ms, in_python {:.0f} ms, write {:.0f} ms)",
-                    reason,
-                    self._played // 1000,
-                    self._chunk_idle_ms,
-                    in_python_ms,
-                    took_ms,
-                )
+                self._log_underrun(before, took_ms)
             self._wrote_at = time.perf_counter()
             self._count(piece)
             if self._tap.feed(piece) and self._on_played is not None:
                 played_s = self.bytes_played() / (self.sample_rate * SAMPLE_BYTES)
                 self._on_played(played_s - self.output_latency_s)
+
+    def _log_underrun(self, before: float, took_ms: float) -> None:
+        # chunk_wait is how long since the last slice when this chunk came in, in_python
+        # how long this thread spent between two writes, and write how long this write
+        # call took, which includes waiting to get the GIL back after it. On the room-tone
+        # line the device is fed by a callback, which pads with silence while no reply is
+        # queued: it ran dry only because the callback itself ran late.
+        in_python_ms = (before - self._wrote_at) * 1000 if self._wrote_at else 0.0
+        if self._line is not None:
+            reason, detail = "callback_late", " " + self._line.take_timing()
+        else:
+            reason, detail = _underrun_reason(self._chunk_idle_ms, in_python_ms, self._played), ""
+        self._underruns[reason] = self._underruns.get(reason, 0) + 1
+        debug(
+            "tts.underrun reason={} after {} kB played "
+            "(chunk_wait {:.0f} ms, in_python {:.0f} ms, write {:.0f} ms){}",
+            reason,
+            self._played // 1000,
+            self._chunk_idle_ms,
+            in_python_ms,
+            took_ms,
+            detail,
+        )
 
     def bytes_played(self) -> int:
         """Bytes of the reply that reached the device: on the line, what it has played.
@@ -731,6 +745,7 @@ def open_speaker_line(
         )
         try:
             open_audio(sd, stream.start, device, "speaker")
+            describe_stream(sd, stream, "speaker")
         except BaseException:
             with contextlib.suppress(Exception):
                 stream.close()  # never hold the device after a failed start

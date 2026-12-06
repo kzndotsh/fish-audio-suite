@@ -42,6 +42,10 @@ _PROBE_S: Final = 0.05
 _MB: Final = 1024 * 1024
 # A sleep that wakes this late means something blocked the loop long enough to hear.
 _STALL_MS: Final = 100.0
+# The wake probe's sleep, about one audio callback period.
+_WAKE_S: Final = 0.005
+# A window shorter than this gives a meaningless CPU share (the start line's is near 0 s).
+_CPU_WINDOW_S: Final = 0.5
 
 
 def memory_mb() -> tuple[str, float] | None:
@@ -123,6 +127,7 @@ class _Window:
     gc_runs: int = 0
     gc_ms: float = 0.0
     gc_max_ms: float = 0.0
+    wake_max_ms: float = 0.0
 
 
 class ResourceLog:
@@ -149,6 +154,8 @@ class ResourceLog:
         self._window = _Window(wall=time.perf_counter(), cpu=_cpu_s(), machine=machine_cpu_ticks())
         self._task: asyncio.Task[None] | None = None
         self._stop_events = lambda: None
+        self._probe_stop = threading.Event()
+        self._probe: threading.Thread | None = None
         self._gc_began = 0.0
 
     def start(self) -> None:
@@ -156,11 +163,14 @@ class ResourceLog:
         self._task = asyncio.create_task(self._run(), name="resource-log")
         self._stop_events = EVENTS.subscribe(self._on_event)
         gc.callbacks.append(self._on_gc)
+        self._probe = threading.Thread(target=self._wake_probe, name="wake-probe", daemon=True)
+        self._probe.start()
         self._write("start")
 
     async def close(self) -> None:
         """Stop, and write the last line."""
         self._stop_events()
+        self._probe_stop.set()
         if self._on_gc in gc.callbacks:
             gc.callbacks.remove(self._on_gc)
         if self._task is not None:
@@ -168,6 +178,17 @@ class ResourceLog:
             await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
         self._write("end")
+
+    def _wake_probe(self) -> None:
+        # A thread that asks to sleep a few ms and notes how late it woke: what PortAudio's
+        # callback thread sees too. Late wakes with the machine idle mean another thread
+        # held the GIL; the audio callback cannot run any sooner than this probe.
+        while not self._probe_stop.wait(_WAKE_S):
+            asked = time.perf_counter()
+            time.sleep(_WAKE_S)
+            late_ms = (time.perf_counter() - asked - _WAKE_S) * 1000
+            with self._lock:
+                self._window.wake_max_ms = max(self._window.wake_max_ms, late_ms)
 
     def _on_gc(self, phase: str, _info: dict[str, int]) -> None:
         # Called by the collector, on whichever thread triggered it. A collection holds
@@ -215,16 +236,17 @@ class ResourceLog:
             else "loop_lag_avg=- loop_lag_max=-"
         )
         debug(
-            "proc.{} cpu={:.0f}% {} window={:.1f}s {}={} threads={} {} gc_runs={} gc={:.1f}ms"
-            " gc_max={:.1f}ms",
+            "proc.{} cpu={} {} window={:.1f}s {}={} threads={} {} wake_late_max={:.0f}ms"
+            " gc_runs={} gc={:.1f}ms gc_max={:.1f}ms",
             kind,
-            (cpu - w.cpu) / span * 100,
+            f"{(cpu - w.cpu) / span * 100:.0f}%" if span >= _CPU_WINDOW_S else "-",
             _machine(w.machine, machine),
             span,
             "rss" if memory is None else memory[0],
             "-" if memory is None else f"{memory[1]:.0f}MB",
             threading.active_count(),
             lag,
+            w.wake_max_ms,
             w.gc_runs,
             w.gc_ms,
             w.gc_max_ms,

@@ -10,11 +10,13 @@ from collections.abc import Callable
 from typing import Any, Final
 
 from fish_audio_suite_kit import cut_at_control
+from fish_audio_suite_voice.logutil.debug import debug
 
 __all__ = [
     "PORTAUDIO_HINT",
     "AudioDeviceError",
     "PortAudioMissingError",
+    "describe_stream",
     "load_sounddevice",
     "missing_portaudio",
     "open_audio",
@@ -178,3 +180,42 @@ def load_sounddevice() -> Any:
     except OSError as exc:
         raise missing_portaudio() from exc
     return sd
+
+
+def describe_stream(sd: Any, stream: Any, role: str) -> None:
+    """Log the device a stream opened on, its audio system and its real buffer.
+
+    Parameters
+    ----------
+    sd : module
+        The loaded ``sounddevice`` module.
+    stream : object
+        The open stream.
+    role : str
+        ``microphone`` or ``speaker``.
+
+    Notes
+    -----
+    The buffer PortAudio actually gave (``latency``) can differ from the one asked for,
+    and on Linux the host API says whether audio goes through ALSA, PulseAudio or JACK.
+    A device that cannot be described is logged as far as it can be.
+    """
+    try:
+        index = stream.device if isinstance(stream.device, int) else stream.device[-1]
+        info = sd.query_devices(index)
+        host = sd.query_hostapis(info["hostapi"])["name"]
+        name = info["name"]
+    except Exception:  # noqa: BLE001 - a description must never stop the stream
+        host = name = "?"
+    latency = getattr(stream, "latency", None)
+    if isinstance(latency, tuple | list):
+        latency = latency[-1]
+    debug(
+        "audio.{} device={!r} hostapi={!r} rate={} latency={} blocksize={}",
+        role,
+        name,
+        host,
+        getattr(stream, "samplerate", "?"),
+        f"{latency * 1000:.0f}ms" if isinstance(latency, float) else "?",
+        getattr(stream, "blocksize", "?"),
+    )

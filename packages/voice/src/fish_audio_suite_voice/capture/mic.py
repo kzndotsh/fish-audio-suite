@@ -19,6 +19,7 @@ from fish_audio_suite_kit import MS_PER_S
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.pcm import FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, take_frames
 from fish_audio_suite_voice.capture.portaudio import (
+    describe_stream,
     load_sounddevice,
     open_audio,
     pcm_stream_kwargs,
@@ -286,6 +287,7 @@ class SessionMic:
                 self._failure = None
             try:
                 open_audio(sd, stream.start, self.device, "microphone")
+                describe_stream(sd, stream, "microphone")
                 reader.start()
             except BaseException:
                 running.clear()
