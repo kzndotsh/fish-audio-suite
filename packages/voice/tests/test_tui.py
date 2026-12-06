@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,6 +30,7 @@ from fish_audio_suite_voice.session.commands import NewChat
 from fish_audio_suite_voice.session.events import (
     BargedIn,
     Bye,
+    Event,
     EventBus,
     ExitCode,
     Heard,
@@ -152,19 +154,19 @@ def test_a_turn_is_shown_as_it_happens_without_its_cues() -> None:
             ReplyToken("upon a time. [war"),  # half a cue, still arriving
         ):
             harness.bus.emit(event)
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: tell me something fun", "ai: Once upon a time."]
         assert harness.state_line() == "◌ Thinking…"
         harness.bus.emit(ReplyToken("m, teasing] The end."))
         harness.bus.emit(ReplyEnd("[calm] Once upon a time. [warm, teasing] The end."))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages()[-1] == "ai: Once upon a time. The end."
         assert harness.state_line() == "▶ Speaking  talk to interrupt, or press Esc"
         snapshot = LatencySnapshot(asr_ms=120.0, first_audio_ms=900.0)
         harness.bus.emit(TurnEnded(snapshot))
         harness.bus.emit(Listening())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.state_line() == "● Listening"
         await pilot.press("ctrl+q")
 
@@ -178,7 +180,7 @@ def test_square_brackets_are_never_read_as_markup() -> None:
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(Heard("[bold]hi[/bold] $name", 1.0))
         harness.bus.emit(ReplyEnd("[soft encouragement] Say hi to $name."))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: [bold]hi[/bold] $name", "ai: Say hi to $name."]
         await pilot.press("ctrl+q")
 
@@ -193,7 +195,7 @@ def test_a_reply_the_user_talks_over_has_no_cut_mark() -> None:
         harness.bus.emit(ReplyToken("Well, let me think"))
         harness.bus.emit(Speaking())
         harness.bus.emit(BargedIn())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         # Only the voice stopped: the reply is written out and kept whole.
         assert harness.messages() == ["you: hi", "ai: Well, let me think"]
         await pilot.press("ctrl+q")
@@ -207,7 +209,7 @@ def test_notices_are_shown_in_the_conversation_and_log_lines_are_not() -> None:
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(LogLine("DEBUG", "tts", "start voice=abc"))
         harness.bus.emit(Notice("[llm 429, retrying in 4s]"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["[llm 429, retrying in 4s]"]
         assert not harness.main.query(Log)  # the log lives in Diagnostics only
         await pilot.press("ctrl+q")
@@ -235,7 +237,7 @@ def test_events_from_another_thread_reach_the_screen_without_flooding_it() -> No
         thread = threading.Thread(target=audio_thread)
         thread.start()
         await asyncio.to_thread(thread.join)
-        await pilot.pause(0.2)
+        await _taken(pilot, harness)
         assert "done" in harness.messages()  # the last event, after all 500 levels
         # 501 events, but the app is woken far fewer times than that.
         assert len(wakes) < 100
@@ -251,8 +253,7 @@ def test_a_typed_line_goes_to_the_session_and_the_box_is_cleared() -> None:
         line = harness.app.query_one(Composer)
         assert line.placeholder == "Type a message, or just talk"
         await pilot.press(*"hello", "enter")
-        await pilot.pause(0.1)
-        assert harness.live.lines == ["hello"]
+        assert await _settled(pilot, lambda: harness.live.lines == ["hello"])
         assert line.value == ""
         await pilot.press("ctrl+q")
 
@@ -320,7 +321,7 @@ def test_the_mute_key_turns_the_mic_off_and_the_state_line_says_so() -> None:
 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(Listening())
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         assert "mute" in harness.footer_actions()
         await pilot.press("f2")
         await pilot.pause(0.05)
@@ -347,14 +348,14 @@ def test_stop_is_shown_and_works_only_while_there_is_a_reply_to_stop() -> None:
         assert harness.live.stops == 0  # idle: nothing to stop
         harness.bus.emit(Heard("hi", 1.0))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.app.state is SessionState.SPEAKING
         assert "stop" in harness.footer_actions()
         await pilot.press("escape")
         await pilot.pause(0.05)
         assert harness.live.stops == 1
         harness.bus.emit(TurnEnded(LatencySnapshot()))
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         assert "stop" not in harness.footer_actions()
         await pilot.press("ctrl+q")
 
@@ -388,12 +389,12 @@ def test_escape_stops_the_reply_first_then_closes_then_goes_back_to_typing() -> 
         await pilot.press("tab")
         harness.bus.emit(Heard("hi", 1.0))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         await pilot.press("escape")  # a reply is playing: it stops, and focus stays
         assert harness.live.stops == 1
         assert not composer.has_focus
         harness.bus.emit(TurnEnded(LatencySnapshot()))
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         await pilot.press("f12")
         assert isinstance(harness.app.screen, DiagnosticsScreen)
         await pilot.press("escape")  # a screen is open: it closes
@@ -415,7 +416,7 @@ def test_escape_over_an_open_screen_closes_it_even_while_a_reply_plays() -> None
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(Heard("hi", 1.0))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         await pilot.press("f12")
         assert isinstance(harness.app.screen, DiagnosticsScreen)
         await pilot.press("escape")  # the open screen has the key, not the reply
@@ -435,7 +436,7 @@ def test_the_state_line_has_a_glyph_and_a_word_for_every_state() -> None:
         seen: list[str] = []
         for event in (Listening(), Heard("hi", 1.0), Speaking()):
             harness.bus.emit(event)
-            await pilot.pause(0.05)
+            await _taken(pilot, harness)
             seen.append(harness.text("#state"))
         await pilot.press("f2")  # muted while the reply plays: no barge-in, so say Esc
         await pilot.pause(0.05)
@@ -466,7 +467,7 @@ def test_a_session_that_says_goodbye_on_its_own_closes_the_app() -> None:
     harness = _Harness(says_bye)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.pause(0.5)
+        assert await _settled(pilot, lambda: harness.app.return_value is not None, 15.0)
 
     assert _drive(harness, scenario) == 0
     assert not harness.session.quit_requested.is_set()
@@ -482,7 +483,8 @@ def test_a_fatal_end_stays_on_screen_until_the_user_quits_and_keeps_its_code() -
     harness = _Harness(fails)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.pause(0.3)
+        assert await _settled(pilot, lambda: harness.state_line().startswith("✕"), 15.0)
+        await _taken(pilot, harness)
         assert harness.app.is_running  # still open so the reason can be read
         assert harness.state_line() == "✕ Session ended  exit code 2 · Ctrl+Q to quit"
         assert "[tts] 401 unauthorized" in harness.messages()
@@ -499,7 +501,8 @@ def test_a_session_that_raises_is_reported_and_leaves_code_1() -> None:
     harness = _Harness(crashes)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.pause(0.3)
+        assert await _settled(pilot, lambda: harness.state_line().startswith("✕"), 15.0)
+        await _taken(pilot, harness)
         assert any("the session stopped" in m and "boom" in m for m in harness.messages())
         assert harness.state_line().startswith("✕ Session ended  exit code 1")
         await pilot.press("ctrl+q")
@@ -512,7 +515,7 @@ def test_events_sent_before_the_screen_is_up_are_not_lost() -> None:
     harness.bus.emit(Heard("early", 1.0))
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.pause(0.2)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: early"]
         await pilot.press("ctrl+q")
 
@@ -535,7 +538,7 @@ def test_the_header_names_the_chat_or_else_the_app() -> None:
         record.add_user_line("What should the cat be called?")
         title = chat_title(record)
         harness.bus.emit(ChatShown(record.id, tuple(record.turns), frozenset(), title=title))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.text("#title") == "What should the cat be called?"
         await pilot.press("ctrl+q")
 
@@ -596,7 +599,7 @@ def test_the_app_draws_under_every_builtin_theme() -> None:
         harness.bus.emit(Heard("hello", 1.0))
         harness.bus.emit(ReplyEnd("[calm] hi there"))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         themes = sorted(harness.app.available_themes)
         assert len(themes) >= 5
         for name in themes:
@@ -694,19 +697,30 @@ def test_the_conversation_shows_no_you_line_until_words_are_recognised() -> None
         # Loud speech moves the meter on the state line only: one level indicator, not two.
         for rms in (1000.0, 1200.0, 900.0):
             harness.bus.emit(MicLevel(rms, 200.0, "listen"))
-        await pilot.pause(0.2)
+        await _taken(pilot, harness)
         assert harness.messages() == []
         harness.bus.emit(Interim("hello"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: hello"]  # the words so far, and no dots
         assert harness.main.query_one("#conversation .you").has_class("pending")  # dim
         harness.bus.emit(Heard("hello there", 120.0))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: hello there"]  # the same line, now final
         assert not harness.main.query_one("#conversation .you").has_class("pending")
         await pilot.press("ctrl+q")
 
     assert _drive(harness, scenario) == 0
+
+
+async def _taken(pilot: Pilot[int], harness: _Harness) -> None:
+    """Wait until the app has applied every event emitted so far.
+
+    An emit sets the app's wake flag and the app clears it as it drains the queue, all of it.
+    A fixed pause is not enough on a slow runner.
+    """
+    assert await _settled(pilot, lambda: not harness.app._wake_pending.is_set(), timeout_s=15.0), (
+        "the app never took the events emitted"
+    )
 
 
 async def _settled(pilot: Pilot[int], check: Callable[[], bool], timeout_s: float = 2.0) -> bool:
@@ -740,10 +754,10 @@ def test_a_typed_line_and_barge_in_levels_add_no_pending_line() -> None:
 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(MicLevel(5000.0, 200.0, "barge"))  # the mic hearing the speakers
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == []
         harness.bus.emit(Heard("typed", 0.0))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: typed"]
         await pilot.press("ctrl+q")
 
@@ -764,13 +778,12 @@ def test_control_characters_in_untrusted_text_never_reach_the_screen() -> None:
         harness.bus.emit(ReplyToken(evil))
         harness.bus.emit(Notice(evil))
         harness.bus.emit(LogLine("INFO", "llm", evil))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         shown = harness.messages()
         assert len(shown) == 3
         assert all(clean(text) for text in shown)
         assert "you: a]0;pwnedb[2Jcde\tf" in shown  # the printable remainder is kept
-        await pilot.press("f12")
-        await pilot.pause(0.1)
+        await _open_diagnostics(pilot, harness)
         (logged,) = harness.app.screen.query_one(Log).lines
         assert clean(logged)
         await pilot.press("ctrl+q")
@@ -929,11 +942,20 @@ def test_clicking_the_keys_hint_opens_the_keys() -> None:
 
     async def scenario(pilot: Pilot[int]) -> None:
         assert await pilot.click("#keys-hint")
-        await pilot.pause(0.05)
-        assert isinstance(harness.app.screen, KeysScreen)
+        assert await _settled(pilot, lambda: isinstance(harness.app.screen, KeysScreen))
         await pilot.press("ctrl+q")
 
     assert _drive(harness, scenario) == 0
+
+
+async def _open_diagnostics(pilot: Pilot[int], harness: _Harness) -> None:
+    """Press F12, and wait until the Diagnostics screen has mounted and filled itself in."""
+    await pilot.press("f12")
+    assert await _settled(
+        pilot,
+        lambda: isinstance(harness.app.screen, DiagnosticsScreen) and harness.app.screen.is_mounted,
+        timeout_s=15.0,
+    ), "Diagnostics never opened"
 
 
 def _diagnostics(harness: _Harness) -> DiagnosticsScreen:
@@ -947,22 +969,20 @@ def test_diagnostics_shows_the_log_including_lines_that_arrived_while_it_was_clo
 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(LogLine("DEBUG", "tts", "start voice=abc"))
-        await pilot.pause(0.1)
-        await pilot.press("f12")
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
+        await _open_diagnostics(pilot, harness)
         screen = _diagnostics(harness)
         screen.query_one(TabbedContent).active = "log-tab"
         log = screen.query_one(Log)
         assert list(log.lines) == ["D tts    start voice=abc"]
         harness.bus.emit(LogLine("INFO", "llm", "while open"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert list(log.lines)[-1] == "I llm    while open"
         await pilot.press("f12")  # F12 goes back as well
         assert not isinstance(harness.app.screen, DiagnosticsScreen)
         harness.bus.emit(LogLine("INFO", "llm", "while closed again"))
-        await pilot.pause(0.1)
-        await pilot.press("f12")
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
+        await _open_diagnostics(pilot, harness)
         lines = list(_diagnostics(harness).query_one(Log).lines)
         assert lines == [
             "D tts    start voice=abc",
@@ -982,9 +1002,8 @@ def test_the_log_keeps_only_the_newest_lines_while_diagnostics_is_closed() -> No
             harness.bus.emit(LogLine("INFO", "llm", f"line {number}"))
             if number % 200 == 0:
                 await pilot.pause(0.01)  # the queue keeps 256 between wakes
-        await pilot.pause(0.2)
-        await pilot.press("f12")
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
+        await _open_diagnostics(pilot, harness)
         lines = list(_diagnostics(harness).query_one(Log).lines)
         assert len(lines) == 1000
         assert lines[-1].endswith("line 1199")
@@ -1013,9 +1032,8 @@ def test_diagnostics_shows_timings_the_reply_as_fish_read_it_and_the_session() -
                     LatencySnapshot(asr_ms=200.0, llm_first_token_ms=400.0, first_audio_ms=wait)
                 )
             )
-        await pilot.pause(0.1)
-        await pilot.press("f12")
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
+        await _open_diagnostics(pilot, harness)
         screen = _diagnostics(harness)
         assert "1.50s wait" in "\n".join(
             strip.text for strip in screen.query_one(Timings).render_lines(Region(0, 0, 60, 3))
@@ -1177,7 +1195,7 @@ def test_the_meter_shows_only_while_listening_or_speaking() -> None:
         moods: list[tuple[str, bool]] = []
         for event in (Listening(), Heard("hi", 1.0), Speaking(), Listening()):
             harness.bus.emit(event)
-            await pilot.pause(0.1)
+            await _taken(pilot, harness)
             moods.append((wave.mood, wave.display))
         assert moods == [
             ("listening", True),
@@ -1199,7 +1217,7 @@ def test_while_listening_a_cursor_blinks_at_the_right_edge() -> None:
     async def scenario(pilot: Pilot[int]) -> None:
         wave = harness.app.query_one(Waveform)
         harness.bus.emit(Listening())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         seen: set[str] = set()
         for _ in range(8):
             seen.add(_wave_line(wave)[-1])  # the cursor's character
@@ -1218,7 +1236,7 @@ def test_with_animations_off_the_cursor_holds_still() -> None:
     async def scenario(pilot: Pilot[int]) -> None:
         wave = harness.app.query_one(Waveform)
         harness.bus.emit(Listening())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         cursor = _wave_line(wave)
         await pilot.pause(0.7)
         assert _wave_line(wave) == cursor  # no blinking
@@ -1310,18 +1328,18 @@ def test_while_the_model_speaks_the_meter_shows_the_speaker_and_hands_back_to_th
         harness.bus.emit(Listening())
         harness.bus.emit(Heard("hi", 1.0))
         harness.bus.emit(Speaking())
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         before = wave._bars.copy()
         # The mic hearing the speakers (the barge-in watch) is not drawn while the reply plays.
         harness.bus.emit(MicLevel(30000.0, 200.0, "barge"))
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         assert not any(kind == "heard" for _, kind in list(wave._bars)[len(before) :])
         for _ in range(6):
             harness.bus.emit(OutputLevel(8000.0))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert max(_dots(ch) for ch in _wave_line(wave)) >= 6  # the reply's level is drawn
         harness.bus.emit(BargedIn())  # the user talks over it: back to the mic
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert wave.mood == "listening"
         await pilot.press("ctrl+q")
 
@@ -1520,39 +1538,52 @@ def test_every_bar_colour_stays_visible_against_the_background_in_every_builtin_
     asyncio.run(asyncio.wait_for(main(), 20))
 
 
-def test_the_strip_scrolls_at_one_speed_through_a_whole_turn() -> None:
+def test_the_strip_scrolls_at_one_speed_through_a_whole_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Each source used to add bars at its own rate (10, 19, none, 15 a second), which felt like
-    the strip speeding up, stopping and catching up at every handover."""
+    the strip speeding up, stopping and catching up at every handover.
+
+    The strip runs on a clock the test moves, one tick of its fill timer at a time, so the rate
+    is the strip's own and not how busy the runner is.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr(tui_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    tick = tui_module._BAR_S / 4  # the fill timer's interval
     harness = _Harness()
     rates: dict[str, float] = {}
 
     async def scenario(pilot: Pilot[int]) -> None:
         wave = harness.app.query_one(Waveform)
 
-        async def phase(name: str, seconds: float, emit: Callable[[], None] | None = None) -> None:
-            before, started = len(wave._bars), time.monotonic()
-            while time.monotonic() - started < seconds:
-                if emit is not None:
-                    emit()
-                await pilot.pause(0.09)
-            rates[name] = (len(wave._bars) - before) / (time.monotonic() - started)
+        async def applied(event: Event, done: Callable[[], bool]) -> None:
+            harness.bus.emit(event)
+            assert await _settled(pilot, done, timeout_s=15.0), f"{event!r} never reached the strip"
 
-        harness.bus.emit(Listening())
-        await phase("listening", 1.3, lambda: harness.bus.emit(MicLevel(500.0, 200.0, "listen")))
+        async def phase(name: str, seconds: float, level: Event | None = None) -> None:
+            before, started = len(wave._bars), clock[0]
+            for step in range(round(seconds / tick)):
+                clock[0] += tick
+                wave._fill()  # what the fill timer does on each tick, at the clock's time
+                if level is not None and step % 4 == 3:  # a level every bar, like the mic
+                    count = len(wave._bars)
+                    await applied(level, lambda count=count: len(wave._bars) > count)
+            rates[name] = (len(wave._bars) - before) / (clock[0] - started)
+
+        await applied(Listening(), lambda: wave.mood == "listening")
+        await phase("listening", 1.3, MicLevel(500.0, 200.0, "listen"))
         harness.bus.emit(Heard("hi", 1.0))
-        harness.bus.emit(Speaking())
+        await applied(Speaking(), lambda: wave.mood == "speaking")
         await phase("before audio", 1.3)  # no audio levels yet: the strip must not stop
-        await phase("speaking", 1.3, lambda: harness.bus.emit(OutputLevel(8000.0)))
+        await phase("speaking", 1.3, OutputLevel(8000.0))
         await phase("a pause", 1.3)
-        harness.bus.emit(BargedIn())
-        await phase(
-            "listening again", 1.3, lambda: harness.bus.emit(MicLevel(500.0, 200.0, "listen"))
-        )
+        await applied(BargedIn(), lambda: wave.mood == "listening")
+        await phase("listening again", 1.3, MicLevel(500.0, 200.0, "listen"))
         await pilot.press("ctrl+q")
 
     assert _drive(harness, scenario) == 0
     # About eleven bars a second, the mic's own rate, whatever is feeding the strip. The floor
-    # catches a strip that stalls in a phase; a loaded parallel run measures down to about 6.
+    # catches a strip that stalls in a phase, the ceiling one that bunches bars up.
     for name, rate in rates.items():
         assert 5.0 <= rate <= 13.0, f"{name}: {rate:.1f} bars a second"
 
@@ -1564,17 +1595,17 @@ def test_the_words_appear_on_the_you_line_as_they_are_recognised_then_become_the
 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(Interim("hel"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         (line,) = harness.messages()
         assert line == "you: hel"
         harness.bus.emit(Interim("hello there"))
         harness.bus.emit(Interim("hello there friend\x1b[2J"))  # untrusted text, like any other
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         (line,) = harness.messages()  # the same line, replaced, not a new one each time
         assert line == "you: hello there friend[2J"
         assert "\x1b" not in line
         harness.bus.emit(Heard("hello there friend", 120.0))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.messages() == ["you: hello there friend"]  # the same line, now final
         await pilot.press("ctrl+q")
 
