@@ -28,7 +28,7 @@ from fish_audio_suite_voice.session.events import EVENTS, Event, TurnEnded
 __all__ = [
     "ResourceLog",
     "logged_resources",
-    "rss_mb",
+    "memory_mb",
     "watched_process",
 ]
 
@@ -38,21 +38,21 @@ _PROBE_S: Final = 0.05
 _MB: Final = 1024 * 1024
 # A sleep that wakes this late means something blocked the loop long enough to hear.
 _STALL_MS: Final = 100.0
-# Linux gives the memory in use now; elsewhere only the peak so far is known.
-_MEMORY_LABEL: Final = "rss" if sys.platform.startswith("linux") else "peak_rss"
 
 
-def rss_mb() -> float | None:
-    """Return the process's memory in MB: resident now on Linux, the peak elsewhere.
+def memory_mb() -> tuple[str, float] | None:
+    """Return the process's memory in MB, named for what it is.
 
     Returns
     -------
-    float or None
-        None where neither can be read (Windows).
+    tuple of str and float, or None
+        ``("rss", mb)``, the memory in use now, where ``/proc`` can be read (Linux).
+        ``("peak_rss", mb)``, the most it has used, from ``resource`` elsewhere. None where
+        neither can be read (Windows).
     """
     try:
         pages = int(Path("/proc/self/statm").read_text(encoding="ascii").split()[1])
-        return pages * os.sysconf("SC_PAGE_SIZE") / _MB
+        return "rss", pages * os.sysconf("SC_PAGE_SIZE") / _MB
     except (OSError, ValueError, IndexError, AttributeError):
         pass
     try:
@@ -61,7 +61,7 @@ def rss_mb() -> float | None:
         return None
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # macOS reports bytes, the other Unixes kilobytes.
-    return peak / _MB if sys.platform == "darwin" else peak / 1024
+    return "peak_rss", peak / _MB if sys.platform == "darwin" else peak / 1024
 
 
 def _cpu_s() -> float:
@@ -166,7 +166,7 @@ class ResourceLog:
             now, cpu = time.perf_counter(), _cpu_s()
             w, self._window = self._window, _Window(wall=now, cpu=cpu)
         span = max(now - w.wall, 1e-6)
-        rss = rss_mb()
+        memory = memory_mb()
         lag = (
             f"loop_lag_avg={w.lag_sum_ms / w.probes:.1f}ms loop_lag_max={w.lag_max_ms:.0f}ms"
             if w.probes
@@ -177,8 +177,8 @@ class ResourceLog:
             kind,
             (cpu - w.cpu) / span * 100,
             span,
-            _MEMORY_LABEL,
-            "-" if rss is None else f"{rss:.0f}MB",
+            "rss" if memory is None else memory[0],
+            "-" if memory is None else f"{memory[1]:.0f}MB",
             threading.active_count(),
             lag,
             w.gc_runs,

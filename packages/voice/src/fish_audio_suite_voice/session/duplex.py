@@ -19,12 +19,7 @@ from fish_audio_suite_voice.capture.mic import SessionMic
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.capture.vad import open_vad
 from fish_audio_suite_voice.config.playback_kind import parse_playback
-from fish_audio_suite_voice.config.settings import (
-    VoiceCliConfig,
-    asyncio_debug_from_env,
-    hang_dump_s_from_env,
-    resource_log_s_from_env,
-)
+from fish_audio_suite_voice.config.settings import VoiceCliConfig
 from fish_audio_suite_voice.llm.client import ChatBackend
 from fish_audio_suite_voice.llm.reply import (
     collect_reply,
@@ -303,11 +298,7 @@ async def _session(
 ) -> ExitCode:
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(
-            watched_process(
-                resource_log_s_from_env(),
-                hang_s=hang_dump_s_from_env(),
-                asyncio_debug=asyncio_debug_from_env(),
-            )
+            watched_process(c.resource_log_s, hang_s=c.hang_dump_s, asyncio_debug=c.asyncio_debug)
         )
         asr_http = await stack.enter_async_context(asr_client())
         boot_phase("session_open")

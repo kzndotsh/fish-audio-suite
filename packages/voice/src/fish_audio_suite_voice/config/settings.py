@@ -46,14 +46,11 @@ __all__ = [
     "SinkLatency",
     "TtsCues",
     "VoiceCliConfig",
-    "asyncio_debug_from_env",
     "editor_from_env",
     "fish_problem",
-    "hang_dump_s_from_env",
     "load_config",
     "log_dir_from_env",
     "prompt_from_file",
-    "resource_log_s_from_env",
     "sink_latency",
     "warn_if_insecure_base",
 ]
@@ -88,6 +85,12 @@ _CHAT_DIR_UNDER_DATA: Final = Path("fish-audio-suite", "chats")
 _HISTORY_TURNS = IntSetting("FISH_VOICE_HISTORY_TURNS", DEFAULT_HISTORY_TURNS, lo=_HISTORY_TURNS_LO)
 # Unset, every reply the model is sent keeps its cues.
 _HISTORY_CUE_TURNS_ENV: Final = "FISH_VOICE_HISTORY_CUE_TURNS"
+# The log's process lines: seconds between CPU, memory and loop-lag samples, and how long
+# a stuck loop waits before every stack is dumped.
+DEFAULT_RESOURCE_LOG_S: Final = 5.0
+DEFAULT_HANG_DUMP_S: Final = 10.0
+_RESOURCE_LOG = FloatSetting("FISH_VOICE_LOG_RESOURCES_S", DEFAULT_RESOURCE_LOG_S, lo=0.0)
+_HANG_DUMP = FloatSetting("FISH_VOICE_HANG_DUMP_S", DEFAULT_HANG_DUMP_S, lo=0.0)
 _REPEAT_WINDOW = FloatSetting(
     "FISH_VOICE_REPEAT_WINDOW", DEFAULT_REPEAT_WINDOW_S, lo=_REPEAT_WINDOW_LO_S
 )
@@ -146,6 +149,13 @@ class VoiceCliConfig:
         is used. None, as in a config built in code, saves nothing.
     save_chats : bool
         Save each chat to ``chat_dir``. Off, ``--resume`` still reads from it.
+    resource_log_s : float
+        Seconds between the log's CPU, memory, loop-lag and GC lines. 0 turns them off.
+    hang_dump_s : float
+        With a log file, how long the event loop may be stuck before every thread's stack
+        is written beside it. 0 turns the watchdog off.
+    asyncio_debug : bool
+        Log each callback that holds the event loop over 50 ms. Off by default: it is slow.
 
     Notes
     -----
@@ -182,6 +192,9 @@ class VoiceCliConfig:
     stream_tts: bool = False
     chat_dir: Path | None = None
     save_chats: bool = True
+    resource_log_s: float = DEFAULT_RESOURCE_LOG_S
+    hang_dump_s: float = DEFAULT_HANG_DUMP_S
+    asyncio_debug: bool = False
 
     def __post_init__(self) -> None:
         """Reject a history or repeat window ``load_config`` would not give.
@@ -300,45 +313,6 @@ def log_dir_from_env() -> str:
     return read_text("FISH_VOICE_LOG_DIR")
 
 
-_RESOURCE_LOG = FloatSetting("FISH_VOICE_LOG_RESOURCES_S", 5.0, lo=0.0)
-
-
-def resource_log_s_from_env() -> float:
-    """Read ``FISH_VOICE_LOG_RESOURCES_S``: seconds between CPU, memory and loop-lag lines.
-
-    Returns
-    -------
-    float
-        The period. 0 turns the lines off.
-    """
-    return _RESOURCE_LOG.read()
-
-
-_HANG_DUMP = FloatSetting("FISH_VOICE_HANG_DUMP_S", 10.0, lo=0.0)
-
-
-def hang_dump_s_from_env() -> float:
-    """Read ``FISH_VOICE_HANG_DUMP_S``: seconds the loop may be stuck before stacks are dumped.
-
-    Returns
-    -------
-    float
-        The time. 0 turns the watchdog off.
-    """
-    return _HANG_DUMP.read()
-
-
-def asyncio_debug_from_env() -> bool:
-    """Read ``FISH_VOICE_ASYNCIO_DEBUG``: log callbacks that hold the event loop over 50 ms.
-
-    Returns
-    -------
-    bool
-        Off by default.
-    """
-    return read_flag("FISH_VOICE_ASYNCIO_DEBUG", default=False)
-
-
 def editor_from_env() -> str:
     """Read the editor the full-screen app hands a line to: ``VISUAL``, then ``EDITOR``.
 
@@ -415,6 +389,9 @@ def load_config() -> VoiceCliConfig:
         stream_tts=read_flag("FISH_VOICE_STREAM_TTS", default=False),
         chat_dir=_chat_dir(),
         save_chats=read_flag("FISH_VOICE_SAVE_CHATS", default=True),
+        resource_log_s=_RESOURCE_LOG.read(),
+        hang_dump_s=_HANG_DUMP.read(),
+        asyncio_debug=read_flag("FISH_VOICE_ASYNCIO_DEBUG", default=False),
     )
 
 

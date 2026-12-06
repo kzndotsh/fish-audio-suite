@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import re
 import sys
 import time
 from collections.abc import Iterator
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 from loguru import logger
 
-from fish_audio_suite_voice.logutil.resources import logged_resources, rss_mb
+from fish_audio_suite_voice.logutil.resources import logged_resources, memory_mb
 from fish_audio_suite_voice.session.events import EVENTS, TurnEnded
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 
@@ -44,7 +45,10 @@ def test_a_session_logs_samples_a_line_per_turn_and_a_last_line(debug_log: list[
     last = debug_log[-1]
     assert "cpu=" in last
     assert "threads=" in last
-    assert "gc_runs=1 " in last  # the collection after the turn
+    # The collection after the turn is counted. The collector may also run on its own.
+    runs = re.search(r"gc_runs=(\d+) ", last)
+    assert runs is not None
+    assert int(runs.group(1)) >= 1
     (sample, *_) = [line for line in debug_log if line.startswith("proc.sample")]
     assert "loop_lag_avg=" in sample
 
@@ -76,6 +80,8 @@ def test_memory_is_read_in_megabytes() -> None:
     status = Path("/proc/self/status").read_text(encoding="ascii")
     (line,) = [row for row in status.splitlines() if row.startswith("VmRSS:")]
     expected = int(line.split()[1]) / 1024  # the kernel's own figure, in kB
-    rss = rss_mb()
-    assert rss is not None
+    memory = memory_mb()
+    assert memory is not None
+    label, rss = memory
+    assert label == "rss"
     assert abs(rss - expected) < max(5.0, expected * 0.2)
