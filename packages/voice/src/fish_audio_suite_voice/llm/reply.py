@@ -135,7 +135,18 @@ def start_reply_early(ctx: DuplexContext, text: str) -> None:
     pipe = TokenPipe()
     start_speculation(ctx.chat, text, on_token=pipe.push, on_end=pipe.close)
     ahead = ctx.chat.speculation
-    if ahead is not None:
+    if ahead is None:
+        return
+    if ctx.config.stt.eager_play:
+        mark = ReplyMark()
+        ahead.voice = EagerVoice(
+            ctx.tts,
+            _sink_shape(ctx),
+            pipe,
+            play=lambda cancel: _reply_sink(ctx, cancel, mark=mark),
+            mark=mark,
+        )
+    else:
         ahead.voice = EagerVoice(ctx.tts, _sink_shape(ctx), pipe)
 
 
@@ -245,8 +256,9 @@ async def collect_reply(
     return reply, ttft_ms
 
 
-def _first_audio(into: list[float]) -> None:
-    into.append(time.perf_counter())
+def _first_audio(into: list[float], at: float | None = None) -> None:
+    # ``at`` is when a voice spoken early started playing, before the turn was confirmed.
+    into.append(time.perf_counter() if at is None else at)
     EVENTS.emit(Speaking())
 
 
@@ -455,9 +467,11 @@ async def speak_reply(
     if is_tts_junk(prepared, drop_narration=c.drop_narration):
         notice("  (skip junk TTS)")
         return snapshot, None
+    early = await _early_voice(ctx)
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
-    mark = ReplyMark()
+    # A voice already playing marks its own sink, which is never ducked.
+    mark = early.mark if early is not None and early.mark is not None else ReplyMark()
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -578,9 +592,11 @@ async def stream_turn(
     """
     c = ctx.config
     pipe = TokenPipe()
+    early = await _early_voice(ctx)
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
-    mark = ReplyMark()
+    # A voice already playing marks its own sink, which is never ducked.
+    mark = early.mark if early is not None and early.mark is not None else ReplyMark()
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -594,10 +610,9 @@ async def stream_turn(
     first_audio: list[float] = []
 
     def on_first_audio() -> None:
-        _first_audio(first_audio)
+        _first_audio(first_audio, early.first_audio_at if early is not None else None)
         barge_threads.append(barge.start_after_bleed(cancel))
 
-    early = await _early_voice(ctx)
     sink = _reply_sink(ctx, cancel, duck, mark)
     snapshot = LatencySnapshot(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
