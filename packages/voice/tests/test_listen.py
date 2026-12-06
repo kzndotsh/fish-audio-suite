@@ -14,6 +14,7 @@ from voice_fakes import ScriptedMic, install_detector, level_frame
 from fish_audio_suite_voice.asr.result import BargeIn, StreamFallback
 from fish_audio_suite_voice.capture.listen import (
     listen_reject_reason,
+    loud_frames,
     record_utterance,
     spike_start_allowed,
     start_frames_needed,
@@ -546,3 +547,52 @@ def test_the_voice_a_clip_needs_counts_a_barge_in_in_full(
         )
         is None
     )
+
+
+# Mic levels of a recorded desk knock (see test_barge), and of a short reply ("like what")
+# from a loud voice the gain control had lifted: two syllables with a dip between them.
+_KNOCK = [17029, 22553, 7973, 4168, 3323, 3979, 2027, 1684, 900, 600]
+_LIKE_WHAT = [1800, 2800, 2600, 2200, 1900, 1500, 700, 150, 1700, 2700, 2500, 2300, 1900, 1600, 800]
+
+
+def test_a_knock_stays_near_its_peak_for_a_frame_or_two_and_speech_for_longer() -> None:
+    assert loud_frames(_KNOCK) == 2
+    assert loud_frames(_LIKE_WHAT) >= 8
+    assert loud_frames([]) == 0
+    # Far over the floor either way, but only the knock is a spike.
+    assert start_frames_needed(22553.0, 200.0, 4, loud_frames(_KNOCK)) == 10
+    assert start_frames_needed(2800.0, 200.0, 4, loud_frames(_LIKE_WHAT[:4])) == 4
+    assert spike_start_allowed(2800.0, 1100.0, 200.0, loud=4)
+    assert (
+        listen_reject_reason(
+            clip_frames=40,
+            speech_hits=16,
+            peak_rms=2800.0,
+            min_voiced_frames=12,
+            min_speech_rms=200.0,
+            loud=loud_frames(_LIKE_WHAT),
+        )
+        is None
+    )
+
+
+def _heard(monkeypatch: pytest.MonkeyPatch, levels: list[int]) -> bytes | None:
+    install_detector(monkeypatch, lambda frame: frame[:2] != b"\x00\x00")
+    frames = [level_frame(0)] * 25 + [level_frame(level) for level in levels]
+    frames += [level_frame(0)] * 45
+
+    def fake_mic(stop: StopFlag | None) -> collections.abc.Iterator[bytes]:
+        del stop
+        yield from frames
+
+    return record_utterance(ScriptedMic(fake_mic), tune=ListenTune(), give_up_frames=len(frames))
+
+
+def test_a_short_loud_reply_is_heard(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Peaking at 14 times the floor used to mark it a knock: it needed ten frames in a row
+    # to start, which a dip between syllables breaks, and was dropped for too little voice.
+    assert _heard(monkeypatch, _LIKE_WHAT) is not None
+
+
+def test_a_desk_knock_is_still_not_heard(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _heard(monkeypatch, _KNOCK) is None

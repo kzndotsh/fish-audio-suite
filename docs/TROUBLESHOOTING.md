@@ -92,6 +92,8 @@ Fish labelled a short clip, often one starting with "Uh", as another language. T
 
 Look for `listen reject too_little_voice frames=... voiced_hits=7`. A one-word answer has about 200–250 ms of voice, and the default needs 360 ms (`FISH_VOICE_MIN_VOICED_FRAMES=12`). Set it to `7`. If coughs and desk taps then start turns, use `8` or `9`. With `FISH_VOICE_STT=fish-realtime` the same setting decides how much voice there must be before anything is sent to Fish. A barge-in clip counts in full, so a short interruption still gets through.
 
+A short reply that never shows a `listen speech_start` line at all, with `listen mic ... hits=` counting up and `triggered=False`, was held to the stricter start for a knock. A sound counts as a knock when it peaks 8 times over the floor and stays within half that peak for no more than 2 frames. A spoken word stays near its peak for longer, so it is heard however loud the voice is. If short replies are still missed, the floor may be too low: `FISH_VOICE_MIN_RMS=400` raises it.
+
 ### Soft speech is missed, or talking over the bot does nothing, because the mic is quiet
 
 Look for `listen reject too_little_voice`, short clips that come back as `asr skip hallucination (0 chars)`, and `barge hit` lines that fall back (`barge decay` in `--trace`) before they reach `FISH_VOICE_BARGE_FRAMES`.
