@@ -18,11 +18,11 @@
 > **Warning**: Pre-1.0 and under active development. Anything could change at any moment and nothing is guaranteed. This notice will be left here until a stable release is published.
 
 ```text
-you ▸  Hey, can you hear me?
-llm ▸  [happy] Yes, I can hear you! [curious] What's on your mind today?
-  ↳ since you stopped 2.31s · first audio 1.09s · asr 0.19s · ttft 0.47s · tts first audio 0.88s · total 4.92s
+you ▸  I'm just testing how fast you can reply.
+llm ▸  [quick, light] Pretty much instant, right? Hope that passes the test.
+  ↳ since you stopped 1.01s · first audio 0.98s · asr 0.80s · ttft 0.00s · tts first audio 0.53s · total 5.22s
 ```
-<sub>One turn of `fish-voice` with typical times on the default models (`s3-pro`, `transcribe-2-pro`), with the TTS socket kept from the last turn. `tts first audio` includes waiting for the LLM's first token. `since you stopped` includes the 1.2 s of silence that ends your turn. Your numbers depend on your network, model and Fish latency setting.</sub>
+<sub>One turn from a real session, at the session's median, with Fish's realtime speech to text (`FISH_VOICE_STT=fish-realtime`), its early end of turn (`FISH_VOICE_EAGER_EOT_THRESHOLD`) with the reply spoken early and held (`FISH_VOICE_EAGER_TTS=1`), `drama-3`, and Kimi K2.6 on OpenRouter. The reply was written and spoken while Fish was still confirming the turn, so `ttft` is 0 and `asr`, Fish's 0.8 s to confirm, is most of the wait. `tts first audio` counts from Fish's early guess. Your numbers depend on your network, model and settings. On the defaults (`fish`, `s3-pro`) expect about 2.3 s, most of it the 1.2 s of silence that ends your turn.</sub>
 
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/package/ffffff" alt="packages-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/package/000000" alt="packages"></a>&nbsp;&nbsp;What Is in the Box
 
