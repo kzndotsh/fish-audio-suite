@@ -39,4 +39,4 @@ if [[ -n "${FISH_VOICE_PORTAUDIO_LIB:-}" ]]; then
   fi
 fi
 
-exec uv run --package fish-audio-suite-voice --extra cli fish-voice --env-file "$local_env" "$@"
+exec uv run --package fish-audio-suite-voice --extra cli --extra turn fish-voice --env-file "$local_env" "$@"
