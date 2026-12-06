@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -276,6 +277,7 @@ class BargeGate:
         start = self.mic.position
         judge = self._judge
         waiting: list[bytes] | None = None  # the kept speech, while the judge decides
+        judging_since = 0.0  # time.perf_counter when the judge started deciding
         waited = 0  # frames since the trip
         run_start = 0  # the frame the speech that is counted began on
         for idle_frames, frame in enumerate(
@@ -318,6 +320,7 @@ class BargeGate:
                 debug("barge.judge waiting up to {}s for Fish", self.tune.judge_wait_s)
                 self._duck(True)
                 waiting, waited = list(self._heard), 0
+                judging_since = time.perf_counter()
             elif judge is not None:
                 waiting.append(frame)
                 waited += 1
@@ -326,14 +329,18 @@ class BargeGate:
             # Only a verdict on the speech that tripped the gate counts, not one on earlier speech.
             verdict = judge.take((idle_frames - run_start + 1) * FRAME_MS / 1000)
             if verdict == "turn":
-                debug("barge.judged turn")
+                debug("barge.judged turn after {:.0f}ms", _since_ms(judging_since))
                 self._trip(cancel, b"".join(waiting), start + idle_frames)
                 return
             if verdict == "backchannel" or waited >= self._judge_frames:
                 # Silence from Fish means no words: a keyboard, a knock or a cough. Someone
                 # who goes on talking trips the gate again, and Fish says it is their turn.
                 why = "an acknowledgement" if verdict else "no word in time"
-                debug("barge.go_on Fish heard {}, the reply goes on", why)
+                debug(
+                    "barge.go_on Fish heard {} after {:.0f}ms, the reply goes on",
+                    why,
+                    _since_ms(judging_since),
+                )
                 self._duck(False)
                 run = _Run()
                 self._heard.clear()
@@ -383,3 +390,7 @@ class BargeGate:
         )
         thread.start()
         return thread
+
+
+def _since_ms(began: float) -> float:
+    return (time.perf_counter() - began) * 1000

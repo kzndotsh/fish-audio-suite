@@ -1,0 +1,201 @@
+"""What the process costs while a session runs: CPU, memory, threads, loop lag and GC.
+
+``ResourceLog`` writes a ``proc.sample`` line every few seconds and a ``proc.turn`` line at
+the end of each turn, so a slow turn can be checked against a busy machine or a blocked
+loop. It uses the standard library only: CPU from ``os.times``, memory from
+``/proc/self/statm`` on Linux and the peak from ``resource`` elsewhere, none on Windows.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import gc
+import os
+import sys
+import threading
+import time
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.session.events import EVENTS, Event, TurnEnded
+
+__all__ = [
+    "ResourceLog",
+    "logged_resources",
+    "rss_mb",
+]
+
+# How often the loop is checked for lag. Short enough to catch a blocking call of a few
+# tens of milliseconds, cheap enough to be free.
+_PROBE_S: Final = 0.05
+_MB: Final = 1024 * 1024
+
+
+def rss_mb() -> float | None:
+    """Return the process's memory in MB: resident now on Linux, the peak elsewhere.
+
+    Returns
+    -------
+    float or None
+        None where neither can be read (Windows).
+    """
+    try:
+        pages = int(Path("/proc/self/statm").read_text(encoding="ascii").split()[1])
+        return pages * os.sysconf("SC_PAGE_SIZE") / _MB
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    try:
+        import resource  # noqa: PLC0415 - not on Windows
+    except ImportError:
+        return None
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # macOS reports bytes, the other Unixes kilobytes.
+    return peak / _MB if sys.platform == "darwin" else peak / 1024
+
+
+def _cpu_s() -> float:
+    times = os.times()
+    return times.user + times.system
+
+
+@dataclass(slots=True)
+class _Window:
+    """What has been seen since the last line was written."""
+
+    wall: float
+    cpu: float
+    lag_max_ms: float = 0.0
+    lag_sum_ms: float = 0.0
+    probes: int = 0
+    gc_runs: int = 0
+    gc_ms: float = 0.0
+    gc_max_ms: float = 0.0
+
+
+class ResourceLog:
+    """Log the process's CPU, memory, threads, GC and loop lag while a session runs.
+
+    Parameters
+    ----------
+    every_s : float
+        Seconds between ``proc.sample`` lines. Each turn's end writes a ``proc.turn`` line
+        as well.
+
+    Notes
+    -----
+    CPU is a percentage of one core, so a busy process on several cores can pass 100.
+    Loop lag is how late a short sleep on the session's loop wakes up: a few
+    milliseconds is normal, tens mean something blocked the loop.
+    """
+
+    def __init__(self, every_s: float) -> None:
+        self._every_s = every_s
+        # Re-entrant: a collection can start, and its callback take the lock, on a
+        # thread that already holds it.
+        self._lock = threading.RLock()
+        self._window = _Window(wall=time.perf_counter(), cpu=_cpu_s())
+        self._task: asyncio.Task[None] | None = None
+        self._stop_events = lambda: None
+        self._gc_began = 0.0
+
+    def start(self) -> None:
+        """Start sampling on the running loop, and writing a line at each turn's end."""
+        self._task = asyncio.create_task(self._run(), name="resource-log")
+        self._stop_events = EVENTS.subscribe(self._on_event)
+        gc.callbacks.append(self._on_gc)
+        self._write("start")
+
+    async def close(self) -> None:
+        """Stop, and write the last line."""
+        self._stop_events()
+        if self._on_gc in gc.callbacks:
+            gc.callbacks.remove(self._on_gc)
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        self._write("end")
+
+    def _on_gc(self, phase: str, _info: dict[str, int]) -> None:
+        # Called by the collector, on whichever thread triggered it. A collection holds
+        # every thread, so its length is a pause the audio threads felt too.
+        if phase == "start":
+            self._gc_began = time.perf_counter()
+            return
+        pause_ms = (time.perf_counter() - self._gc_began) * 1000
+        with self._lock:
+            w = self._window
+            w.gc_runs += 1
+            w.gc_ms += pause_ms
+            w.gc_max_ms = max(w.gc_max_ms, pause_ms)
+
+    def _on_event(self, event: Event) -> None:
+        if isinstance(event, TurnEnded):
+            self._write("turn")
+
+    async def _run(self) -> None:
+        next_line = time.perf_counter() + self._every_s
+        while True:
+            asked = time.perf_counter()
+            await asyncio.sleep(_PROBE_S)
+            lag_ms = max(0.0, (time.perf_counter() - asked - _PROBE_S) * 1000)
+            with self._lock:
+                w = self._window
+                w.lag_max_ms = max(w.lag_max_ms, lag_ms)
+                w.lag_sum_ms += lag_ms
+                w.probes += 1
+            if time.perf_counter() >= next_line:
+                self._write("sample")
+                next_line = time.perf_counter() + self._every_s
+
+    def _write(self, kind: str) -> None:
+        now, cpu = time.perf_counter(), _cpu_s()
+        with self._lock:
+            w, self._window = self._window, _Window(wall=now, cpu=cpu)
+        span = max(now - w.wall, 1e-6)
+        rss = rss_mb()
+        lag = (
+            f"loop_lag avg={w.lag_sum_ms / w.probes:.1f}ms max={w.lag_max_ms:.0f}ms"
+            if w.probes
+            else "loop_lag -"
+        )
+        debug(
+            "proc.{} cpu={:.0f}% over {:.1f}s rss={} threads={} {} gc runs={} {:.1f}ms max={:.1f}ms",
+            kind,
+            (cpu - w.cpu) / span * 100,
+            span,
+            "-" if rss is None else f"{rss:.0f}MB",
+            threading.active_count(),
+            lag,
+            w.gc_runs,
+            w.gc_ms,
+            w.gc_max_ms,
+        )
+
+
+@contextlib.asynccontextmanager
+async def logged_resources(every_s: float) -> AsyncGenerator[None]:
+    """Log the process's resources while the block runs, every ``every_s``. 0 is off.
+
+    Parameters
+    ----------
+    every_s : float
+        Seconds between ``proc.sample`` lines.
+
+    Yields
+    ------
+    None
+    """
+    if every_s <= 0:
+        yield
+        return
+    log = ResourceLog(every_s)
+    log.start()
+    try:
+        yield
+    finally:
+        await log.close()

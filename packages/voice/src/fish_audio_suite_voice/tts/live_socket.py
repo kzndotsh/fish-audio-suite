@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -87,6 +88,7 @@ class _Key:
 class _Conn:
     key: _Key
     ws: ClientConnection
+    since: float = field(default_factory=time.monotonic)  # opened, or last given back
 
     @property
     def open(self) -> bool:
@@ -168,12 +170,18 @@ class FishLink:
         warming = self._warming
         if warming is not None and not warming.done():
             # The socket opening in the background comes sooner than a new one would.
-            with contextlib.suppress(Exception):
+            began = time.perf_counter()
+            try:
                 await asyncio.shield(warming)
+            except Exception as exc:  # noqa: BLE001 - a new socket is opened below
+                debug("tts.socket warm-up failed while waited on: {}", type(exc).__name__)
+            debug(
+                "tts.socket waited {:.0f}ms for the warm-up", (time.perf_counter() - began) * 1000
+            )
         idle, self._idle = self._idle, None
         if idle is not None:
             if idle.key == key and idle.open:
-                debug("tts.socket reused")
+                debug("tts.socket reused, idle {:.1f}s", time.monotonic() - idle.since)
                 return idle, True
             await _close(idle)
         return await _open(key, headers), False
@@ -193,6 +201,7 @@ class FishLink:
         if stale is not None and stale.open:
             await _close(conn)
             return
+        conn.since = time.monotonic()
         self._idle = conn
         if stale is not None:
             await _close(stale)
@@ -235,6 +244,7 @@ def socket_key(base_url: str, api_key: str, model: str) -> _Key | None:
 async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
     """Open a socket, raising what the SDK raises when Fish refuses it."""
     upgrade = {**headers, "Authorization": f"Bearer {key.token}", "model": key.model}
+    began = time.perf_counter()
     try:
         ws = await connect(
             key.url,
@@ -253,7 +263,7 @@ async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
         raise APIError(response.status_code, response.reason_phrase, headers=headers) from exc
     except (OSError, TimeoutError) as exc:
         raise WebSocketError(f"could not reach Fish: {exc}") from exc
-    debug("tts.socket opened")
+    debug("tts.socket opened in {:.0f}ms", (time.perf_counter() - began) * 1000)
     return _Conn(key, ws)
 
 
@@ -416,9 +426,35 @@ def _drop_recv(recv: asyncio.Future[Any]) -> None:
         recv.exception()
 
 
+@dataclass(slots=True)
+class _ChunkGaps:
+    """How evenly Fish's audio came: chunks, bytes, and the longest wait between two."""
+
+    chunks: int = 0
+    total_bytes: int = 0
+    longest_ms: float = 0.0
+    last: float | None = None
+
+    def note(self, size: int) -> float:
+        now = time.perf_counter()
+        gap_ms = 0.0 if self.last is None else (now - self.last) * 1000
+        self.chunks += 1
+        self.total_bytes += size
+        self.longest_ms = max(self.longest_ms, gap_ms)
+        self.last = now
+        return gap_ms
+
+    def brief(self) -> str:
+        return (
+            f"chunks={self.chunks} audio={self.total_bytes // 1000} kB"
+            f" longest_gap={self.longest_ms:.0f}ms"
+        )
+
+
 async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
     """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
+    gaps = _ChunkGaps()
     try:
         while True:
             # Read before waiting: the sender may have failed while the caller held a chunk,
@@ -448,11 +484,12 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             event = message.get("event")
             if event == "audio":
                 if isinstance(audio := message.get("audio"), bytes) and audio:
-                    trace("tts.audio {} bytes", len(audio))
+                    gap_ms = gaps.note(len(audio))
+                    trace("tts.audio {} bytes, {:.0f}ms after the last", len(audio), gap_ms)
                     yield audio
                 continue
             if event == "finish":
-                debug("tts.finish reason={}", message.get("reason"))
+                debug("tts.finish reason={} {}", message.get("reason"), gaps.brief())
                 if message.get("reason") == "error":
                     raise WebSocketError(_FINISH_ERROR)
                 return

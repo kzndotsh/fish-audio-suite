@@ -284,9 +284,10 @@ def _after_speech(
     if result.failed:
         notes.append(f"error={result.error_status} {result.error_message or ''}".strip())
     debug(
-        "tts.done spoken={} chars, played {} kB {}",
+        "tts.done spoken={} chars, played {} kB ({:.1f}s of audio) {}",
         len(result.spoken_so_far),
         result.bytes_played // 1000,
+        result.bytes_played / (2 * c.tts.sample_rate),  # 16-bit mono
         " ".join(note for note in notes if note),
     )
     stopped = (

@@ -24,6 +24,7 @@ from fish_audio_suite_voice.capture.portaudio import (
     pcm_stream_kwargs,
 )
 from fish_audio_suite_voice.config.tune import AecTune
+from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.cancel import StopFlag
 
 __all__ = [
@@ -130,6 +131,10 @@ class SessionMic:
         self._closed = threading.Event()
         self._stream: Any = None
         self._reader: threading.Thread | None = None
+        # Counted on PortAudio's thread, logged when the device closes: blocks PortAudio
+        # lost before we got them, and blocks we threw away because nothing read them.
+        self.overflows = 0
+        self.dropped = 0
         self._running = threading.Event()
 
     def __enter__(self) -> Self:
@@ -225,6 +230,11 @@ class SessionMic:
             reader, self._reader = self._reader, None
             if stream is not None:
                 _shut(stream)
+                debug(
+                    "listen.mic closed, {} PortAudio overflow(s), {} block(s) dropped unread",
+                    self.overflows,
+                    self.dropped,
+                )
             if reader is not None:
                 reader.join(timeout=_POLL_S * 5)
             with self._ready:
@@ -244,10 +254,13 @@ class SessionMic:
             blocks: queue.Queue[bytes] = queue.Queue(maxsize=_MAX_BACKLOG)
 
             def callback(indata: Any, frames: int, time_info: Any, status: Any) -> None:
-                del frames, time_info, status
+                del frames, time_info
+                if status:
+                    self.overflows += 1
                 # PortAudio's thread is the only writer, so after one block is taken
                 # out there is room again.
                 if blocks.full():
+                    self.dropped += 1
                     with contextlib.suppress(queue.Empty):
                         blocks.get_nowait()
                 blocks.put_nowait(bytes(indata))

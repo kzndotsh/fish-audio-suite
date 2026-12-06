@@ -51,6 +51,7 @@ __all__ = [
     "load_config",
     "log_dir_from_env",
     "prompt_from_file",
+    "resource_log_s_from_env",
     "sink_latency",
     "warn_if_insecure_base",
 ]
@@ -295,6 +296,20 @@ def log_dir_from_env() -> str:
         The folder, or ``""``.
     """
     return read_text("FISH_VOICE_LOG_DIR")
+
+
+_RESOURCE_LOG = FloatSetting("FISH_VOICE_LOG_RESOURCES_S", 5.0, lo=0.0)
+
+
+def resource_log_s_from_env() -> float:
+    """Read ``FISH_VOICE_LOG_RESOURCES_S``: seconds between CPU, memory and loop-lag lines.
+
+    Returns
+    -------
+    float
+        The period. 0 turns the lines off.
+    """
+    return _RESOURCE_LOG.read()
 
 
 def editor_from_env() -> str:

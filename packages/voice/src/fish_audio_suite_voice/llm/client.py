@@ -19,7 +19,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
 import httpx
@@ -107,6 +107,10 @@ class _ChatStats:
     last_tier: str = ""
     aborted: bool = False
     refused: ChatHttpError | None = None
+    # time.perf_counter: the request, its first and its last piece of text.
+    started: float = field(default_factory=time.perf_counter)
+    first_at: float | None = None
+    last_at: float | None = None
 
 
 class _HeldStats:
@@ -130,6 +134,9 @@ def _note_chat_event(chunk: ChatChunk, stats: _ChatStats) -> str:
     piece = _delta_content(chunk, already=stats.yielded > 0)
     if piece:
         stats.yielded += 1
+        stats.last_at = time.perf_counter()
+        if stats.first_at is None:
+            stats.first_at = stats.last_at
     return utf8_text(piece)
 
 
@@ -202,8 +209,28 @@ def _finish_llm(stats: _ChatStats, route_model: str) -> None:
         short_model(stats.last_model or route_model),
         f" tier={stats.last_tier}" if stats.last_tier else "",
     )
+    debug("llm.stream_time {}", _stream_time(stats))
     if stats.yielded == 0:
         warn(f"[llm] empty reply (model={route_model} finish={stats.last_finish!r})")
+
+
+def _stream_time(stats: _ChatStats) -> str:
+    """Say how long the reply took to come: to its first text, then to its end."""
+    end = time.perf_counter()
+    total = f"total {(end - stats.started) * 1000:.0f}ms"
+    if stats.first_at is None or stats.last_at is None:
+        return f"{total}, no text"
+    writing_s = stats.last_at - stats.first_at
+    out = (stats.last_usage or {}).get("completion_tokens")
+    rate = (
+        f", {out / writing_s:.0f} tokens/s"
+        if isinstance(out, int) and out > 1 and writing_s > 0
+        else ""
+    )
+    return (
+        f"{total}, first text {(stats.first_at - stats.started) * 1000:.0f}ms,"
+        f" writing {writing_s * 1000:.0f}ms{rate}"
+    )
 
 
 def _group_text(exc: BaseException) -> str:

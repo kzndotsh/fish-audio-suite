@@ -19,7 +19,7 @@ from fish_audio_suite_voice.capture.mic import SessionMic
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.capture.vad import open_vad
 from fish_audio_suite_voice.config.playback_kind import parse_playback
-from fish_audio_suite_voice.config.settings import VoiceCliConfig
+from fish_audio_suite_voice.config.settings import VoiceCliConfig, resource_log_s_from_env
 from fish_audio_suite_voice.llm.client import ChatBackend
 from fish_audio_suite_voice.llm.reply import (
     collect_reply,
@@ -28,7 +28,8 @@ from fish_audio_suite_voice.llm.reply import (
     stream_turn,
 )
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
-from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, trace, warn
+from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, warn
+from fish_audio_suite_voice.logutil.resources import logged_resources
 from fish_audio_suite_voice.session.cancel import StopFlag, never
 from fish_audio_suite_voice.session.chat_store import (
     ChatLoadError,
@@ -118,7 +119,7 @@ def _end_turn(snapshot: LatencySnapshot) -> None:
     # Logged here, not by a display, so the log file has it whichever display is on.
     if summary := turn_summary(snapshot):
         debug("turn.summary {}", summary)
-    trace("turn.timing {}", snapshot.log_line())
+    debug("turn.timing {}", snapshot.log_line())
     EVENTS.emit(TurnEnded(snapshot))
 
 
@@ -291,6 +292,7 @@ async def _session(
     resumed: SavedChat | None,
 ) -> ExitCode:
     async with AsyncExitStack() as stack:
+        await stack.enter_async_context(logged_resources(resource_log_s_from_env()))
         asr_http = await stack.enter_async_context(asr_client())
         ctx = session_context(
             c,
