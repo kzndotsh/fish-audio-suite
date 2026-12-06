@@ -37,7 +37,7 @@ from fish_audio_suite_voice.capture.listen import mic_failure, record_utterance
 from fish_audio_suite_voice.capture.pcm import FRAME_MS
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import ListenTune
-from fish_audio_suite_voice.llm.reply import drop_speculation, start_speculation
+from fish_audio_suite_voice.llm.reply import drop_speculation, start_reply_early
 from fish_audio_suite_voice.logutil.debug import (
     clear_turn,
     debug,
@@ -248,7 +248,7 @@ async def _hear_streaming(
         stop=stop,
         wrap_up=wrap_up,
         carried=barge,
-        on_eager=functools.partial(start_speculation, ctx.chat) if eager else None,
+        on_eager=functools.partial(start_reply_early, ctx) if eager else None,
         on_resumed=functools.partial(drop_speculation, ctx.chat) if eager else None,
         held=ctx.turn_input.typing,
         make_stream=(lambda _url, _key: shared.turn()) if shared is not None else None,

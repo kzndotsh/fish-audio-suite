@@ -45,6 +45,7 @@ __all__ = [
     "DEFAULT_VAD_AGGRESSIVENESS",
     "DEFAULT_VAD_ENGINE",
     "IMPULSE_EXTRA_VOICED",
+    "IMPULSE_MAX_LOUD_FRAMES",
     "IMPULSE_NOW_RATIO",
     "IMPULSE_PEAK_RATIO",
     "IMPULSE_START_EXTRA",
@@ -93,7 +94,10 @@ DEFAULT_MIN_SPEECH_RMS: Final = 200.0
 DEFAULT_PRE_PAD_FRAMES: Final = 20
 DEFAULT_MIN_VOICED_FRAMES: Final = 12
 MAX_UTTERANCE_FRAMES: Final = 2000  # 60 s of 30 ms frames
-# A peak this many times the floor is a bang (a door, a desk knock) until proven otherwise.
+# A peak this many times the floor is a bang (a door, a desk knock) until proven otherwise,
+# but only when at most ``IMPULSE_MAX_LOUD_FRAMES`` frames reach ``IMPULSE_NOW_RATIO`` of the
+# peak: a knock spikes and dies away, while speech keeps coming back near its peak. A loud
+# voice, which the gain control makes louder still, is never a bang for its level alone.
 # Such a clip is dropped unless it holds ``IMPULSE_EXTRA_VOICED`` voiced frames beyond the
 # minimum, it cannot start while the current frame is under ``IMPULSE_NOW_RATIO`` of the
 # peak, and it needs ``IMPULSE_START_EXTRA`` more voiced frames to start. The pre-roll must
@@ -102,6 +106,8 @@ IMPULSE_PEAK_RATIO: Final = 8.0
 IMPULSE_EXTRA_VOICED: Final = 12
 IMPULSE_NOW_RATIO: Final = 0.5
 IMPULSE_START_EXTRA: Final = 6
+# A recorded desk knock stayed within half its peak for two 30 ms frames.
+IMPULSE_MAX_LOUD_FRAMES: Final = 2
 # Frame counts are at least one frame.
 _ONE_FRAME: Final = 1
 
@@ -535,6 +541,11 @@ class SttTune:
         a turn is probably over, a little before it is sure, so the reply can start being
         written early. Costs 50 to 70 percent more model calls. Fish's realtime recogniser
         has no threshold of its own: any value above 0 turns its early end of turn on.
+    eager_tts : bool
+        Off by default. With the early end of turn on, Fish starts speaking the reply
+        written early as well, and its audio is held until the turn is confirmed, so the
+        voice starts the moment it is. When the user carries on, the held audio is thrown
+        away, and the characters Fish spoke for it are still billed.
     save_dir : str
         A folder to write each streamed turn's audio to, as a 16 kHz WAV, to hear what the
         streaming recogniser was sent. Empty (the default) saves nothing.
@@ -555,6 +566,7 @@ class SttTune:
 
     provider: SttProvider = DEFAULT_STT
     eager_eot_threshold: float = _EAGER_EOT_OFF
+    eager_tts: bool = False
     save_dir: str = ""
     terms: tuple[str, ...] = ()
     idle_s: int = DEFAULT_STT_IDLE_S
@@ -601,6 +613,7 @@ class SttTune:
         return cls(
             provider=_STT.read(),
             eager_eot_threshold=_eager_threshold(),
+            eager_tts=read_flag("FISH_VOICE_EAGER_TTS", default=False),
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),
             idle_s=_STT_IDLE.read(),

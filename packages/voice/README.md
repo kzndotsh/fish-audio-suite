@@ -348,6 +348,10 @@ What happens, and what leaves your machine:
 - `FISH_VOICE_EAGER_EOT_THRESHOLD` starts the model's reply early. Nothing is shown, spoken or
   added to the history until Fish confirms the same words; if you carried on, or the words
   differ, the early reply is thrown away and asked for again.
+- `FISH_VOICE_EAGER_TTS=1` also has Fish start speaking that early reply, with the audio held
+  back until Fish confirms the turn. The voice then starts the moment it does, about 0.3 s
+  sooner. When you carried on, the held audio is thrown away unheard, and Fish still bills
+  the characters it spoke. Only with `FISH_VOICE_EAGER_EOT_THRESHOLD` set and a streamed reply.
 - One connection serves the whole conversation. It opens when you first speak and stays open
   between turns, so later turns skip the connect. Only your speech is sent as audio; between
   turns the app sends keepalives and nothing else.
@@ -585,6 +589,7 @@ Speech recognition. See [Streaming speech recognition](#streaming-speech-recogni
 | --- | --- | --- |
 | `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `fish-realtime` streams your speech to Fish's realtime speech to text |
 | `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | 0.3 to 0.9; any value turns it on. Fish says when a turn is probably over a little before it is sure, and the reply starts being written then, held back until Fish confirms it. Starts the reply sooner, and costs 50 to 70 percent more model calls. See the streaming section |
+| `FISH_VOICE_EAGER_TTS` | off | With the early end of turn on, Fish speaks the early reply too and its audio is held until the turn is confirmed, so the voice starts about 0.3 s sooner. Audio for a turn you carried on is thrown away, and its characters are still billed |
 | `FISH_VOICE_STT_TERMS` | unset | `fish-realtime` only. Comma-separated words to listen out for, such as names. At most 100, each at most 32 characters; others are dropped with a warning |
 | `FISH_VOICE_STT_IDLE` | `120` | `fish-realtime` only. Seconds without a turn before the connection kept open between turns is closed, since Fish bills it while open. `0` closes it after every turn. 0 to 3000 |
 | `FISH_VOICE_STT_SAVE_DIR` | unset | A folder. Each streamed turn's audio, as the recogniser was sent it, is saved there as a 16 kHz WAV, to find out why it heard nothing. Only for debugging: it writes your voice to disk |

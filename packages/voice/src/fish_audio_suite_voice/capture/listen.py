@@ -22,6 +22,7 @@ from fish_audio_suite_voice.capture.scoring import FrameScorer
 from fish_audio_suite_voice.capture.vad import Vad, open_vad
 from fish_audio_suite_voice.config.tune import (
     IMPULSE_EXTRA_VOICED,
+    IMPULSE_MAX_LOUD_FRAMES,
     IMPULSE_NOW_RATIO,
     IMPULSE_PEAK_RATIO,
     IMPULSE_START_EXTRA,
@@ -34,6 +35,7 @@ from fish_audio_suite_voice.session.cancel import StopFlag, never
 __all__ = [
     "cooldown_report",
     "listen_reject_reason",
+    "loud_frames",
     "mic_failure",
     "record_utterance",
     "spike_start_allowed",
@@ -82,8 +84,26 @@ def start_hit(rms: float, min_rms: float, *, vad_speech: bool) -> bool:
     return rms >= min_rms
 
 
-def _impulse(peak_rms: float, min_rms: float) -> bool:
-    return peak_rms >= min_rms * IMPULSE_PEAK_RATIO
+def loud_frames(levels: Sequence[float]) -> int:
+    """Count the frames within ``IMPULSE_NOW_RATIO`` of the loudest one.
+
+    Parameters
+    ----------
+    levels : Sequence of float
+        Frame loudness, in order.
+
+    Returns
+    -------
+    int
+        How many frames reach that share of the peak. A knock has one or two, speech more.
+    """
+    peak = max(levels, default=0.0)
+    return sum(level >= peak * IMPULSE_NOW_RATIO for level in levels) if peak > 0 else 0
+
+
+def _impulse(peak_rms: float, min_rms: float, loud: int) -> bool:
+    """Say whether a sound spiked far over the floor and died away, as a knock does."""
+    return peak_rms >= min_rms * IMPULSE_PEAK_RATIO and loud <= IMPULSE_MAX_LOUD_FRAMES
 
 
 def voice_needed(min_voiced_frames: int, credited_hits: int) -> int:
@@ -120,8 +140,13 @@ def listen_reject_reason(
     min_voiced_frames: int,
     min_speech_rms: float,
     credited_hits: int = 0,
+    loud: int = 1,
 ) -> str | None:
-    """Drop coughs and spikes. None means send the clip to ASR."""
+    """Drop coughs and spikes. None means send the clip to ASR.
+
+    ``loud`` is how many of the clip's frames came near its peak (``loud_frames``). The
+    default of 1 treats the peak as a spike.
+    """
     if clip_frames < MIN_UTTERANCE_FRAMES:
         return "too_short"
     # A barge-in trips on fewer voiced frames than a listen needs (10 and 12 by
@@ -133,16 +158,18 @@ def listen_reject_reason(
     # short spike that never passed that gate, so it must not drop the interrupt.
     if (
         credited_hits <= 0
-        and _impulse(peak_rms, min_speech_rms)
+        and _impulse(peak_rms, min_speech_rms, loud)
         and speech_hits <= min_voiced_frames + IMPULSE_EXTRA_VOICED
     ):
         return "impulse"
     return None
 
 
-def start_frames_needed(peak_rms: float, min_rms: float, start_speech_frames: int) -> int:
-    """Require extra VAD hits before an 8x RMS spike counts as speech."""
-    if _impulse(peak_rms, min_rms):
+def start_frames_needed(
+    peak_rms: float, min_rms: float, start_speech_frames: int, loud: int = 1
+) -> int:
+    """Require extra VAD hits before an 8x RMS spike that dies away counts as speech."""
+    if _impulse(peak_rms, min_rms, loud):
         return start_speech_frames + IMPULSE_START_EXTRA
     return start_speech_frames
 
@@ -157,9 +184,9 @@ def trailing_start_hits(ring: collections.deque[tuple[bytes, bool]]) -> int:
     return n
 
 
-def spike_start_allowed(peak_rms: float, now_rms: float, min_rms: float) -> bool:
+def spike_start_allowed(peak_rms: float, now_rms: float, min_rms: float, loud: int = 1) -> bool:
     """Reject a decaying bang: 8x peak in the ring but this frame already dropped."""
-    if not _impulse(peak_rms, min_rms):
+    if not _impulse(peak_rms, min_rms, loud):
         return True
     return now_rms >= peak_rms * IMPULSE_NOW_RATIO
 
@@ -277,12 +304,15 @@ class _Listen:
             return False
         self._held_noted = False
         self.ring.append((frame, start_hit(rms, self.min_speech_now, vad_speech=vad_speech)))
-        peak_ring = max((pcm_rms(pcm) for pcm, _ in self.ring), default=0.0)
+        levels = [pcm_rms(pcm) for pcm, _ in self.ring]
+        peak_ring = max(levels, default=0.0)
+        loud = loud_frames(levels)
         need_start = start_frames_needed(
-            peak_ring, self.min_speech_now, self.tune.start_speech_frames
+            peak_ring, self.min_speech_now, self.tune.start_speech_frames, loud
         )
         hits_now = trailing_start_hits(self.ring)
-        if hits_now < need_start or not spike_start_allowed(peak_ring, rms, self.min_speech_now):
+        allowed = spike_start_allowed(peak_ring, rms, self.min_speech_now, loud)
+        if hits_now < need_start or not allowed:
             return False
         self.triggered = True
         # The trailing run only decides that speech started. Earlier scored
@@ -351,13 +381,17 @@ def cooldown_report(frames: Sequence[bytes], tune: ListenTune, vad: Vad) -> str:
 
 
 def _clip_wav(heard: _Listen, tune: ListenTune) -> bytes | None:
+    # The peak and the frames near it are both read from the clip as kept, so a click that
+    # aged out of the pre-pad before speech started cannot make the clip look like a knock.
+    levels = [pcm_rms(frame) for frame in heard.clip_frames]
     why = listen_reject_reason(
         clip_frames=len(heard.clip_frames),
         speech_hits=heard.speech_hits,
-        peak_rms=heard.clip_peak,
+        peak_rms=max(levels, default=0.0),
         min_voiced_frames=tune.min_voiced_frames,
         min_speech_rms=heard.min_speech_now if heard.triggered else tune.min_speech_rms,
         credited_hits=heard.primed_hits,
+        loud=loud_frames(levels),
     )
     if why is not None:
         debug(
@@ -453,9 +487,10 @@ def record_utterance(
     -----
     With the defaults, speech starts after 4 frames in a row that the detector
     calls speech and that reach the adaptive floor. When the pre-pad holds a
-    peak at least 8 times the floor, the run must be 10 frames and this frame
-    at least half the peak. A clip with such a peak and at most 24 voiced
-    frames is an impulse and is dropped. About 1.2 seconds of silence ends the
+    knock, a peak at least 8 times the floor with at most 2 frames within half
+    of it, the run must be 10 frames and this frame at least half the peak. A
+    clip with such a knock and at most 24 voiced frames is dropped. A loud
+    voice, which stays near its peak for longer, gets neither rule. About 1.2 seconds of silence ends the
     turn. Each call opens a fresh detector from ``tune.vad_engine``, because a
     detector keeps state between frames.
     """
