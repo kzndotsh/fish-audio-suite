@@ -604,3 +604,42 @@ def test_a_session_that_ends_first_cancels_the_check(monkeypatch: pytest.MonkeyP
 
     asyncio.run(asyncio.wait_for(run(), 5))
     assert ran == ["cancelled"]
+
+
+def test_the_openrouter_backend_opens_before_its_model_lookup_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked_up = asyncio.Event()
+    asked: list[str] = []
+
+    class _Models:
+        async def get_async(self, **kwargs: Any) -> object:
+            asked.append(f"{kwargs['author']}/{kwargs['slug']}")
+            await looked_up.wait()  # OpenRouter answering slowly
+            return type("R", (), {"data": type("M", (), {"id": "org/model"})()})()
+
+    class _Client:
+        chat = object()
+        models = _Models()
+
+        def __init__(self, **_kwargs: object) -> None:
+            return None
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    monkeypatch.setattr("openrouter.OpenRouter", _Client)
+    _install_transport(monkeypatch, lambda _request: httpx.Response(200), [])
+    tune = LlmTune(api_key="sk", model="org/model")
+
+    async def run() -> None:
+        async with open_chat_backend(tune) as _backend:
+            await asyncio.sleep(0)
+            assert asked == ["org/model"]  # the lookup has started...
+            assert not looked_up.is_set()  # ...and the session is open before it ends
+        # Closing cancelled the lookup still waiting: nothing is left running.
+
+    asyncio.run(asyncio.wait_for(run(), 5))

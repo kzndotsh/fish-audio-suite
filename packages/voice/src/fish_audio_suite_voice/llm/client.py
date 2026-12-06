@@ -512,14 +512,16 @@ async def open_chat_backend(
     if tune.uses_openrouter_sdk:
         async with openrouter_http() as http, openrouter_client(tune, http) as sdk:
             backend = _Backend(tune, session_id=session_id, client=sdk)
-            # Two round trips to OpenRouter (0.5 to 1.5 s): the session starts meanwhile,
-            # and only a reply asked for before they end waits for them.
-            backend.check_model(check_openrouter_model(sdk, tune))
-            # The SDK loads its chat module on first use, about 150 ms, so the first reply
-            # would pay for it.
-            _ = sdk.chat
-            backend.keep_warm(http)
+            # Closed on every path from here: the check below is a task that must not
+            # outlive the OpenRouter client it uses.
             try:
+                # Two round trips to OpenRouter (0.5 to 1.5 s): the session starts
+                # meanwhile, and only a reply asked for before they end waits for them.
+                backend.check_model(check_openrouter_model(sdk, tune))
+                # The SDK loads its chat module on first use, about 150 ms, so the first
+                # reply would pay for it.
+                _ = sdk.chat
+                backend.keep_warm(http)
                 yield backend
             finally:
                 await backend.aclose()
