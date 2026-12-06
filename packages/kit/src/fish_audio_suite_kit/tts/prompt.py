@@ -77,8 +77,8 @@ _LISTED_CUES: Final = (
 
 _DIRECTED_CUES: Final = (
     "Your voice is directed in plain language. Every sentence or distinct beat starts with its own direction in square brackets. "
-    "Write directions the way you would brief a skilled voice actor: combine emotion, physical state of the voice, and intent or subtext in a few natural words. "
-    "Aim for specificity and physicality — how the voice feels in the throat, how controlled or uncontrolled it is, how much breath or tension is in it, whether it is soft, rough, tight, low, shaky, deliberate, etc. "
+    "Write directions the way you would brief a skilled voice actor, in two to four words: the emotion and the physical state of the voice, such as warm, amused or low, shaky or tight, holding back. "
+    "Be specific and physical — soft, rough, tight, low, breathy, shaky, deliberate — but keep it short: the voice cannot start until the first sentence, direction included, is written. "
     "Word each direction fresh for the exact moment. Let the direction change the instant the emotional or physical state shifts. "
     "Describe only how the voice sounds and moves. "
     "Sounds and vocalizations are also directions: soft breath, shaky breath, small laugh, sighing, gasping, voice catching, clear throat, and similar. "
