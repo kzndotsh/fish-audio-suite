@@ -112,9 +112,9 @@ async def _read(stream: TurnStream, turn: _Turn) -> None:
                 debug("stt.eager {!r}", text)
                 if turn.on_eager is not None and text.strip():
                     turn.on_eager(text)
-            case TurnDropped(nonuser=nonuser):
+            case TurnDropped(nonuser=nonuser, text=text):
                 if nonuser:
-                    dropped("nonuser", turn.text)
+                    dropped("nonuser", text or turn.text)
                 else:
                     debug("stt.dropped the turn closed with nothing to answer")
                 turn.text = ""

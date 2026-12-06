@@ -30,6 +30,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
 from fish_audio_suite_voice.config.settings import load_config
 from fish_audio_suite_voice.config.tune import STT_TERM_CHARS, STT_TERMS_MAX, SttTune
 from fish_audio_suite_voice.session.conversation import Conversation
+from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event
 
 USER = ContextLine("user", "hi")
 BOT = ContextLine("assistant", "hello")
@@ -825,7 +826,13 @@ def test_a_split_turn_whose_rest_is_not_the_users_ends_with_the_words_before_it(
         await session.close()
         return heard
 
-    heard = asyncio.run(run())
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        heard = asyncio.run(run())
+    finally:
+        stop()
+    assert Dropped("nonuser", len("mm")) in seen
     assert heard == [
         TurnStarted(""),
         TurnUpdate("my words"),
@@ -854,4 +861,33 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         await session.close()
         return first, second
 
-    assert asyncio.run(run()) == ("wait, one thing", "")
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        assert asyncio.run(run()) == ("wait, one thing", "")
+    finally:
+        stop()
+    # Over a reply the barge-in gate reports why speech was not answered, not the session.
+    assert not [event for event in seen if isinstance(event, Dropped)]
+
+
+def test_a_commit_fish_says_is_not_the_users_with_no_turn_open_is_reported_dropped() -> None:
+    fish = _Fish()
+
+    async def run() -> str:
+        session = _session(fish, list)
+        await _committed_turn(session, fish, 0, "hi")
+        fish.last.feed("speech_start", turn_index=1)
+        fish.last.feed("committed", turn_index=1, text="hello", user_turn=False, reason="eot")
+        await _settle()
+        unread = session.take_unread()
+        await session.close()
+        return unread
+
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        assert asyncio.run(run()) == ""
+    finally:
+        stop()
+    assert Dropped("nonuser", len("hello")) in seen

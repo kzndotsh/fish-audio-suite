@@ -116,8 +116,8 @@ class Dropped:
         previous line. ``nonuser``: the recogniser judged it was not the user's turn
         (noise, another voice). ``not_done``: a turn judge held the turn open.
     chars : int
-        How long the dropped words were, 0 when there were none. The words themselves are
-        not kept.
+        How long the dropped words were, 0 when there were none or the recogniser gave none
+        (Fish's barge-in verdict carries no words). The words themselves are not kept.
     at : float
         ``time.monotonic()`` when the event was made. Not part of equality.
     """

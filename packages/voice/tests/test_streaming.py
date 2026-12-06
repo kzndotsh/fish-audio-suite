@@ -737,6 +737,18 @@ def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None
     assert fake.closed
 
 
+def test_a_dropped_turn_reports_the_words_the_recogniser_committed_for_it() -> None:
+    fake = _FakeStream(
+        on_audio=lambda sent: [TurnDropped(nonuser=True, text="mm-hmm")] if sent == CHUNK else []
+    )
+    events, stop_events = _events()
+    try:
+        assert _run(fake, _mic(6)) == NoTurn("noise")
+    finally:
+        stop_events()
+    assert Dropped("nonuser", len("mm-hmm")) in events
+
+
 def test_a_turn_that_closes_empty_is_not_called_someone_elses() -> None:
     fake = _FakeStream(on_audio=lambda sent: [TurnDropped()] if sent == CHUNK else [])
     events, stop_events = _events()
