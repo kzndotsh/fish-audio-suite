@@ -114,6 +114,7 @@ As Fish documents them in October 2026; check Fish's pricing page for today's nu
 | `FISH_VOICE_SPEECH_FRAMES` | `4` (120 ms) | | How long a sound must last before it starts a turn |
 | `FISH_VOICE_STT` | `fish` | `fish-realtime` | Streams your speech to Fish's `transcribe-stream-2` while you talk, on the Fish key, which ends the turn by the model's own judgment instead of a fixed silence. Needs the `fish-realtime` extra. The turn ended 0.8 to 1.1 s after a finished sentence and about 2.2 s after one that trailed off (ten runs, 2026-12-02), against 1.3 to 1.4 s for a finished sentence on `transcribe-stream-1`. Speech at a very low level was judged not to be the user's and dropped, so keep `FISH_VOICE_AGC` on. The connection stays open between turns, so only the first turn after a start, an idle close (`FISH_VOICE_STT_IDLE`) or a chat edit pays for connecting |
 | `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | `0.5` | Starts the reply on Fish's early guess, held back until it is confirmed. Faster, and costs 50 to 70 percent more model calls |
+| `FISH_VOICE_EAGER_TTS` | off | `1` | With the early guess on, Fish speaks the early reply as well, held until the turn is confirmed. Takes Fish's time to first audio (about 0.3 s) off every turn the guess got right, and bills the characters of the ones it got wrong |
 
 ### Barge-in
 

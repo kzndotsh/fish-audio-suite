@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Final
 
 from fish_audio_suite_kit import (
@@ -21,7 +20,9 @@ from fish_audio_suite_voice.asr.turn_stream import BargeJudge
 from fish_audio_suite_voice.capture.barge_in import BargeGate
 from fish_audio_suite_voice.capture.mic import KEPT_S
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
+from fish_audio_suite_voice.llm.eager_voice import EagerVoice
 from fish_audio_suite_voice.llm.speculate import Speculation
+from fish_audio_suite_voice.llm.token_pipe import TokenPipe
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
 from fish_audio_suite_voice.logutil.debug import debug, warn
 from fish_audio_suite_voice.session.cancel import is_cancel_noise, is_own_cancel, reap
@@ -52,6 +53,7 @@ __all__ = [
     "collect_reply",
     "drop_speculation",
     "speak_reply",
+    "start_reply_early",
     "start_speculation",
     "stream_turn",
 ]
@@ -71,62 +73,13 @@ _CUE_LOOP_RUN: Final = 6
 _CUE_LOOP_TAIL: Final = 2000
 
 
-class _TokenPipe:
-    """Hand LLM tokens to the TTS thread's event loop.
-
-    The two sides run on different loops and threads. ``push`` appends under a
-    lock and wakes the reader's loop with ``call_soon_threadsafe``, so a token
-    is read as soon as it arrives and nothing polls while the model is quiet.
-    Tokens pushed before the reader starts wait in the buffer.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._pending: list[str | None] = []
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._wake: asyncio.Event | None = None
-
-    def push(self, token: str) -> None:
-        """Add one token."""
-        self._put(token)
-
-    def close(self) -> None:
-        """Mark the end of the reply."""
-        self._put(None)
-
-    def _put(self, item: str | None) -> None:
-        with self._lock:
-            self._pending.append(item)
-            loop, wake = self._loop, self._wake
-        if loop is not None and wake is not None:
-            # The reader's loop is gone once the turn has ended.
-            with contextlib.suppress(RuntimeError):
-                loop.call_soon_threadsafe(wake.set)
-
-    def __aiter__(self) -> AsyncIterator[str]:
-        return self._drain()
-
-    async def _drain(self) -> AsyncIterator[str]:
-        wake = asyncio.Event()
-        with self._lock:
-            self._loop = asyncio.get_running_loop()
-            self._wake = wake
-        while True:
-            with self._lock:
-                items, self._pending = self._pending, []
-                if not items:
-                    # Cleared under the lock, so a push after this sets it again.
-                    wake.clear()
-            if not items:
-                await wake.wait()
-                continue
-            for item in items:
-                if item is None:
-                    return
-                yield item
-
-
-def start_speculation(chat: Chat, text: str) -> None:
+def start_speculation(
+    chat: Chat,
+    text: str,
+    *,
+    on_token: Callable[[str], None] | None = None,
+    on_end: Callable[[], None] | None = None,
+) -> None:
     """Start writing the reply for ``text``, which the recogniser thinks is probably the whole turn.
 
     Parameters
@@ -136,6 +89,10 @@ def start_speculation(chat: Chat, text: str) -> None:
         turn is confirmed.
     text : str
         The words so far.
+    on_token : Callable or None, optional
+        Also given each token of the early reply, such as to speak it early.
+    on_end : Callable or None, optional
+        Called once when the early reply ends.
 
     Notes
     -----
@@ -148,7 +105,63 @@ def start_speculation(chat: Chat, text: str) -> None:
     drop_speculation(chat)
     asked = chat.history.copy()
     asked.add_user_line(text)
-    chat.speculation = Speculation(chat.backend, chat.view.messages(asked), asked.last_user())
+    chat.speculation = Speculation(
+        chat.backend,
+        chat.view.messages(asked),
+        asked.last_user(),
+        on_token=on_token,
+        on_end=on_end,
+    )
+
+
+def start_reply_early(ctx: DuplexContext, text: str) -> None:
+    """Start the reply at the recogniser's early end of turn, and its voice with ``eager_tts``.
+
+    Parameters
+    ----------
+    ctx : DuplexContext
+        Session state.
+    text : str
+        The words so far.
+
+    Notes
+    -----
+    The voice is only spoken early for a reply that streams to Fish, since only
+    ``stream_turn`` can take it over.
+    """
+    if not (ctx.config.stt.eager_tts and ctx.config.stream_tts):
+        start_speculation(ctx.chat, text)
+        return
+    pipe = TokenPipe()
+    start_speculation(ctx.chat, text, on_token=pipe.push, on_end=pipe.close)
+    ahead = ctx.chat.speculation
+    if ahead is not None:
+        ahead.voice = EagerVoice(ctx.tts, _sink_shape(ctx), pipe)
+
+
+def _sink_shape(ctx: DuplexContext) -> PlaybackSink:
+    """Build a sink like the reply's, never started, to choose Fish's format and the tone."""
+    c = ctx.config
+    return make_sink(
+        c.playback,
+        sample_rate=c.tts.sample_rate,
+        device=ctx.device,
+        latency=ctx.sink_latency,
+        line=ctx.speaker_line,
+    )
+
+
+async def _early_voice(ctx: DuplexContext) -> EagerVoice | None:
+    """Return the voice spoken early, if it answers the confirmed line. Drop it otherwise."""
+    ahead = ctx.chat.speculation
+    voice = ahead.voice if ahead is not None else None
+    if ahead is None or not isinstance(voice, EagerVoice):
+        return None
+    if ahead.matches(ctx.chat.history.last_user()):
+        return voice
+    voice.drop()
+    await voice.settle()  # one Fish turn at a time: let it end before the reply's own
+    return None
 
 
 def drop_speculation(chat: Chat) -> None:
@@ -501,6 +514,36 @@ def _end_llm_when_tts_stops(task: asyncio.Future[TtsResult], llm_cancel: asyncio
         asyncio.get_running_loop().call_later(_FINISH_AFTER_CUT_S, llm_cancel.set)
 
 
+@dataclass(frozen=True, slots=True)
+class _VoiceTo:
+    """Where a streamed reply's voice comes from and goes."""
+
+    pipe: TokenPipe
+    sink: PlaybackSink
+    cancel: threading.Event
+    on_first_audio: Callable[[], None]
+    heard: HeardLine
+
+
+def _start_voice(
+    ctx: DuplexContext, early: EagerVoice | None, to: _VoiceTo
+) -> asyncio.Future[TtsResult]:
+    """Start the reply's Fish turn, or take over the one already speaking it early."""
+    if early is not None:
+        # Fish is already speaking this reply: its tokens reach it from the early reply.
+        return early.take(to.sink, to.cancel, to.on_first_audio)
+    return asyncio.create_task(
+        asyncio.to_thread(
+            ctx.tts.speak_stream,
+            to.pipe,
+            to.sink,
+            cancel=to.cancel,
+            on_first_audio=to.on_first_audio,
+            trace_headers=_trace(to.heard.trace_id),
+        )
+    )
+
+
 async def stream_turn(
     ctx: DuplexContext,
     heard: HeardLine,
@@ -534,7 +577,7 @@ async def stream_turn(
     returns ``ExitCode.FATAL``.
     """
     c = ctx.config
-    pipe = _TokenPipe()
+    pipe = TokenPipe()
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
     mark = ReplyMark()
@@ -554,22 +597,14 @@ async def stream_turn(
         _first_audio(first_audio)
         barge_threads.append(barge.start_after_bleed(cancel))
 
+    early = await _early_voice(ctx)
     sink = _reply_sink(ctx, cancel, duck, mark)
     snapshot = LatencySnapshot(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
     )
     # The streamed reply goes to Fish as the model writes it, so unlike ``speak_reply`` it
     # gets no junk check: that cannot be decided before the whole reply is known.
-    tts_task = asyncio.create_task(
-        asyncio.to_thread(
-            ctx.tts.speak_stream,
-            pipe,
-            sink,
-            cancel=cancel,
-            on_first_audio=on_first_audio,
-            trace_headers=_trace(heard.trace_id),
-        )
-    )
+    tts_task = _start_voice(ctx, early, _VoiceTo(pipe, sink, cancel, on_first_audio, heard))
     tts_task.add_done_callback(lambda task: _end_llm_when_tts_stops(task, llm_cancel))
     reply = ""
     ttft_ms: float | None = None
@@ -581,7 +616,7 @@ async def stream_turn(
                 llm_cancel=llm_cancel,
                 trace_id=heard.trace_id,
                 started=time.perf_counter(),
-                on_token=pipe.push,
+                on_token=pipe.push if early is None else None,
                 tone=heard.tone,
             )
         except ChatUnusableError:

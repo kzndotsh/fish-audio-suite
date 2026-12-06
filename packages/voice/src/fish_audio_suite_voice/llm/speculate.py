@@ -12,15 +12,24 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from typing import Protocol
 
 from fish_audio_suite_kit import ChatMessage, is_same_utterance
 from fish_audio_suite_voice.llm.client import ChatBackend
 from fish_audio_suite_voice.logutil.debug import debug
 
-__all__ = ["Speculation"]
+__all__ = ["EarlyVoice", "Speculation"]
 
 type _Item = tuple[str | None, BaseException | None]
+
+
+class EarlyVoice(Protocol):
+    """The reply being spoken ahead of time, which is dropped with the reply it speaks."""
+
+    def drop(self) -> None:
+        """Throw the voice away, unless the reply has already taken it."""
+        ...
 
 
 class Speculation:
@@ -34,16 +43,33 @@ class Speculation:
         The chat so far, with ``text`` already added as the user's last line.
     text : str
         The words the reply answers.
+    on_token : Callable or None, optional
+        Also given each token as it arrives, such as to speak the reply early.
+    on_end : Callable or None, optional
+        Called once when the reply ends, whichever way it ends.
 
     Attributes
     ----------
     started : float
         ``time.perf_counter()`` when the reply was asked for.
+    voice : EarlyVoice or None
+        The reply being spoken early, dropped with it.
     """
 
-    def __init__(self, backend: ChatBackend, messages: list[ChatMessage], text: str) -> None:
+    def __init__(
+        self,
+        backend: ChatBackend,
+        messages: list[ChatMessage],
+        text: str,
+        *,
+        on_token: Callable[[str], None] | None = None,
+        on_end: Callable[[], None] | None = None,
+    ) -> None:
         self.text: str = text
         self.started: float = time.perf_counter()
+        self.voice: EarlyVoice | None = None
+        self._on_token = on_token
+        self._on_end = on_end
         self._stop = asyncio.Event()
         self._queue: asyncio.Queue[_Item] = asyncio.Queue()
         self._task = asyncio.create_task(self._fill(backend, messages))
@@ -53,17 +79,24 @@ class Speculation:
         try:
             async for token in backend.stream(messages, cancel=self._stop):
                 self._queue.put_nowait((token, None))
+                if self._on_token is not None:
+                    self._on_token(token)
         except asyncio.CancelledError:
             pass  # thrown away, or stopped by its own flag: the end of the stream either way
         except (Exception, BaseExceptionGroup) as exc:  # noqa: BLE001 - handed to whoever reads it
             self._queue.put_nowait((None, exc))
             return
+        finally:
+            if self._on_end is not None:
+                self._on_end()
         self._queue.put_nowait((None, None))
 
     def cancel(self) -> None:
-        """Throw the reply away and stop asking the model for more."""
+        """Throw the reply away, and its early voice, and stop asking the model for more."""
         self._stop.set()
         self._task.cancel()
+        if self.voice is not None:
+            self.voice.drop()
 
     def matches(self, text: str) -> bool:
         """Say whether this reply answers ``text``: the same words, whatever the case or stops."""
