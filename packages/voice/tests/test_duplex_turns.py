@@ -232,6 +232,7 @@ def test_debug_mode_logs_the_turn_summary_instead_of_printing_it(
     printed = capsys.readouterr()
     assert "first audio" not in printed.out
     assert "first audio" in printed.err
+    assert "session summary 1 turns" in printed.err
 
 
 @pytest.mark.parametrize("stream", [False, True])

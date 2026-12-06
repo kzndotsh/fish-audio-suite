@@ -127,16 +127,14 @@ def test_each_event_prints_its_line(capsys: pytest.CaptureFixture[str]) -> None:
     assert lines[5:] == ["", "bye"]
 
 
-def test_with_debug_on_the_summary_goes_to_the_log_not_stdout(
+def test_with_debug_on_the_summary_is_left_to_the_log(
     capsys: pytest.CaptureFixture[str], debug_log: list[str]
 ) -> None:
     bus = EventBus()
     ConsoleSink(bus)
     _emit(bus, Listening(), TurnEnded(LatencySnapshot(first_audio_ms=900.0)))
     assert capsys.readouterr().out == ""
-    (line,) = debug_log
-    assert line.startswith("turn.summary ")
-    assert "0.90s" in line
+    assert debug_log == []  # the session logs it, for every display
 
 
 def test_a_closed_sink_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
@@ -224,11 +222,11 @@ def test_a_session_with_no_turns_prints_no_summary(capsys: pytest.CaptureFixture
     assert "session" not in capsys.readouterr().out
 
 
-def test_the_session_summary_goes_to_the_log_with_debug_on(
+def test_with_debug_on_the_session_summary_is_left_to_the_log(
     capsys: pytest.CaptureFixture[str], debug_log: list[str]
 ) -> None:
     bus = EventBus()
     ConsoleSink(bus)
     _emit(bus, _turn(1000, 500), Bye(ExitCode.FATAL))
-    assert any(line.startswith("session.summary 1 turns") for line in debug_log)
+    assert debug_log == []  # the session logs it, for every display
     assert "session" not in capsys.readouterr().out
