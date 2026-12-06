@@ -234,7 +234,7 @@ def test_the_early_voice_plays_before_the_turn_is_confirmed_and_the_turn_keeps_i
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx = _playing_ctx()
-    install_gate(monkeypatch)
+    gate = install_gate(monkeypatch)
     turns = _fake_fish(monkeypatch, ctx)
     played = _Recorder()
     monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
@@ -254,6 +254,7 @@ def test_the_early_voice_plays_before_the_turn_is_confirmed_and_the_turn_keeps_i
     asyncio.run(asyncio.wait_for(run(), 10))
     assert turns == ["Sure, here it is."]
     assert played.events == ["start", "finish"]
+    assert gate.armed == 1  # barge-in armed once, though the audio started before the turn
 
 
 async def _slow_tokens(*_a: object, **_k: object) -> AsyncIterator[str]:
