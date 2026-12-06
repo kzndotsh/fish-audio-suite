@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import re
 import threading
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
@@ -231,7 +232,7 @@ def test_debug_mode_logs_the_turn_summary_instead_of_printing_it(
     assert run_session(quick_config(), tts, source=ScriptedTurns(heard_line())) == 0
     printed = capsys.readouterr()
     assert "first audio" not in printed.out
-    assert "first audio" in printed.err
+    assert re.search(r"turn\s+summary .*first audio", printed.err)  # the turn's own line
     assert "session summary 1 turns" in printed.err
 
 

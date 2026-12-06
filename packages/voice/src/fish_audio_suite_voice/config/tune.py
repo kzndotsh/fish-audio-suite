@@ -34,6 +34,7 @@ __all__ = [
     "DEFAULT_BARGE_PLAYING_GAIN",
     "DEFAULT_BARGE_RMS",
     "DEFAULT_BLEED_DELAY_S",
+    "DEFAULT_EAGER_PLAY",
     "DEFAULT_END_SILENCE_FRAMES",
     "DEFAULT_MIN_SPEECH_RMS",
     "DEFAULT_MIN_VOICED_FRAMES",
@@ -78,6 +79,8 @@ _EAGER_EOT_HI: Final = 0.9
 # A recogniser that keeps its connection open between turns closes it after this many seconds
 # with no turn, since an open connection is billed. 0 closes it after every turn.
 DEFAULT_STT_IDLE_S: Final = 120
+# FISH_VOICE_EAGER_PLAY, an experiment: the reply spoken early plays at once, not held.
+DEFAULT_EAGER_PLAY: Final = False
 _STT_IDLE_HI: Final = 3000
 # Words to listen out for: Fish takes at most 100, each at most 32 characters, and closes a
 # session whose settings break either.
@@ -546,10 +549,6 @@ class SttTune:
         written early as well, and its audio is held until the turn is confirmed, so the
         voice starts the moment it is. When the user carries on, the held audio is thrown
         away, and the characters Fish spoke for it are still billed.
-    eager_play : bool
-        Off by default, and an experiment. With ``eager_tts`` on, the reply spoken early
-        plays at once instead of being held until the turn is confirmed. It is cut when
-        Fish hears the user carry on, or when the confirmed words differ.
     save_dir : str
         A folder to write each streamed turn's audio to, as a 16 kHz WAV, to hear what the
         streaming recogniser was sent. Empty (the default) saves nothing.
@@ -560,6 +559,10 @@ class SttTune:
         Seconds without a turn after which a recogniser that keeps its connection open
         between turns (Fish's realtime one) closes it, since an open connection is billed.
         The next turn opens a new one. 0 closes it after every turn.
+    eager_play : bool
+        Off by default, and an experiment. With ``eager_tts`` on, the reply spoken early
+        plays at once instead of being held until the turn is confirmed. It is cut when
+        Fish hears the user carry on, or when the confirmed words differ.
 
     Raises
     ------
@@ -571,10 +574,10 @@ class SttTune:
     provider: SttProvider = DEFAULT_STT
     eager_eot_threshold: float = _EAGER_EOT_OFF
     eager_tts: bool = False
-    eager_play: bool = False
     save_dir: str = ""
     terms: tuple[str, ...] = ()
     idle_s: int = DEFAULT_STT_IDLE_S
+    eager_play: bool = DEFAULT_EAGER_PLAY
 
     def __post_init__(self) -> None:
         """Reject an unknown recogniser or an early threshold ``from_env`` would not give.
@@ -619,7 +622,7 @@ class SttTune:
             provider=_STT.read(),
             eager_eot_threshold=_eager_threshold(),
             eager_tts=read_flag("FISH_VOICE_EAGER_TTS", default=False),
-            eager_play=read_flag("FISH_VOICE_EAGER_PLAY", default=False),
+            eager_play=read_flag("FISH_VOICE_EAGER_PLAY", default=DEFAULT_EAGER_PLAY),
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),
             idle_s=_STT_IDLE.read(),

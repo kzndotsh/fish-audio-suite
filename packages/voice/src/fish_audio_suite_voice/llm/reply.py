@@ -20,7 +20,7 @@ from fish_audio_suite_voice.asr.turn_stream import BargeJudge
 from fish_audio_suite_voice.capture.barge_in import BargeGate
 from fish_audio_suite_voice.capture.mic import KEPT_S
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
-from fish_audio_suite_voice.llm.eager_voice import EagerVoice
+from fish_audio_suite_voice.llm.eager_voice import EagerVoice, PlayNow
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.llm.token_pipe import TokenPipe
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
@@ -137,17 +137,14 @@ def start_reply_early(ctx: DuplexContext, text: str) -> None:
     ahead = ctx.chat.speculation
     if ahead is None:
         return
+    play = None
     if ctx.config.stt.eager_play:
-        mark = ReplyMark()
-        ahead.voice = EagerVoice(
-            ctx.tts,
-            _sink_shape(ctx),
-            pipe,
-            play=lambda cancel: _reply_sink(ctx, cancel, mark=mark),
-            mark=mark,
+        depth = ctx.config.barge.duck_db
+        play = PlayNow(
+            sink=lambda cancel, mark, duck: _reply_sink(ctx, cancel, duck, mark),
+            duck=Duck(depth) if depth > 0 else None,
         )
-    else:
-        ahead.voice = EagerVoice(ctx.tts, _sink_shape(ctx), pipe)
+    ahead.voice = EagerVoice(ctx.tts, _sink_shape(ctx), pipe, play=play)
 
 
 def _sink_shape(ctx: DuplexContext) -> PlaybackSink:
@@ -359,6 +356,16 @@ def _reply_duck(ctx: DuplexContext, judge: BargeJudge | None) -> Duck | None:
     return Duck(depth)
 
 
+def _duck_and_mark(
+    ctx: DuplexContext, early: EagerVoice | None, judge: BargeJudge | None
+) -> tuple[Duck | None, ReplyMark]:
+    """Return the reply's duck and mark. A voice already playing keeps its own sink's."""
+    now = early.play if early is not None else None
+    if now is not None:
+        return now.duck, now.mark
+    return _reply_duck(ctx, judge), ReplyMark()
+
+
 def _duck_switch(duck: Duck | None) -> Callable[[bool], None] | None:
     """Turn ``duck`` into the barge-in gate's switch: True lowers the reply, False restores it."""
     if duck is None:
@@ -468,11 +475,9 @@ async def speak_reply(
     if is_tts_junk(prepared, drop_narration=c.drop_narration):
         notice("  (skip junk TTS)")
         return snapshot, None
-    early = await _early_voice(ctx)
     judge, starting = _barge_judge(ctx)
     duck = _reply_duck(ctx, judge)
-    # A voice already playing marks its own sink, which is never ducked.
-    mark = early.mark if early is not None and early.mark is not None else ReplyMark()
+    mark = ReplyMark()
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -595,9 +600,7 @@ async def stream_turn(
     pipe = TokenPipe()
     early = await _early_voice(ctx)
     judge, starting = _barge_judge(ctx)
-    duck = _reply_duck(ctx, judge)
-    # A voice already playing marks its own sink, which is never ducked.
-    mark = early.mark if early is not None and early.mark is not None else ReplyMark()
+    duck, mark = _duck_and_mark(ctx, early, judge)
     barge = BargeGate(
         mic=ctx.turn_input.mic,
         tune=c.barge,
@@ -614,7 +617,8 @@ async def stream_turn(
         _first_audio(first_audio, early.first_audio_at if early is not None else None)
         barge_threads.append(barge.start_after_bleed(cancel))
 
-    sink = _reply_sink(ctx, cancel, duck, mark)
+    playing = early.played if early is not None else None
+    sink = playing if playing is not None else _reply_sink(ctx, cancel, duck, mark)
     snapshot = LatencySnapshot(
         asr_ms=heard.asr_ms, trace_id=heard.trace_id, end_wait_ms=heard.end_wait_ms
     )
