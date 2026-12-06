@@ -536,8 +536,15 @@ def test_a_reply_judge_tells_fish_the_reply_plays_sends_the_mic_and_reads_its_ve
         await session.close()
         return first, again
 
-    first, again = asyncio.run(run())
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        first, again = asyncio.run(run())
+    finally:
+        stop()
     assert (first, again) == ("backchannel", None)
+    # Reported as dropped whether or not the barge-in gate tripped and asked.
+    assert [e for e in seen if isinstance(e, Dropped)] == [Dropped("backchannel")]
     kinds = fish.last.kinds()
     assert kinds[:2] == ["config", "agent_speaking"]
     assert fish.last.sent[1] == {"type": "agent_speaking", "speaking": True}

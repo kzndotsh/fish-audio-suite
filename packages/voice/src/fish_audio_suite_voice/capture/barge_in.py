@@ -34,7 +34,7 @@ from fish_audio_suite_voice.config.tune import (
 )
 from fish_audio_suite_voice.logutil.debug import debug, heartbeat_due, trace, warn
 from fish_audio_suite_voice.session.cancel import any_of, never
-from fish_audio_suite_voice.session.events import EVENTS, BargedIn, dropped
+from fish_audio_suite_voice.session.events import EVENTS, BargedIn
 
 __all__ = [
     "BARGE_MISS_DECAY_FRAMES",
@@ -334,8 +334,6 @@ class BargeGate:
                 # who goes on talking trips the gate again, and Fish says it is their turn.
                 why = "an acknowledgement" if verdict else "no word in time"
                 debug("barge.go_on Fish heard {}, the reply goes on", why)
-                if verdict == "backchannel":
-                    dropped("backchannel")
                 self._duck(False)
                 run = _Run()
                 self._heard.clear()

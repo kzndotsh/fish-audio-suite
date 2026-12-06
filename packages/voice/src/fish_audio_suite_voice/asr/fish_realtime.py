@@ -872,6 +872,10 @@ class FishRealtimeSession:
         turn = index if isinstance(index, int) else None
         if self._judging and (verdict := _VERDICTS.get(str(kind))) is not None:
             debug("stt.judge Fish heard {} over the reply", verdict)
+            if verdict == "backchannel":
+                # Reported here, not by the barge-in gate, so one Fish heard without the gate
+                # tripping is reported too.
+                dropped("backchannel")
             with self._verdict_lock:
                 self._verdicts.append((self._clock(), verdict, turn))
         at_ms = message.get("audio_ms")
