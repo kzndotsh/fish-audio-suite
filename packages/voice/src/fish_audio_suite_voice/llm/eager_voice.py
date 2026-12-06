@@ -104,7 +104,10 @@ class EagerVoice:
 
     def _started(self) -> None:
         self.first_audio_at = time.perf_counter()
-        debug("tts.eager audio playing before the turn is confirmed")
+        debug(
+            "tts.eager audio started {} the turn was confirmed",
+            "after" if self._taken else "before",
+        )
         if self._then is not None:
             self._then()
 
@@ -150,7 +153,13 @@ class EagerVoice:
             self._then = on_first_audio
             if self.first_audio_at is not None and on_first_audio is not None:
                 on_first_audio()
-            debug("tts.eager taken, it was already playing")
+            if self.first_audio_at is None:
+                debug("tts.eager taken, its audio has not started yet")
+            else:
+                debug(
+                    "tts.eager taken, its audio had been playing for {:.0f}ms",
+                    (time.perf_counter() - self.first_audio_at) * 1000,
+                )
             return self.task
         self._sink.release(sink, on_first_audio)
         debug("tts.eager taken, playing what Fish has already spoken")
