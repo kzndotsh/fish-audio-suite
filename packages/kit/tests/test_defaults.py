@@ -144,7 +144,8 @@ def test_the_directed_prompt_offers_its_paired_tags_and_no_fixed_cue_list() -> N
 
 def test_the_directed_prompt_asks_for_short_directions() -> None:
     # The voice starts only once the first sentence, its direction included, is written.
-    assert "two to four words" in DIRECTED_SYSTEM_PROMPT
+    rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("Write directions"))
+    assert "in two to four words" in rule
     assert "a few natural words" not in DIRECTED_SYSTEM_PROMPT
 
 
