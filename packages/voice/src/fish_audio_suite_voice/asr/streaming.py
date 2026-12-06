@@ -54,7 +54,7 @@ from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import ListenTune
 from fish_audio_suite_voice.logutil.debug import debug, trace, warn
 from fish_audio_suite_voice.session.cancel import StopFlag, any_of, never
-from fish_audio_suite_voice.session.events import EVENTS, Interim
+from fish_audio_suite_voice.session.events import EVENTS, Interim, dropped
 
 __all__ = [
     "stream_turn",
@@ -112,8 +112,11 @@ async def _read(stream: TurnStream, turn: _Turn) -> None:
                 debug("stt.eager {!r}", text)
                 if turn.on_eager is not None and text.strip():
                     turn.on_eager(text)
-            case TurnDropped():
-                debug("stt.dropped not the user's turn")
+            case TurnDropped(nonuser=nonuser):
+                if nonuser:
+                    dropped("nonuser", turn.text)
+                else:
+                    debug("stt.dropped the turn closed with nothing to answer")
                 turn.text = ""
                 turn.ended = True
                 return

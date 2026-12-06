@@ -20,9 +20,8 @@ from fish_audio_suite_kit import (
     is_same_utterance,
 )
 from fish_audio_suite_voice.asr.result import CarriedClip, NoTurn, Transcript, said_over_reply
-from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.cancel import StopFlag
-from fish_audio_suite_voice.session.events import EVENTS, ExitCode, Heard
+from fish_audio_suite_voice.session.events import EVENTS, DropReason, ExitCode, Heard, dropped
 
 __all__ = [
     "Circumstances",
@@ -109,19 +108,14 @@ class Circumstances:
         )
 
 
-def _skip_asr(reason: str, text: str) -> Literal["skip"]:
-    debug("asr.skip {} ({} chars)", reason, len(text.strip()))
-    return "skip"
-
-
 def classify_transcript(
     text: str,
     last_user: str,
     *,
     stale: bool = True,
     over_reply: bool = True,
-) -> Literal["skip", "quit", "ok"]:
-    """Decide whether recognized text is skipped, a quit word, or a line to answer.
+) -> Literal["quit", "ok"] | DropReason:
+    """Decide whether recognized text is a quit word, a line to answer, or why it is dropped.
 
     Parameters
     ----------
@@ -140,16 +134,19 @@ def classify_transcript(
     Returns
     -------
     str
-        ``"skip"``, ``"quit"`` or ``"ok"``.
+        ``"quit"``, ``"ok"``, or the drop reason: ``"backchannel"`` (over the reply),
+        ``"filler"`` (a hesitation sound on its own turn), ``"hallucination"`` or ``"repeat"``.
     """
-    if is_backchannel(text) if over_reply else is_filler(text):
-        return _skip_asr("backchannel", text)
+    if over_reply and is_backchannel(text):
+        return "backchannel"
+    if not over_reply and is_filler(text):
+        return "filler"
     if is_asr_hallucination(text):
-        return _skip_asr("hallucination", text)
+        return "hallucination"
     if is_quit_utterance(text):
         return "quit"
     if stale and is_same_utterance(text, last_user):
-        return "skip"
+        return "repeat"
     return "ok"
 
 
@@ -194,7 +191,8 @@ def heard_line(
     )
     if decision == "quit":
         return HeardLine("bye")
-    if decision == "skip":
+    if decision != "ok":
+        dropped(decision, outcome.text)
         return HeardLine("noise")
     EVENTS.emit(Heard(outcome.text, outcome.asr_ms))
     return HeardLine(

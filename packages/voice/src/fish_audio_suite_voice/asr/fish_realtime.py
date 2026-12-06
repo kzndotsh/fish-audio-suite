@@ -244,7 +244,7 @@ def _committed(message: dict[str, Any]) -> TurnMessage:
     # A missing user_turn means the user's. Noise, another voice and a listener's "mm-hmm"
     # are committed too, marked as not the user's turn.
     if message.get("user_turn") is False:
-        return TurnDropped()
+        return TurnDropped(nonuser=True)
     reason = str(message.get("reason") or "eot")
     return TurnEnded(str(message.get("text") or ""), 1.0, _TRIGGERS.get(reason, "model"))
 

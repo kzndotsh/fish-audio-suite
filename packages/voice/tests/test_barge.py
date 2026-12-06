@@ -32,6 +32,7 @@ from fish_audio_suite_voice.config.tune import (
     ListenTune,
 )
 from fish_audio_suite_voice.session.cancel import StopFlag
+from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event
 
 
 class _RecordingCancel(threading.Event):
@@ -667,19 +668,32 @@ def test_while_the_judge_decides_the_reply_is_ducked_and_an_acknowledgement_rest
     ducked: list[bool] = []
     judge = _ScriptedJudge("backchannel", after=5)  # Fish answers two frames after the trip
     gate, cancel = _judged_gate(monkeypatch, frames, judge, ducked)
-    gate.watch(cancel)
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        gate.watch(cancel)
+    finally:
+        stop()
     assert not cancel.is_set()
     # Lowered at the trip, back up at the acknowledgement; the watch's end restores once more.
     assert ducked == [True, False, False]
+    assert [e for e in seen if isinstance(e, Dropped)] == [Dropped("backchannel")]
 
 
 def test_a_wait_with_no_word_restores_the_volume(monkeypatch: pytest.MonkeyPatch) -> None:
     frames = [level_frame(500)] * 3 + [level_frame(0)] * 20
     ducked: list[bool] = []
     gate, cancel = _judged_gate(monkeypatch, frames, _ScriptedJudge(None), ducked, judge_wait_s=0.3)
-    gate.watch(cancel)
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        gate.watch(cancel)
+    finally:
+        stop()
     assert not cancel.is_set()
     assert ducked[:2] == [True, False]
+    # No word is a cough or a knock, not speech that was dropped.
+    assert not [e for e in seen if isinstance(e, Dropped)]
 
 
 def test_a_watch_that_ends_while_the_judge_decides_leaves_the_reply_at_full_volume(
