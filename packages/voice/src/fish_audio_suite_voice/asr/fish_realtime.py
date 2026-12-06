@@ -894,9 +894,10 @@ class FishRealtimeSession:
         if isinstance(index, int):
             self._committed = max(self._committed, index)
         text = str(message.get("text") or "").strip()
-        if unread and fresh and message.get("user_turn") is False and not self._judging:
-            # Over a reply the barge-in gate says why speech went unanswered.
-            dropped("nonuser", text)
+        if unread and fresh and message.get("user_turn") is False:
+            # A "mm-hm" over the reply was reported as a backchannel when Fish judged it.
+            if not (self._judging and message.get("turn_kind") == "backchannel"):
+                dropped("nonuser", text)
         elif unread and fresh and text and message.get("user_turn") is not False:
             debug("stt.unread Fish committed {} words with no turn open", len(text.split()))
             self._unread.append(text)

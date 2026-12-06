@@ -862,6 +862,11 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         fish.last.feed("committed", turn_index=0, text="hi", reason="eot")
         # Nor is a turn Fish says was not the user's.
         fish.last.feed("committed", turn_index=2, text="hello", user_turn=False)
+        # A "mm-hmm" Fish judged over the reply is reported once, as a backchannel.
+        fish.last.feed("user_backchannel", turn_index=3)
+        fish.last.feed(
+            "committed", turn_index=3, text="mm-hmm", user_turn=False, turn_kind="backchannel"
+        )
         await _settle()
         await session.end_reply()
         first, second = session.take_unread(), session.take_unread()
@@ -874,8 +879,10 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         assert asyncio.run(run()) == ("wait, one thing", "")
     finally:
         stop()
-    # Over a reply the barge-in gate reports why speech was not answered, not the session.
-    assert not [event for event in seen if isinstance(event, Dropped)]
+    assert [event for event in seen if isinstance(event, Dropped)] == [
+        Dropped("nonuser", len("hello")),
+        Dropped("backchannel"),
+    ]
 
 
 def test_a_commit_fish_says_is_not_the_users_with_no_turn_open_is_reported_dropped() -> None:
