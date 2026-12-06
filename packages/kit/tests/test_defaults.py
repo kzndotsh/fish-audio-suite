@@ -142,6 +142,12 @@ def test_the_directed_prompt_offers_its_paired_tags_and_no_fixed_cue_list() -> N
     assert not any(f"[{name}]" in DIRECTED_SYSTEM_PROMPT for name in FISH_EMOTIONS)
 
 
+def test_the_directed_prompt_asks_for_short_directions() -> None:
+    # The voice starts only once the first sentence, its direction included, is written.
+    assert "two to four words" in DIRECTED_SYSTEM_PROMPT
+    assert "a few natural words" not in DIRECTED_SYSTEM_PROMPT
+
+
 def test_s3_pro_gets_the_listed_cues_and_is_offered_the_paired_tags() -> None:
     prompt = default_system_prompt("s3-pro")
     assert prompt.startswith(DEFAULT_SYSTEM_PROMPT)
