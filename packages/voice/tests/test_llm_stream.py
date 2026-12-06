@@ -1400,6 +1400,33 @@ def test_a_model_with_a_provider_starts_and_a_failed_lookup_does_not_block() -> 
     asyncio.run(check_openrouter_model(_lookup_client(endpoints=lookup_fails), _tune()))
 
 
+def test_the_model_and_its_providers_are_looked_up_at_the_same_time() -> None:
+    # Start-up waits for both lookups, so it should wait for one round trip, not two.
+    running: list[str] = []
+    overlapped: list[bool] = []
+
+    async def lookup(name: str) -> None:
+        running.append(name)
+        await asyncio.sleep(0.05)
+        overlapped.append(len(running) == 2)
+
+    async def get_async(**_kwargs: Any) -> Any:
+        await lookup("model")
+        return SimpleNamespace(data=SimpleNamespace(id="org/model", name="M", context_length=8))
+
+    async def list_async(**_kwargs: Any) -> Any:
+        await lookup("endpoints")
+        return SimpleNamespace(data=SimpleNamespace(endpoints=[SimpleNamespace(name="P")]))
+
+    client = SimpleNamespace(
+        models=SimpleNamespace(get_async=get_async),
+        endpoints=SimpleNamespace(list_async=list_async),
+    )
+    asyncio.run(check_openrouter_model(client, _tune()))
+    assert sorted(running) == ["endpoints", "model"]
+    assert overlapped == [True, True]
+
+
 def test_an_unknown_model_is_refused_before_the_session_starts() -> None:
     async def get_async(**_kwargs: Any) -> Any:
         req = httpx.Request("GET", "https://openrouter.ai/api/v1/model/org/missing")

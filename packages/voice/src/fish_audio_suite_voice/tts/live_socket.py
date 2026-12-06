@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -87,6 +88,7 @@ class _Key:
 class _Conn:
     key: _Key
     ws: ClientConnection
+    since: float = field(default_factory=time.monotonic)  # opened, or last given back
 
     @property
     def open(self) -> bool:
@@ -168,12 +170,18 @@ class FishLink:
         warming = self._warming
         if warming is not None and not warming.done():
             # The socket opening in the background comes sooner than a new one would.
-            with contextlib.suppress(Exception):
+            began = time.perf_counter()
+            try:
                 await asyncio.shield(warming)
+            except Exception as exc:  # noqa: BLE001 - a new socket is opened below
+                debug("tts.socket warm-up failed while waited on: {}", type(exc).__name__)
+            debug(
+                "tts.socket waited {:.0f}ms for the warm-up", (time.perf_counter() - began) * 1000
+            )
         idle, self._idle = self._idle, None
         if idle is not None:
             if idle.key == key and idle.open:
-                debug("tts.socket reused")
+                debug("tts.socket reused, idle {:.1f}s", time.monotonic() - idle.since)
                 return idle, True
             await _close(idle)
         return await _open(key, headers), False
@@ -193,6 +201,7 @@ class FishLink:
         if stale is not None and stale.open:
             await _close(conn)
             return
+        conn.since = time.monotonic()
         self._idle = conn
         if stale is not None:
             await _close(stale)
@@ -235,6 +244,7 @@ def socket_key(base_url: str, api_key: str, model: str) -> _Key | None:
 async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
     """Open a socket, raising what the SDK raises when Fish refuses it."""
     upgrade = {**headers, "Authorization": f"Bearer {key.token}", "model": key.model}
+    began = time.perf_counter()
     try:
         ws = await connect(
             key.url,
@@ -253,7 +263,7 @@ async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
         raise APIError(response.status_code, response.reason_phrase, headers=headers) from exc
     except (OSError, TimeoutError) as exc:
         raise WebSocketError(f"could not reach Fish: {exc}") from exc
-    debug("tts.socket opened")
+    debug("tts.socket opened in {:.0f}ms", (time.perf_counter() - began) * 1000)
     return _Conn(key, ws)
 
 
@@ -416,9 +426,81 @@ def _drop_recv(recv: asyncio.Future[Any]) -> None:
         recv.exception()
 
 
+# A wait for Fish's next chunk this long outlasts the audio buffered ahead of it.
+_LONG_WAIT_MS: Final = 1000.0
+
+
+@dataclass(slots=True)
+class _ChunkGaps:
+    """How evenly Fish's audio came: chunks, bytes, and the longest wait for one.
+
+    Only time spent waiting on the socket counts. Time the reader spent away, playing
+    the last chunk, is not Fish being late.
+    """
+
+    chunks: int = 0
+    total_bytes: int = 0
+    longest_ms: float = 0.0
+    long_waits: int = 0  # over _LONG_WAIT_MS, each one heard as a pause
+    waited_ms: float = 0.0  # since the last chunk
+
+    def waited(self, since: float) -> None:
+        self.waited_ms += (time.perf_counter() - since) * 1000
+
+    stalled: bool = False
+
+    def stall_check_s(self) -> float | None:
+        """How long to wait before saying Fish has stalled, or None when not watching."""
+        if self.chunks == 0 or self.stalled:  # before the first chunk is time to first audio
+            return None
+        return max(0.0, (_LONG_WAIT_MS - self.waited_ms) / 1000)
+
+    def stall_started(self) -> None:
+        self.stalled = True
+        debug(
+            "tts.stall started: no audio from Fish for {:.0f}ms after {} chunks",
+            self.waited_ms,
+            self.chunks,
+        )
+
+    def note(self, size: int) -> float:
+        gap_ms, self.waited_ms = self.waited_ms, 0.0
+        if self.stalled:
+            self.stalled = False
+            debug("tts.stall ended after {:.0f}ms", gap_ms)
+        self.chunks += 1
+        self.total_bytes += size
+        if self.chunks > 1:  # the first one's wait is Fish's time to first audio
+            self.longest_ms = max(self.longest_ms, gap_ms)
+            self.long_waits += gap_ms >= _LONG_WAIT_MS
+        return gap_ms
+
+    def brief(self) -> str:
+        return (
+            f"chunks={self.chunks} audio={self.total_bytes // 1000} kB"
+            f" longest_wait={self.longest_ms:.0f}ms long_waits={self.long_waits}"
+        )
+
+
+async def _first_done(
+    waits: set[asyncio.Future[Any]], gaps: _ChunkGaps
+) -> set[asyncio.Future[Any]]:
+    """Wait for the first of ``waits``, timing the wait and saying when Fish stalls."""
+    while True:
+        asked = time.perf_counter()
+        done, _ = await asyncio.wait(
+            waits, return_when=asyncio.FIRST_COMPLETED, timeout=gaps.stall_check_s()
+        )
+        gaps.waited(asked)
+        if done:
+            return done
+        gaps.stall_started()  # Fish has gone quiet mid-reply for _LONG_WAIT_MS
+
+
 async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
     """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
+    gaps = _ChunkGaps()
     try:
         while True:
             # Read before waiting: the sender may have failed while the caller held a chunk,
@@ -431,7 +513,7 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if recv is None:
                 recv = asyncio.ensure_future(conn.ws.recv())
             waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
-            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            done = await _first_done(waits, gaps)
             if recv not in done:
                 continue
             try:
@@ -448,11 +530,12 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             event = message.get("event")
             if event == "audio":
                 if isinstance(audio := message.get("audio"), bytes) and audio:
-                    trace("tts.audio {} bytes", len(audio))
+                    gap_ms = gaps.note(len(audio))
+                    trace("tts.audio {} bytes, waited {:.0f}ms for it", len(audio), gap_ms)
                     yield audio
                 continue
             if event == "finish":
-                debug("tts.finish reason={}", message.get("reason"))
+                debug("tts.finish reason={} {}", message.get("reason"), gaps.brief())
                 if message.get("reason") == "error":
                     raise WebSocketError(_FINISH_ERROR)
                 return

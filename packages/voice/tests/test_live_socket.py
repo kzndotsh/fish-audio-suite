@@ -403,7 +403,7 @@ def test_what_fish_sends_is_logged_without_the_audio(
         asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
     finally:
         logger.remove(sink)
-    assert "tts.finish reason=stop" in lines
+    assert any(line.startswith("tts.finish reason=stop chunks=") for line in lines)
     assert "fish.ws {'event': 'error', 'error': 'Reference not found'}" in lines
 
 

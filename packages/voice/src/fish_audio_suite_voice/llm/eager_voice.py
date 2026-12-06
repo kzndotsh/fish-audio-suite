@@ -17,10 +17,12 @@ import contextlib
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Final
 
 from fish_audio_suite_voice.llm.token_pipe import TokenPipe
 from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.tts.duck import Duck
 from fish_audio_suite_voice.tts.held_sink import HeldSink
 from fish_audio_suite_voice.tts.playback import PlaybackSink
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
@@ -29,6 +31,7 @@ from fish_audio_suite_voice.tts.websocket import TtsResult
 
 __all__ = [
     "EagerVoice",
+    "PlayNow",
 ]
 
 # Fish confirms a turn about half a second after its early end of turn. A voice nobody
@@ -37,6 +40,25 @@ __all__ = [
 _HOLD_S: Final = 3.0
 # How long a dropped voice is given to end before the reply's own voice starts.
 _SETTLE_S: Final = 3.0
+
+
+@dataclass(frozen=True, slots=True)
+class PlayNow:
+    """How an early voice plays at once instead of being held (``FISH_VOICE_EAGER_PLAY``).
+
+    Attributes
+    ----------
+    sink : Callable
+        Builds the sink it plays on, given the voice's stop flag, ``mark`` and ``duck``.
+    mark : ReplyMark
+        What the sink marks as it plays. The confirmed reply's barge-in watch reads it.
+    duck : Duck or None
+        The gain the sink applies, which the reply's barge-in lowers while Fish judges.
+    """
+
+    sink: Callable[[threading.Event, ReplyMark, Duck | None], PlaybackSink]
+    mark: ReplyMark = field(default_factory=ReplyMark)
+    duck: Duck | None = None
 
 
 class EagerVoice:
@@ -50,16 +72,15 @@ class EagerVoice:
         A sink like the one the reply will play on, never started.
     pipe : TokenPipe
         The early reply's tokens, closed when it ends.
-    play : Callable or None, optional
-        Builds the sink to play on at once, given the voice's stop flag, instead of holding
-        the audio. Its ``ReplyMark`` is ``mark``.
-    mark : ReplyMark or None, optional
-        What the ``play`` sink marks as it plays, for the reply's barge-in watch.
+    play : PlayNow or None, optional
+        Play the voice at once instead of holding it.
 
     Attributes
     ----------
-    mark : ReplyMark or None
-        The playing sink's mark, when the voice plays at once.
+    play : PlayNow or None
+        How it plays at once, or None while it is held.
+    played : PlaybackSink or None
+        The sink it plays on at once. The confirmed reply plays on it too.
     first_audio_at : float or None
         When the voice started playing, by ``time.perf_counter``.
     """
@@ -70,18 +91,23 @@ class EagerVoice:
         shape: PlaybackSink,
         pipe: TokenPipe,
         *,
-        play: Callable[[threading.Event], PlaybackSink] | None = None,
-        mark: ReplyMark | None = None,
+        play: PlayNow | None = None,
     ) -> None:
         self._tts = tts
         self._cancel = threading.Event()
         self._sink = HeldSink(shape, wait_s=_HOLD_S)
         self._taken = False
+        # The reply's first-audio callback runs exactly once, whichever of the audio
+        # starting and the reply taking the voice comes second: they race across threads.
+        self._lock = threading.Lock()
         self._then: Callable[[], None] | None = None
-        self.mark = mark
+        self._told = False
+        self.play = play
+        self.played: PlaybackSink | None = None
         self.first_audio_at: float | None = None
         if play is not None:
-            self._sink.release(play(self._cancel), self._started)
+            self.played = play.sink(self._cancel, play.mark, play.duck)
+            self._sink.release(self.played, self._started)
         self.task: asyncio.Task[TtsResult] = asyncio.create_task(
             asyncio.to_thread(
                 tts.speak_stream,
@@ -100,16 +126,19 @@ class EagerVoice:
     @property
     def playing(self) -> bool:
         """Whether the voice plays at once instead of being held."""
-        return self.mark is not None
+        return self.play is not None
 
     def _started(self) -> None:
-        self.first_audio_at = time.perf_counter()
+        with self._lock:
+            self.first_audio_at = time.perf_counter()
+            then = self._then if not self._told else None
+            self._told = then is not None
         debug(
             "tts.eager audio started {} the turn was confirmed",
             "after" if self._taken else "before",
         )
-        if self._then is not None:
-            self._then()
+        if then is not None:
+            then()
 
     def drop(self) -> None:
         """Cut the voice and throw its audio away, unless the reply has taken it."""
@@ -133,7 +162,7 @@ class EagerVoice:
         Parameters
         ----------
         sink : PlaybackSink
-            The reply's sink, not started yet.
+            The reply's sink, not started yet. For a voice that plays at once, ``played``.
         cancel : threading.Event
             The reply's stop flag. Setting it cuts this voice, as it would the reply's own.
         on_first_audio : Callable or None
@@ -149,9 +178,12 @@ class EagerVoice:
             target=_forward, args=(cancel, self._cancel), name="eager-tts-cancel", daemon=True
         ).start()
         if self.playing:
-            # Already playing on a sink of its own: ``sink`` is not used.
-            self._then = on_first_audio
-            if self.first_audio_at is not None and on_first_audio is not None:
+            # Already playing on ``played``, which the reply passed as ``sink``.
+            with self._lock:
+                self._then = on_first_audio
+                tell = self.first_audio_at is not None and not self._told
+                self._told = self._told or (tell and on_first_audio is not None)
+            if tell and on_first_audio is not None:
                 on_first_audio()
             if self.first_audio_at is None:
                 debug("tts.eager taken, its audio has not started yet")

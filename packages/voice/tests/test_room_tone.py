@@ -5,12 +5,13 @@ from __future__ import annotations
 import threading
 import time
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+from loguru import logger
 from session_fakes import make_ctx
 
 from fish_audio_suite_voice.capture.aec import EchoCanceller
@@ -20,7 +21,7 @@ from fish_audio_suite_voice.tts import room_tone
 from fish_audio_suite_voice.tts.playback import SounddeviceSink
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 from fish_audio_suite_voice.tts.room_tone import RoomTone, level_rms, mix, record_room_tone
-from fish_audio_suite_voice.tts.speaker_line import SpeakerLine
+from fish_audio_suite_voice.tts.speaker_line import CallbackTiming, SpeakerLine
 from fish_audio_suite_voice.tts.tune import RoomToneTune
 
 RATE = 44100
@@ -395,6 +396,46 @@ def test_an_underflow_is_reported_by_the_next_write() -> None:
     stream.pull(underflow=True)
     assert line.write_reply(b"\x00\x10" * 441) == (True, True)
     assert line.write_reply(b"\x00\x10" * 441) == (True, False)
+
+
+@pytest.fixture
+def caplog_lines(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """Turn debug on and collect the log lines."""
+    monkeypatch.setenv("FISH_VOICE_DEBUG", "1")
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
+    try:
+        yield lines
+    finally:
+        logger.remove(sink)
+
+
+def test_an_underflow_with_only_the_bed_playing_is_not_blamed_on_the_next_reply(
+    caplog_lines: list[str],
+) -> None:
+    line, (stream,) = _line()
+    stream.pull(underflow=True)  # no reply yet: only room tone ran dry
+    line.begin_reply()
+    assert line.write_reply(b"\x00\x10" * 441) == (True, False)
+    assert any(text.startswith("tts.line 1 underflow(s)") for text in caplog_lines)
+
+
+def test_the_callback_timing_shows_a_late_callback() -> None:
+    timing = CallbackTiming()
+
+    class _When:
+        currentTime = 10.0  # noqa: N815 - PortAudio's field names
+        outputBufferDacTime = 10.012  # noqa: N815
+
+    timing.note(441, RATE, _When())
+    time.sleep(0.04)  # a callback that should come every 10 ms comes 40 ms late
+    timing.note(441, RATE, _When())
+    text = timing.take()
+    assert text.startswith("period=10.0ms max_gap=")
+    gap = int(text.split("max_gap=")[1].split("ms")[0])
+    assert gap >= 35
+    assert text.endswith("min_headroom=12ms")
+    assert timing.take().endswith("min_headroom=-")  # taken: the next window starts empty
 
 
 def test_closing_fades_the_bed_out_before_stopping() -> None:

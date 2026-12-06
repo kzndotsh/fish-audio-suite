@@ -672,7 +672,9 @@ class FishRealtimeSession:
         """Connect, send the settings with the conversation so far, and start reading."""
         lines = list(self._context())
         await self._drop("a new one replaces it")  # the tasks of one Fish closed
+        began = time.perf_counter()
         socket = await self._connect_fn(self._url, key=self._key)
+        connected = time.perf_counter()
         self._socket = socket
         self._told = lines
         self._heard = []
@@ -688,7 +690,15 @@ class FishRealtimeSession:
             asyncio.create_task(self._read(socket)),
             asyncio.create_task(self._keep_alive(socket)),
         ]
-        debug("stt.session opened, told {} line(s) and {} term(s)", len(lines), len(self._terms))
+        debug(
+            "stt.session opened in {:.0f}ms (connect {:.0f}ms, settings {:.0f}ms),"
+            " told {} line(s) and {} term(s)",
+            (time.perf_counter() - began) * 1000,
+            (connected - began) * 1000,
+            (time.perf_counter() - connected) * 1000,
+            len(lines),
+            len(self._terms),
+        )
 
     async def begin_reply(self) -> None:
         """Tell Fish a reply is playing, connecting first if needed.

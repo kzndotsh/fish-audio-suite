@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import json
 import os
 import sys
 import threading
 import time
 import traceback
+import uuid
 from pathlib import Path
 from typing import Any, Final, TextIO
 
 from fish_audio_suite_voice.logutil.format import clock_stamp, compose, log_tag
+from fish_audio_suite_voice.logutil.jsonlog import json_record
 
 __all__ = [
     "close_log_file",
@@ -30,6 +33,9 @@ class _FileLog:
     def __init__(self) -> None:
         self.path: Path | None = None
         self._handle: TextIO | None = None
+        # The same lines as JSON objects, one per line, in ``<log>.jsonl``.
+        self._json: TextIO | None = None
+        self.session = ""
         self._lock = threading.Lock()
 
     @property
@@ -55,28 +61,49 @@ class _FileLog:
                     suffix += 1
                     path = path.with_name(f"fish-voice-{stamp}-{suffix}.log")
             self._handle = os.fdopen(fd, "a", encoding="utf-8", buffering=1)
+            json_fd = os.open(
+                path.with_suffix(".jsonl"),
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND,
+                0o600,
+            )
+            self._json = os.fdopen(json_fd, "a", encoding="utf-8", buffering=1)
         except OSError as exc:
             sys.stderr.write(f"fish-voice: cannot write the log file {path}: {exc}\n")
             return None
         self.path = path
+        self.session = uuid.uuid4().hex[:8]
         atexit.register(self.close)
         return path
 
-    def write(self, tag: str, body: str, stamp: str | None = None, after: str = "") -> None:
+    def write(
+        self,
+        tag: str,
+        body: str,
+        stamp: str | None = None,
+        after: str = "",
+        when: float | None = None,
+    ) -> None:
         stamp = stamp or clock_stamp()
         with self._lock, contextlib.suppress(OSError, ValueError):
             if self._handle is not None:
                 # Laid out like a terminal line; a file is not a terminal, so it is plain.
                 line = compose(stamp, tag, tag, body, self._handle).rstrip()
                 self._handle.write(line + "\n" + after)
+            if self._json is not None:
+                record = json_record(tag, body, self.session, when)
+                if after:
+                    record["traceback"] = after
+                self._json.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
 
     def close(self) -> None:
         with self._lock:
             handle, self._handle = self._handle, None
+            json_handle, self._json = self._json, None
             self.path = None
-        if handle is not None:
-            with contextlib.suppress(OSError):
-                handle.close()
+        for open_handle in (handle, json_handle):
+            if open_handle is not None:
+                with contextlib.suppress(OSError):
+                    open_handle.close()
 
 
 _FILE: Final = _FileLog()
@@ -169,4 +196,4 @@ def log_file_sink(message: Any) -> None:
         after = "".join(
             traceback.format_exception(exception.type, exception.value, exception.traceback)
         )
-    _FILE.write(tag, body, clock_stamp(record["time"]), after)
+    _FILE.write(tag, body, clock_stamp(record["time"]), after, record["time"].timestamp())

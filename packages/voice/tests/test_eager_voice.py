@@ -234,7 +234,7 @@ def test_the_early_voice_plays_before_the_turn_is_confirmed_and_the_turn_keeps_i
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx = _playing_ctx()
-    install_gate(monkeypatch)
+    gate = install_gate(monkeypatch)
     turns = _fake_fish(monkeypatch, ctx)
     played = _Recorder()
     monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
@@ -254,6 +254,7 @@ def test_the_early_voice_plays_before_the_turn_is_confirmed_and_the_turn_keeps_i
     asyncio.run(asyncio.wait_for(run(), 10))
     assert turns == ["Sure, here it is."]
     assert played.events == ["start", "finish"]
+    assert gate.armed == 1  # barge-in armed once, though the audio started before the turn
 
 
 async def _slow_tokens(*_a: object, **_k: object) -> AsyncIterator[str]:
@@ -284,3 +285,66 @@ def test_the_user_carrying_on_cuts_the_early_voice_while_it_plays(
 
     asyncio.run(asyncio.wait_for(run(), 10))
     assert played.events == ["start", "kill"]
+
+
+# The reply's first-audio callback (barge-in arming, timing) runs exactly once, whichever of
+# the early audio starting and the confirmed turn taking the voice comes second.
+
+
+class _QuietFish:
+    """A TTS that holds its turn open until it is cut, so only the test drives the voice."""
+
+    def speak_stream(self, _pipe: object, _sink: object, *, cancel: threading.Event, **_k: object):
+        cancel.wait(2)
+        return make_result("", bytes_played=0, got_audio=False)
+
+    def warm(self) -> None:
+        pass
+
+
+def _playing_voice() -> EagerVoice:
+    from fish_audio_suite_voice.llm.eager_voice import PlayNow
+    from fish_audio_suite_voice.llm.token_pipe import TokenPipe
+
+    play = PlayNow(sink=lambda _cancel, _mark, _duck: _Recorder())
+    return EagerVoice(_QuietFish(), StdoutSink(), TokenPipe(), play=play)  # type: ignore[arg-type]
+
+
+def _count_first_audio(order: str) -> int:
+    calls: list[bool] = []
+
+    async def run() -> None:
+        voice = _playing_voice()
+        cancel = threading.Event()
+        if order == "audio_first":
+            voice._started()
+            voice.take(_Recorder(), cancel, lambda: calls.append(True))
+        elif order == "take_first":
+            voice.take(_Recorder(), cancel, lambda: calls.append(True))
+            voice._started()
+        else:
+            gate = threading.Barrier(2)
+
+            def audio() -> None:
+                gate.wait()
+                voice._started()
+
+            racer = threading.Thread(target=audio)
+            racer.start()
+            gate.wait()
+            voice.take(_Recorder(), cancel, lambda: calls.append(True))
+            racer.join()
+        cancel.set()
+        await voice.task
+
+    asyncio.run(run())
+    return len(calls)
+
+
+@pytest.mark.parametrize("order", ["audio_first", "take_first"])
+def test_first_audio_is_told_once_in_either_order(order: str) -> None:
+    assert _count_first_audio(order) == 1
+
+
+def test_first_audio_is_told_once_when_the_two_race() -> None:
+    assert all(_count_first_audio("race") == 1 for _ in range(200))

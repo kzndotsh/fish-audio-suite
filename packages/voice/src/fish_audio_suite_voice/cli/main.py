@@ -43,6 +43,7 @@ from fish_audio_suite_voice.config.settings import (
 from fish_audio_suite_voice.llm.client import ChatBackend, open_chat_backend
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
 from fish_audio_suite_voice.llm.tune import llm_problem
+from fish_audio_suite_voice.logutil.boot import boot_phase
 from fish_audio_suite_voice.logutil.debug import DebugLevel, debug_level, warn
 from fish_audio_suite_voice.logutil.setup import (
     configure_voice_logging,
@@ -477,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     if loaded:
         print("env: " + " ".join(str(p) for p in loaded), flush=True)
     level = _start_logging(args)
+    boot_phase("logging")
     c = load_config()
     warn_if_insecure_base(c)
     if args.playback:

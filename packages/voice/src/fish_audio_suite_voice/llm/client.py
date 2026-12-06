@@ -107,6 +107,9 @@ class _ChatStats:
     last_tier: str = ""
     aborted: bool = False
     refused: ChatHttpError | None = None
+    # time.perf_counter: the first and the last piece of text.
+    first_at: float | None = None
+    last_at: float | None = None
 
 
 class _HeldStats:
@@ -130,6 +133,9 @@ def _note_chat_event(chunk: ChatChunk, stats: _ChatStats) -> str:
     piece = _delta_content(chunk, already=stats.yielded > 0)
     if piece:
         stats.yielded += 1
+        stats.last_at = time.perf_counter()
+        if stats.first_at is None:
+            stats.first_at = stats.last_at
     return utf8_text(piece)
 
 
@@ -204,6 +210,33 @@ def _finish_llm(stats: _ChatStats, route_model: str) -> None:
     )
     if stats.yielded == 0:
         warn(f"[llm] empty reply (model={route_model} finish={stats.last_finish!r})")
+
+
+def _stream_time(stats: _ChatStats, started: float) -> str:
+    """Say how long the reply took to come: to its first text, then to its end."""
+    total = f"total {(time.perf_counter() - started) * 1000:.0f}ms"
+    if stats.first_at is None or stats.last_at is None:
+        return f"{total}, no text"
+    writing_s = stats.last_at - stats.first_at
+    return (
+        f"{total}, first text {(stats.first_at - started) * 1000:.0f}ms,"
+        f" writing {writing_s * 1000:.0f}ms{_rate(stats.last_usage, writing_s)}"
+    )
+
+
+def _rate(usage: dict[str, Any] | None, writing_s: float) -> str:
+    """Return the tokens per second of the text, leaving out reasoning written before it."""
+    usage = usage or {}
+    out = usage.get("completion_tokens")
+    details = usage.get("completion_tokens_details") or {}
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if not isinstance(out, int):
+        return ""
+    if isinstance(reasoning, int):
+        out -= reasoning
+    if out <= 1 or writing_s <= 0:
+        return ""
+    return f", {out / writing_s:.0f} tokens/s"
 
 
 def _group_text(exc: BaseException) -> str:
@@ -593,54 +626,62 @@ async def _stream_generation(
         len(messages),
         tune.nitro,
     )
-    for attempt in (1, 2):
-        stats = _ChatStats()
-        held.stats = stats
-        try:
-            events = chat_events(
-                ChatCall(
-                    messages=messages,
-                    tune=tune,
-                    route_model=route_model,
-                    client=client,
-                    http=http,
-                    session_id=session_id,
-                    trace_id=trace_id,
+    # One clock for the whole request: a 429 and its wait count, and a stream that is
+    # cancelled or fails still says how long it ran.
+    started = time.perf_counter()
+    try:
+        for attempt in (1, 2):
+            stats = _ChatStats()
+            held.stats = stats
+            try:
+                events = chat_events(
+                    ChatCall(
+                        messages=messages,
+                        tune=tune,
+                        route_model=route_model,
+                        client=client,
+                        http=http,
+                        session_id=session_id,
+                        trace_id=trace_id,
+                    )
                 )
-            )
-            async for piece in _consume_chat_events(events, cancel, stats):
-                yield piece
-        except ChatHttpError as refused:
-            stats.aborted = True
-            stats.refused = refused
-            reason = unusable_reason(refused.status, route_model)
-            if reason is not None:
-                raise unusable(reason) from refused
-        except asyncio.CancelledError:
-            held.stopped = "cancel"
-            # Only our own cancel flag may end the stream quietly. An outer
-            # cancellation (asyncio.timeout, a task group) has to propagate.
-            if not is_own_cancel(cancel):
-                raise
-            return
-        except GeneratorExit:
-            held.stopped = "cancel"
-            return
-        except BaseExceptionGroup as exc:
-            if all_cancel_noise(exc, cancelled=cancel is not None and cancel.is_set()):
+                async for piece in _consume_chat_events(events, cancel, stats):
+                    yield piece
+            except ChatHttpError as refused:
+                stats.aborted = True
+                stats.refused = refused
+                reason = unusable_reason(refused.status, route_model)
+                if reason is not None:
+                    raise unusable(reason) from refused
+            except asyncio.CancelledError:
+                held.stopped = "cancel"
+                # Only our own cancel flag may end the stream quietly. An outer
+                # cancellation (asyncio.timeout, a task group) has to propagate.
+                if not is_own_cancel(cancel):
+                    raise
+                return
+            except GeneratorExit:
                 held.stopped = "cancel"
                 return
-            warn(f"[llm] {_group_text(exc)}")
-        except Exception as e:  # noqa: BLE001 - stream boundary: reported by warn, then retry or finish
-            if is_cancel_noise(e, cancelled=cancel is not None and cancel.is_set()):
-                held.stopped = "cancel"
-                return
-            warn(f"[llm] {e}")
-        if attempt == 1 and await _maybe_retry_429(stats, cancel):
-            continue
-        _finish_llm(stats, route_model)
-        held.stopped = "done"
-        return
+            except BaseExceptionGroup as exc:
+                if all_cancel_noise(exc, cancelled=cancel is not None and cancel.is_set()):
+                    held.stopped = "cancel"
+                    return
+                warn(f"[llm] {_group_text(exc)}")
+            except Exception as e:  # noqa: BLE001 - stream boundary: reported by warn, then retry or finish
+                if is_cancel_noise(e, cancelled=cancel is not None and cancel.is_set()):
+                    held.stopped = "cancel"
+                    return
+                warn(f"[llm] {e}")
+            if attempt == 1 and await _maybe_retry_429(stats, cancel):
+                continue
+            _finish_llm(stats, route_model)
+            held.stopped = "done"
+            return
+    finally:
+        debug(
+            "llm.stream_time {} ({})", _stream_time(held.stats, started), held.stopped or "failed"
+        )
 
 
 def _retry_wait(stats: _ChatStats, cancel: asyncio.Event | None) -> float | None:

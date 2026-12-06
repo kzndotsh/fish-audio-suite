@@ -10,6 +10,7 @@ slices to the queue, so nothing on a Python thread has to keep the speaker fed i
 from __future__ import annotations
 
 import contextlib
+import math
 import threading
 import time
 from collections import deque
@@ -20,10 +21,12 @@ import numpy as np
 
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES, SAMPLE_DTYPE
+from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 from fish_audio_suite_voice.tts.room_tone import RoomTone, mix
 
 __all__ = [
+    "CallbackTiming",
     "SpeakerLine",
 ]
 
@@ -37,6 +40,43 @@ _FADE_WAIT_S: Final = 0.6
 _CUT_FADE_S: Final = 0.02
 # Beyond the queued audio itself, how long a finished reply waits for the queue to drain.
 _DRAIN_GRACE_S: Final = 1.0
+
+
+class CallbackTiming:
+    """When PortAudio's callback ran: kept on its thread with plain arithmetic, read later.
+
+    Nothing here logs or allocates in the callback, which must return in time. A reader
+    on another thread takes the figures with ``take`` and logs them.
+    """
+
+    def __init__(self) -> None:
+        self.last: float = 0.0  # time.perf_counter of the last callback
+        self.period_ms: float = 0.0
+        self.max_gap_ms: float = 0.0
+        self.min_headroom_ms: float = math.inf
+        self.idle_underflows: int = 0
+
+    def note(self, frames: int, sample_rate: int, when: Any) -> None:
+        """Record one callback: its gap from the last one and the device's headroom."""
+        now = time.perf_counter()
+        if self.last:
+            self.max_gap_ms = max(self.max_gap_ms, (now - self.last) * 1000)
+        self.last = now
+        if sample_rate:
+            self.period_ms = frames / sample_rate * 1000
+        dac = getattr(when, "outputBufferDacTime", None)
+        current = getattr(when, "currentTime", None)
+        if isinstance(dac, float) and isinstance(current, float) and dac > 0:
+            self.min_headroom_ms = min(self.min_headroom_ms, (dac - current) * 1000)
+
+    def take(self) -> str:
+        """Return the figures since the last ``take`` and start again."""
+        headroom = "-" if math.isinf(self.min_headroom_ms) else f"{self.min_headroom_ms:.0f}ms"
+        text = (
+            f"period={self.period_ms:.1f}ms max_gap={self.max_gap_ms:.0f}ms min_headroom={headroom}"
+        )
+        self.max_gap_ms, self.min_headroom_ms = 0.0, math.inf
+        return text
 
 
 def _no_latency(_stream: Any) -> float:
@@ -95,6 +135,7 @@ class SpeakerLine:
         self._reply_on = False
         self._mark: ReplyMark | None = None
         self._underflowed = False
+        self._timing = CallbackTiming()
         self._played = 0  # bytes of the current reply the callback has played
         self._stream: Any = None
         self.output_latency_s: float = 0.0
@@ -154,13 +195,17 @@ class SpeakerLine:
         status : object
             PortAudio's flags. An output underflow is remembered for the next write.
         """
+        self._timing.note(frames, self.sample_rate, _time)
         size = frames * SAMPLE_BYTES
         with self._room:
             reply = self._take(size)
             self._played += len(reply)
             mark = self._mark
             if getattr(status, "output_underflow", False):
-                self._underflowed = True
+                if self._reply_on:
+                    self._underflowed = True
+                else:  # only the bed was playing: no reply heard it
+                    self._timing.idle_underflows += 1
             self._room.notify_all()
         if reply and mark is not None:
             # These samples are heard once the device's own buffer has played out.
@@ -186,6 +231,21 @@ class SpeakerLine:
             self._reply_on = True
             self._mark = mark
             self._played = 0
+            idle, self._timing.idle_underflows = self._timing.idle_underflows, 0
+        if idle:
+            debug("tts.line {} underflow(s) while only room tone played", idle)
+
+    def take_timing(self) -> str:
+        """Return how the callback has kept time since the last call, and start again.
+
+        Returns
+        -------
+        str
+            ``period``, the time each block lasts, ``max_gap``, the longest time between two
+            callbacks, and ``min_headroom``, the least audio the device still had queued
+            when a callback ran. A gap well over the period means the callback ran late.
+        """
+        return self._timing.take()
 
     def write_reply(self, pcm: bytes) -> tuple[bool, bool]:
         """Queue one slice of reply PCM, waiting while the queue is full.

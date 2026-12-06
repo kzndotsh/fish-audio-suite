@@ -28,7 +28,10 @@ from fish_audio_suite_voice.llm.reply import (
     stream_turn,
 )
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
-from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, trace, warn
+from fish_audio_suite_voice.logutil.boot import boot_phase
+from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, warn
+from fish_audio_suite_voice.logutil.format import set_turn_trace
+from fish_audio_suite_voice.logutil.resources import watched_process
 from fish_audio_suite_voice.session.cancel import StopFlag, never
 from fish_audio_suite_voice.session.chat_store import (
     ChatLoadError,
@@ -72,6 +75,7 @@ __all__ = [
 
 
 async def _answer_line(ctx: DuplexContext, heard: HeardLine) -> ExitCode | None:
+    set_turn_trace(heard.trace_id)  # every line from here on carries it in the JSON log
     cancel = threading.Event()
     llm_cancel = asyncio.Event()
     ctx.turn_input.session.turn.bind(cancel, llm_cancel)
@@ -118,7 +122,9 @@ def _end_turn(snapshot: LatencySnapshot) -> None:
     # Logged here, not by a display, so the log file has it whichever display is on.
     if summary := turn_summary(snapshot):
         debug("turn.summary {}", summary)
-    trace("turn.timing {}", snapshot.log_line())
+    debug("turn.timing {}", snapshot.log_line())
+    if metrics := snapshot.metrics_line():
+        debug("turn.metrics {}", metrics)
     EVENTS.emit(TurnEnded(snapshot))
 
 
@@ -291,7 +297,11 @@ async def _session(
     resumed: SavedChat | None,
 ) -> ExitCode:
     async with AsyncExitStack() as stack:
+        await stack.enter_async_context(
+            watched_process(c.resource_log_s, hang_s=c.hang_dump_s, asyncio_debug=c.asyncio_debug)
+        )
         asr_http = await stack.enter_async_context(asr_client())
+        boot_phase("session_open")
         ctx = session_context(
             c,
             session=session,
@@ -333,6 +343,7 @@ async def _session(
             commands = source.take_commands() if source is not None else []
             # A change can ask for a line already in the record to be answered again.
             again = await _apply_commands(ctx, commands) if commands else None
+            boot_phase("ready")  # the first listen: start-up is over
             heard = again or await _next_turn(ctx, source, last_user)
             if heard.kind == "bye":
                 return ExitCode.OK
