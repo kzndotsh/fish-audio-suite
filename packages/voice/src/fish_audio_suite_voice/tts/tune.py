@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Self
+from typing import Final, Literal, Self
 
 from fish_audio_suite_kit import (
     TTS_RANGES,
@@ -14,6 +14,7 @@ from fish_audio_suite_kit import (
 )
 from fish_audio_suite_voice.capture.pcm import wav_rate
 from fish_audio_suite_voice.config.env import (
+    ChoiceSetting,
     FloatSetting,
     read_flag,
     read_float,
@@ -23,14 +24,32 @@ from fish_audio_suite_voice.config.env import (
 )
 
 __all__ = [
+    "CALL_CHARACTERS",
     "DEFAULT_FADE_MS",
     "DEFAULT_LOUDNESS_TARGET_DB",
     "DEFAULT_ROOM_TONE_DB",
+    "CallCharacterAmount",
+    "CallCharacterSetting",
     "RoomToneTune",
     "TtsTune",
 ]
 
 _STOCK: Final = SuiteDefaults()
+# How much the reply is made to sound like a person on a VoIP call (``tts.call_character``).
+CallCharacterAmount = Literal["off", "light", "medium", "strong"]
+# ``auto`` is light on the speaker, where a person listens as on a call, and off for a file,
+# stdout or mpv, which keep the reply as Fish made it.
+CallCharacterSetting = Literal["auto", "off", "light", "medium", "strong"]
+CALL_CHARACTERS: Final[tuple[CallCharacterSetting, ...]] = (
+    "auto",
+    "off",
+    "light",
+    "medium",
+    "strong",
+)
+_CALL_CHARACTER: Final[ChoiceSetting[CallCharacterSetting]] = ChoiceSetting(
+    "FISH_VOICE_CALL_CHARACTER", "auto", CALL_CHARACTERS
+)
 # A live conversation waits on the first audio, so the voice app does not take the suite's
 # `normal`: on `s3-pro`, `normal` sends nothing until the whole first chunk of text is
 # audio, which Fish measured at 3 to 5 s for a first chunk of 400 to 600 characters.
@@ -89,11 +108,16 @@ class TtsTune:
     loudness_db : float or None
         The level, in dB below full scale, each reply is brought to while it plays, from -40
         to -6, or None to play it as Fish sends it. PCM only.
+    call_character : {"auto", "off", "light", "medium", "strong"}
+        How much the reply is made to sound like a person on a VoIP call: a small room,
+        gentle leveling and no rumble. ``auto``, the default, is light on the speaker and
+        off for every other sink. PCM only.
 
     Raises
     ------
     ValueError
-        When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts.
+        When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts, or
+        ``call_character`` is not one of its amounts.
 
     Notes
     -----
@@ -114,6 +138,7 @@ class TtsTune:
     partial_chars: int = _STOCK.tts_partial_chars
     fade_ms: float = DEFAULT_FADE_MS
     loudness_db: float | None = None
+    call_character: CallCharacterSetting = "auto"
 
     def __post_init__(self) -> None:
         """Bring the Fish settings into the ranges Fish accepts, and check the audio ones.
@@ -121,7 +146,8 @@ class TtsTune:
         Raises
         ------
         ValueError
-            When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts.
+            When ``fade_ms`` or ``loudness_db`` is out of the range ``from_env`` accepts, or
+        ``call_character`` is not one of its amounts.
         """
         fit = {
             "speed": clamp_number(self.speed, *TTS_RANGES.speed, _STOCK.speed, float),
@@ -142,6 +168,7 @@ class TtsTune:
         _FADE.check("TtsTune.fade_ms", self.fade_ms)
         if self.loudness_db is not None:
             _LOUDNESS_TARGET.check("TtsTune.loudness_db", self.loudness_db)
+        _CALL_CHARACTER.check("TtsTune.call_character", self.call_character)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -175,6 +202,7 @@ class TtsTune:
             sample_rate=read_int("FISH_SAMPLE_RATE", _STOCK.sample_rate, quiet=True),
             fade_ms=_FADE.read(),
             loudness_db=_loudness_db(),
+            call_character=_CALL_CHARACTER.read(),
         )
 
 

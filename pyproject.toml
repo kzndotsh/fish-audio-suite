@@ -332,7 +332,7 @@ layers = [
     "llm.reply : asr.pipeline : asr.streaming : session.inputs",
     "capture.listen : capture.barge_in : tts.speaker : session.state : llm.speculate : tts.turn",
     "capture.mic : tts.live_socket : tts.websocket : llm.client : tts.playback : llm.transports : asr.backends : asr.fish_realtime : asr.turn_stream : asr.transcribe : capture.aec : session.chat_store : tts.speaker_line",
-    "asr.outcome : asr.result : asr.turn_check : capture.scoring : capture.energy_floor : capture.vad : tts.text : tts.played_text : tts.audio_chain : tts.declick : tts.loudness : tts.duck : tts.reply_mark : tts.room_tone",
+    "asr.outcome : asr.result : asr.turn_check : capture.scoring : capture.energy_floor : capture.vad : tts.text : tts.played_text : tts.audio_chain : tts.declick : tts.loudness : tts.duck : tts.reply_mark : tts.room_tone : tts.call_character",
     "session.conversation : session.commands : config.settings : config.tune : llm.tune : tts.tune : config.env : config.playback_kind : config.dotenv : session.events : session.signals : session.latency : cli.console_sink : cli.session_view : logutil.debug : logutil.format : logutil.file : logutil.setup : logutil.meta : cli.wording : session.cancel : session.pause : capture.pcm : capture.portaudio",
 ]
 

@@ -25,6 +25,7 @@ from fish_audio_suite_voice.session.cancel import reap
 from fish_audio_suite_voice.tts.audio_chain import AudioChain
 from fish_audio_suite_voice.tts.playback import PlaybackSink, sink_output_latency
 from fish_audio_suite_voice.tts.played_text import spoken_prefix
+from fish_audio_suite_voice.tts.tune import CallCharacterAmount
 
 __all__ = [
     "AudioArrival",
@@ -134,6 +135,8 @@ class TurnSpec:
         Edge fade applied before the sink. PCM only.
     loudness_db : float or None
         Level the reply is brought to before the sink, or None. PCM only.
+    call_character : {"off", "light", "medium", "strong"}
+        How much the reply is made to sound like a VoIP call before the sink. PCM only.
     """
 
     api_key: str = field(repr=False)
@@ -144,6 +147,7 @@ class TurnSpec:
     config: TTSConfig
     fade_ms: float = 0.0
     loudness_db: float | None = None
+    call_character: CallCharacterAmount = "off"
 
     @property
     def audio_format(self) -> AudioFormat:
@@ -345,6 +349,7 @@ async def _pump_ws_audio(
         sample_rate=spec.sample_rate,
         fade_ms=spec.fade_ms,
         loudness_db=spec.loudness_db,
+        call_character=spec.call_character,
     )
 
     def arrived(size: int) -> None:
