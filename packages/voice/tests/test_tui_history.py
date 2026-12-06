@@ -59,6 +59,7 @@ from fish_audio_suite_voice.session.events import (
     ReplyEnd,
     ReplyHeard,
     ReplyToken,
+    SessionState,
     Speaking,
     TurnEnded,
 )
@@ -191,6 +192,52 @@ def _laid_out(*widgets: Widget) -> bool:
     return all(bool(widget.region) for widget in widgets)
 
 
+# ``pilot.press`` sends each key once Textual's ``wait_for_idle`` says the process is idle. That
+# is a guess from CPU time, and on Windows the CPU clock moves in 15.6 ms steps, so it often
+# reads idle at once: the next key then lands before a handler the last key queued has run
+# (the pane's focus handler, the editor's mount). The helpers below wait for that handler's
+# effect before the test sends the next key.
+
+
+async def _taken(pilot: Pilot[int], harness: _Harness) -> None:
+    """Wait until the app has applied every event emitted so far.
+
+    An emit sets the app's wake flag and the app clears it as it drains the queue, all of it.
+    """
+    await _until(pilot, lambda: not harness.app._wake_pending.is_set())
+
+
+async def _show(pilot: Pilot[int], harness: _Harness, shown: ChatShown) -> None:
+    """Send the session's record, and wait until the pane has drawn it."""
+    harness.bus.emit(shown)
+    await _taken(pilot, harness)
+
+
+async def _enter_pane(pilot: Pilot[int], harness: _Harness) -> None:
+    """Tab from the input line to the pane, and wait until the pane selects the newest turn."""
+    await pilot.press("tab")
+    await _until(
+        pilot,
+        lambda: (
+            harness.app.focused is harness.pane
+            and harness.pane.selected is not None
+            and harness.pane.selected.id == harness.rows()[-1].turn.id
+        ),
+    )
+
+
+async def _open_editor(pilot: Pilot[int], harness: _Harness, key: str = "e") -> None:
+    """Press ``key`` on the selected turn, and wait until its editor has the keyboard."""
+    await pilot.press(key)
+    await _until(pilot, lambda: _editing(harness))
+
+
+async def _close_editor(pilot: Pilot[int], harness: _Harness, key: str = "escape") -> None:
+    """Press ``key`` in the editor, and wait until it has closed and the pane has the keyboard."""
+    await pilot.press(key)
+    await _until(pilot, lambda: not harness.pane.editing and harness.app.focused is harness.pane)
+
+
 def _record() -> Record:
     """Three turns: the first with a cue, the second hidden, the third edited."""
     record = Record("be brief")
@@ -211,8 +258,7 @@ def test_the_pane_shows_every_turn_as_it_was_heard_and_marks_hidden_and_edited_o
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(_record()))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(_record()))
         # The first turn is older than the model is sent, which only Diagnostics says.
         assert harness.lines() == [
             "you: one\nai: first.",
@@ -230,10 +276,8 @@ def test_keys_on_the_focused_pane_send_changes_for_the_selected_turn() -> None:
     one, two, three = (turn.id for turn in record.turns)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab")
-        assert harness.app.focused is harness.pane
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
         assert harness.pane.selected is not None
         assert harness.pane.selected.id == three  # the newest turn is selected first
         await pilot.press("k", "h")  # up to the hidden turn, and show it again
@@ -259,10 +303,9 @@ def test_the_selected_turn_shows_its_keys_and_y_copies_the_reply_without_cues() 
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(_record()))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "g")  # the first turn
-        await pilot.pause(0.05)
+        await _show(pilot, harness, _shown(_record()))
+        await _enter_pane(pilot, harness)
+        await pilot.press("g")  # the first turn
         first = harness.rows()[0]
         assert _text(first).splitlines()[-1] == (
             "e Edit reply   E Edit my message   y Copy   h Hide   d Delete"
@@ -274,8 +317,7 @@ def test_the_selected_turn_shows_its_keys_and_y_copies_the_reply_without_cues() 
         await pilot.press("j")
         assert _text(harness.rows()[1]).splitlines()[-1].endswith("h Show   d Delete")
         await pilot.press("escape")  # back to typing: no keys under any turn
-        await pilot.pause(0.05)
-        assert all("Delete" not in _text(row) for row in harness.rows())
+        await _until(pilot, lambda: all("Delete" not in _text(row) for row in harness.rows()))
 
     _drive(harness, scenario)
 
@@ -286,9 +328,8 @@ def test_r_tries_the_newest_reply_again_and_is_offered_only_when_it_can() -> Non
     three = record.turns[2].id
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
         assert "r Try again" in _text(harness.rows()[2])
         commands = harness.app.get_system_commands(harness.app.screen)
         assert next(iter(commands)).title == "Try again"
@@ -303,11 +344,13 @@ def test_r_tries_the_newest_reply_again_and_is_offered_only_when_it_can() -> Non
         harness.bus.emit(_shown(record))
         harness.bus.emit(Heard("three", 0.0))
         harness.bus.emit(ReplyToken("A third try."))
-        await pilot.pause(0.1)
-        assert [line.splitlines()[0] for line in harness.lines()[-2:]] == [
-            "you: three",
-            "ai: A third try.",
-        ]
+        await _until(
+            pilot,
+            lambda: (
+                [line.splitlines()[0] for line in harness.lines()[-2:]]
+                == ["you: three", "ai: A third try."]
+            ),
+        )
         await pilot.press("r")  # a reply is in progress
         assert harness.live.sent == [TryAgain(three)]
         assert "Try again" not in [
@@ -322,20 +365,18 @@ def test_g_goes_to_the_first_turn_and_end_follows_the_newest_again() -> None:
     record = _record()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "home")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await pilot.press("home")
         assert harness.pane.selected is not None
         assert harness.pane.selected.id == record.turns[0].id
         record.add_user_line("four")
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record))
         assert harness.pane.selected.id == record.turns[0].id  # reading back: it stays put
         await pilot.press("G")
         assert harness.pane.selected.id == record.turns[-1].id
         record.add_user_line("five")
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record))
         assert harness.pane.selected.id == record.turns[-1].id  # following: the new turn
 
     _drive(harness, scenario)
@@ -347,17 +388,18 @@ def test_coming_back_to_the_pane_selects_the_newest_turn_again() -> None:
     newest = record.turns[-1].id
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record))
         harness.pane.focus()
+        await _until(pilot, lambda: harness.pane.selected is not None)
         await pilot.press("k", "k")
         assert harness.pane.selected is not None
         assert harness.pane.selected.id != newest
         harness.app.query_one("#line").focus()
         harness.pane.focus()
-        await pilot.pause(0.1)
-        assert harness.pane.selected is not None
-        assert harness.pane.selected.id == newest
+        await _until(
+            pilot,
+            lambda: harness.pane.selected is not None and harness.pane.selected.id == newest,
+        )
 
     _drive(harness, scenario)
 
@@ -366,10 +408,10 @@ def test_the_edit_keys_type_into_the_input_line_while_it_has_focus() -> None:
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(_record()))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(_record()))
         await pilot.press("e", "d", "h", "z", "k", "y", "g")
-        assert harness.app.query_one(Input).value == "edhzkyg"
+        line = harness.app.query_one(Input)
+        await _until(pilot, lambda: line.value == "edhzkyg")
         assert harness.live.sent == []
 
     _drive(harness, scenario)
@@ -392,10 +434,9 @@ def test_a_reply_is_rewritten_in_place_without_its_cues_and_saved_or_left_as_it_
     turn = record.turns[0].id
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "e")
-        await pilot.pause(0.05)
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await _open_editor(pilot, harness)
         row = harness.rows()[0]
         assert _editor(harness).text == "How about Pepper? It suits him."
         # The reply line gives way to the editor, which lists its own keys.
@@ -404,24 +445,23 @@ def test_a_reply_is_rewritten_in_place_without_its_cues_and_saved_or_left_as_it_
             "enter Save   esc Cancel   ^e Open in editor",
         ]
         harness.bus.emit(Speaking())  # even with a reply playing, the editor has Escape
-        await pilot.pause(0.05)
+        await _until(pilot, lambda: harness.app.view.state is SessionState.SPEAKING)
         assert "Mic off while you edit" in str(harness.app.query_one("#state", Static).content)
-        await pilot.press("escape")  # closes the editor, and stops no reply
-        assert not harness.pane.editing
+        await _close_editor(pilot, harness)  # closes the editor, and stops no reply
         assert (harness.live.sent, harness.live.stops) == ([], 0)
-        assert harness.app.focused is harness.pane
         assert harness.pane.selected is not None
         assert harness.pane.selected.id == turn
 
-        await pilot.press("e")
+        await _open_editor(pilot, harness)
         _editor(harness).load_text("   ")
         await pilot.press("enter")  # blank: refused, and the editor stays
+        await _until(pilot, lambda: len(harness.toasts) == 1)
         assert harness.pane.editing
         assert harness.toasts[-1] == "A reply cannot be blank. Hide or delete the turn instead."
         _editor(harness).load_text("How about Bart")
         _editor(harness).move_cursor(_editor(harness).document.end)
-        await pilot.press("question_mark", "enter")
-        assert not harness.pane.editing
+        await pilot.press("question_mark")
+        await _close_editor(pilot, harness, "enter")
         # The cue the reply opened with still leads it; the others went with the edit.
         assert harness.live.sent == [EditReply(turn, "[warm] How about Bart?")]
         assert harness.toasts[-1] == "Reply edited · z to undo"
@@ -445,11 +485,14 @@ def test_ctrl_j_starts_a_new_line_and_ctrl_e_hands_the_text_to_the_editor(
     monkeypatch.setattr(harness.app, "suspend", contextlib.nullcontext)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "e", "ctrl+j", "B")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await _open_editor(pilot, harness)
+        await pilot.press("ctrl+j", "B")
+        await _until(pilot, lambda: _editor(harness).text.endswith("B"))
         assert _editor(harness).text == "a better third.\nB"
         await pilot.press("ctrl+e")
+        await _until(pilot, lambda: ran != [])
         assert ran == [["my-editor", "--wait"]]
         assert _editor(harness).text == "a better third.\nB Bart."
         await pilot.press("tab")  # the editor keeps the focus until it is closed
@@ -463,23 +506,23 @@ def test_the_mic_is_off_while_a_line_is_edited_and_comes_back_as_it_was() -> Non
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(_record()))
         harness.bus.emit(Listening())
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(_record()))
         state = harness.app.screen_stack[0].query_one("#state", Static)
         hint = harness.app.screen_stack[0].query_one("#hint", Static)
-        await pilot.press("tab", "e")
-        await pilot.pause(0.05)
+        await _enter_pane(pilot, harness)
+        await _open_editor(pilot, harness)
         assert harness.live.muted
         assert str(state.content) == "○ Mic off while you edit"
         assert str(hint.content) == "it comes back when you're done"
         assert not harness.app.check_action("unmute", ())  # F2 waits for the editor
-        await pilot.press("escape")
-        await pilot.pause(0.05)
+        await _close_editor(pilot, harness)
         assert not harness.live.muted
         assert str(state.content) == "● Listening"
         # A mic the user had turned off stays off after the editor closes.
-        await pilot.press("f2", "E", "escape")
+        await pilot.press("f2")
+        await _open_editor(pilot, harness, "E")
+        await _close_editor(pilot, harness)
         assert harness.live.muted
 
     _drive(harness, scenario)
@@ -491,15 +534,15 @@ def test_shift_e_rewrites_the_selected_line_in_place_and_sends_it_again() -> Non
     two = record.turns[1].id
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "k")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await pilot.press("k")
         assert "E Edit my message" in _text(harness.rows()[1])
-        await pilot.press("E")
-        await pilot.pause(0.05)
+        await _open_editor(pilot, harness, "E")
         assert _editor(harness).text == "two"
         assert not _text(harness.rows()[1]).startswith("you: two")
-        await pilot.press("exclamation_mark", "enter")
+        await pilot.press("exclamation_mark")
+        await _close_editor(pilot, harness, "enter")
         assert harness.live.sent == [EditMessage(two, "two!")]
         assert harness.toasts[-1] == "Message edited and sent again · z to undo"
         await pilot.press("E")  # the line is being answered: no more edits until it is
@@ -513,13 +556,12 @@ def test_an_editor_closes_when_its_turn_leaves_the_chat() -> None:
     record = _record()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "e")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await _open_editor(pilot, harness)
         assert harness.live.muted
         record.delete_turn(record.turns[2].id)
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record))
         assert not harness.pane.editing
         assert not harness.live.muted
 
@@ -531,16 +573,15 @@ def test_the_session_s_answer_redraws_the_pane_while_a_line_is_edited() -> None:
     record = _record()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "e")
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await _open_editor(pilot, harness)
         harness.bus.emit(Listening())
         harness.bus.emit(Notice("[a note]"))
         record.delete_turn(record.turns[0].id)
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record))
         assert harness.pane.editing  # its turn is still there
-        await pilot.press("escape")
+        await _close_editor(pilot, harness)
         assert "[a note]" in harness.lines()
         assert [row.turn.user for row in harness.rows()] == ["two", "three"]
         state = harness.app.screen_stack[0].query_one("#state", Static)
@@ -613,25 +654,26 @@ def test_each_item_of_the_action_hint_runs_its_action_when_clicked() -> None:
     one = record.turns[0].id
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(record))
-        await pilot.pause(0.1)
-        await pilot.press("tab", "g")
-        await pilot.pause(0.05)
+        await _show(pilot, harness, _shown(record))
+        await _enter_pane(pilot, harness)
+        await pilot.press("g")
         first = harness.rows()[0]
+        hint = first.query_one(".actions", Static)
+        await _until(pilot, lambda: "Copy" in str(hint.content))
+        await _until_still(pilot, hint)
         assert await _click_action(pilot, first, "Copy")
         assert await _click_action(pilot, first, "Hide")
-        await pilot.pause(0.05)
+        await _until(pilot, lambda: len(harness.live.sent) == 1)
         assert harness.copied == ["first."]
         assert harness.live.sent == [SetHidden(one, hidden=True)]
         assert harness.pane.selected is not None
         assert harness.pane.selected.id == one
         assert await _click_action(pilot, first, "Edit my message")
-        await pilot.pause(0.05)
+        await _until(pilot, lambda: _editing(harness))
         assert _editor(harness).text == "one"
         # A blank between items does nothing.
-        await pilot.press("escape")
-        await pilot.pause(0.05)
-        hint = harness.rows()[0].query_one(".actions", Static)
+        await _close_editor(pilot, harness)
+        await _until_still(pilot, hint)
         gap = str(hint.content).index("   ")
         assert await pilot.click(hint, offset=(hint.content_region.x - hint.region.x + gap, 0))
         assert not harness.pane.editing
@@ -737,7 +779,8 @@ def test_messages_fade_toward_the_top_of_the_pane_but_never_the_selected_turn() 
     async def scenario(pilot: Pilot[int]) -> None:
         harness.bus.emit(_shown(record))
         await _until(pilot, lambda: _faded_to_the_top(harness))
-        await pilot.press("tab", "g")  # the first turn, at the top and selected: full
+        await _enter_pane(pilot, harness)
+        await pilot.press("g")  # the first turn, at the top and selected: full
         first, second = harness.rows()[:2]
         await _until(pilot, lambda: _visible(harness)[:1] == [first] and _opacity(first) == 1.0)
         assert _opacity(second) < 1.0
@@ -764,12 +807,11 @@ def test_a_recorded_turn_takes_the_place_of_the_turn_in_progress() -> None:
         harness.bus.emit(ReplyToken("[calm] fourth."))
         harness.bus.emit(ReplyEnd("[calm] fourth."))
         harness.bus.emit(Notice("[after the reply]"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert harness.lines()[-3:] == ["you: four", "ai: fourth.", "[after the reply]"]
         record.add_user_line("four")
         record.add_reply("[calm] fourth.", interrupted=True)
-        harness.bus.emit(_shown(record, window=10))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record, window=10))
         # Cut off: the reply ends in a dim ellipsis, and the turn says so in words.
         assert harness.lines()[-2:] == ["you: four\nai: fourth.…\ncut off", "[after the reply]"]
 
@@ -790,10 +832,10 @@ def test_a_whispered_reply_shows_no_tags_and_keeps_its_shape_once_recorded() -> 
             "That was close.",
         ):
             harness.bus.emit(ReplyToken(piece))
-            await pilot.pause(0.05)
+            await _taken(pilot, harness)
             seen.append(harness.lines()[-1])
         harness.bus.emit(ReplyEnd(reply))
-        await pilot.pause(0.05)
+        await _taken(pilot, harness)
         live = harness.lines()[-1]
         # Half a tag never shows, nor a whole one, and the paragraphs share one line.
         assert seen[0] == "ai: Over here."
@@ -803,8 +845,7 @@ def test_a_whispered_reply_shows_no_tags_and_keeps_its_shape_once_recorded() -> 
         record.add_reply(
             "[soft] Over here. <whisper>Quietly now.</whisper> That was close.", interrupted=False
         )
-        harness.bus.emit(_shown(record, window=10))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(record, window=10))
         assert (
             harness.lines()[-1] == "you: where are you\nai: Over here. Quietly now. That was close."
         )
@@ -927,15 +968,15 @@ def test_the_words_of_a_reply_not_heard_yet_are_dim_until_they_play() -> None:
         harness.bus.emit(Heard("Ha, I like that.", 0.0))
         harness.bus.emit(ReplyHeard(0))  # the sound card is about to play it
         harness.bus.emit(ReplyToken(f"[warm] {reply}"))
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         live = _live(harness)[-1]
         assert str(live.content) == reply
         assert _dim(live) == reply
         harness.bus.emit(ReplyHeard(14))  # partway into "Does": only whole words count
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert _dim(live) == " Does he look like a Bart?"
         harness.bus.emit(TurnEnded(LatencySnapshot()))  # played to the end
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         assert _dim(live) == ""
         assert str(live.content) == reply
 
@@ -953,7 +994,7 @@ def test_a_reply_talked_over_is_shown_whole_as_the_model_writes_on() -> None:
         harness.bus.emit(BargedIn())
         harness.bus.emit(ReplyToken("Does he look like a Bart?"))  # written after the cut
         harness.bus.emit(ReplyHeard(2))  # the rest, spoken again after a false alarm
-        await pilot.pause(0.1)
+        await _taken(pilot, harness)
         live = _live(harness)[-1]
         assert str(live.content) == "Bart it is. Does he look like a Bart?"
         assert _dim(live) == ""  # nothing dim: all of it is there to read
@@ -969,8 +1010,7 @@ def test_another_chat_replaces_everything_in_the_pane() -> None:
         harness.bus.emit(Notice("[a note about the old chat]"))
         other = Record("be brief")
         other.add_user_line("hello again")
-        harness.bus.emit(_shown(other))
-        await pilot.pause(0.1)
+        await _show(pilot, harness, _shown(other))
         assert harness.lines() == ["you: hello again"]
 
     _drive(harness, scenario)
@@ -993,6 +1033,27 @@ def _prompts(harness: _Harness) -> list[str]:
     return [str(options.get_option_at_index(i).prompt) for i in range(options.option_count)]
 
 
+async def _open_chats(pilot: Pilot[int], harness: _Harness, options: int) -> None:
+    """Open the chats dialog, and wait until it lists ``options`` lines and has the keyboard.
+
+    The dialog reads the chat folder off the screen's thread after it opens.
+    """
+    await pilot.press("ctrl+o")
+    await _until(
+        pilot,
+        lambda: (
+            isinstance(harness.app.screen, ChatPicker)
+            and isinstance(harness.app.focused, OptionList)
+            and harness.app.focused.option_count == options
+        ),
+    )
+
+
+async def _chats_closed(pilot: Pilot[int], harness: _Harness) -> None:
+    """Wait until the chats dialog has closed. Enter on a line closes it from a message."""
+    await _until(pilot, lambda: not isinstance(harness.app.screen, ChatPicker))
+
+
 def test_the_chats_dialog_lists_each_chat_with_when_it_was_used_and_its_last_reply(
     tmp_path: Path,
 ) -> None:
@@ -1003,8 +1064,7 @@ def test_the_chats_dialog_lists_each_chat_with_when_it_was_used_and_its_last_rep
     when = when_label(load_chat(newer).updated, datetime.now().astimezone())
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _open_chats(pilot, harness, 3)
         prompts = _prompts(harness)
         assert prompts[0] == "+ New chat"
         title, last = prompts[1].split("\n")
@@ -1025,24 +1085,22 @@ def test_the_chats_dialog_opens_a_saved_chat_or_starts_a_new_one(tmp_path: Path)
     harness = _Harness(chat_dir=tmp_path)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(Record("be brief"), file=older))
-        await pilot.press("ctrl+o")  # from the input line: it works while typing
-        assert isinstance(harness.app.screen, ChatPicker)
-        await pilot.pause(0.2)
+        await _show(pilot, harness, _shown(Record("be brief"), file=older))
+        await _open_chats(pilot, harness, 3)  # from the input line: it works while typing
         await pilot.press("down", "enter")
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _chats_closed(pilot, harness)
+        await _open_chats(pilot, harness, 3)
         await pilot.press("down", "down", "enter")  # the open chat: nothing to change
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _chats_closed(pilot, harness)
+        await _open_chats(pilot, harness, 3)
         await pilot.press("enter")  # + New chat
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _chats_closed(pilot, harness)
+        await _open_chats(pilot, harness, 3)
         await pilot.press("n")
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _chats_closed(pilot, harness)
+        await _open_chats(pilot, harness, 3)
         await pilot.press("escape")
-        assert not isinstance(harness.app.screen, ChatPicker)
+        await _chats_closed(pilot, harness)
         assert harness.live.sent == [OpenChat(newer), NewChat(), NewChat()]
         assert harness.live.stops == 0
 
@@ -1055,14 +1113,15 @@ def test_the_search_filters_the_chats_as_it_is_typed(tmp_path: Path) -> None:
     harness = _Harness(chat_dir=tmp_path)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _open_chats(pilot, harness, 3)
         await pilot.press("slash", *"lemon")  # the last reply matches too
-        await pilot.pause(0.05)
-        prompts = _prompts(harness)
-        assert len(prompts) == 2
-        assert prompts[1].startswith("Recipe ideas")
-        await pilot.press("enter", "enter")  # to the first match, then open it
+        search = harness.app.screen.query_one("#chat-search", Input)
+        await _until(pilot, lambda: search.value == "lemon" and len(_prompts(harness)) == 2)
+        assert _prompts(harness)[1].startswith("Recipe ideas")
+        await pilot.press("enter")  # to the first match
+        await _until(pilot, lambda: isinstance(harness.app.focused, OptionList))
+        await pilot.press("enter")  # then open it
+        await _chats_closed(pilot, harness)
         assert harness.live.sent == [OpenChat(older)]
 
     _drive(harness, scenario)
@@ -1073,8 +1132,7 @@ def test_a_chat_is_renamed_in_the_dialog(tmp_path: Path) -> None:
     harness = _Harness(chat_dir=tmp_path)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _open_chats(pilot, harness, 2)
         await pilot.press("r")  # on + New chat: nothing to rename
         assert not harness.app.screen.query_one("#chat-rename").display
         await pilot.press("down", "r")
@@ -1083,6 +1141,7 @@ def test_a_chat_is_renamed_in_the_dialog(tmp_path: Path) -> None:
         assert field.value == "What should the cat be called?"
         field.value = "Cat names"
         await pilot.press("enter")
+        await _until(pilot, lambda: isinstance(harness.app.focused, OptionList))
         assert harness.live.sent == [RenameChat(path, "Cat names")]
         assert _prompts(harness)[1].startswith("Cat names ")
         assert harness.toasts[-1] == "Chat renamed"
@@ -1100,9 +1159,8 @@ def test_a_chat_is_deleted_only_once_the_dialog_s_question_is_answered_yes(
     harness = _Harness(chat_dir=tmp_path)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        harness.bus.emit(_shown(Record("be brief"), file=path))
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _show(pilot, harness, _shown(Record("be brief"), file=path))
+        await _open_chats(pilot, harness, 2)
         await pilot.press("down", "d")
         ask = harness.app.screen.query_one("#chat-ask", Static)
         assert str(ask.content) == "Delete 'Morning check-in'? y / n"
@@ -1125,8 +1183,7 @@ def test_the_chat_list_drops_control_characters_from_a_title(tmp_path: Path) -> 
     harness = _Harness(chat_dir=tmp_path)
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.2)
+        await _open_chats(pilot, harness, 2)
         assert _prompts(harness)[1].startswith("evil[2Jtitle ")
         await pilot.press("escape")
 
@@ -1137,10 +1194,9 @@ def test_with_no_chat_folder_the_list_offers_only_a_new_chat() -> None:
     harness = _Harness()
 
     async def scenario(pilot: Pilot[int]) -> None:
-        await pilot.press("ctrl+o")
-        await pilot.pause(0.1)
-        assert harness.app.screen.query_one(OptionList).option_count == 1
+        await _open_chats(pilot, harness, 1)
         await pilot.press("enter")
+        await _chats_closed(pilot, harness)
         assert harness.live.sent == [NewChat()]
 
     _drive(harness, scenario)
@@ -1183,7 +1239,11 @@ def test_a_resumed_chat_is_edited_in_the_app_and_the_file_changes(
             await _until(pilot, lambda: len(rows()) == 1)
             await pilot.press(*"hi there", "enter")
             await _until(pilot, lambda: len(rows()) == 2)
-            await pilot.press("tab", "e")
+            await pilot.press("tab")
+            pane = app.screen_stack[0].query_one(Conversation)
+            await _until(pilot, lambda: pane.selected is not None)
+            await pilot.press("e")
+            await _until(pilot, lambda: isinstance(app.focused, TextArea))
             editor = app.screen.query_one(TurnEditor).query_one(TextArea)
             assert editor.text == "Hello there friend."
             editor.load_text("Hi. How was your day?")
