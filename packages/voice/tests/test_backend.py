@@ -525,3 +525,82 @@ def test_over_http2_a_cancelled_warm_up_leaves_the_reply_its_connection(
     assert server.heads == 1  # never answered: the first reply cancelled it
     assert server.replies == 2
     assert server.connections == 1  # both replies on the connection the HEAD shared
+
+
+# The model check runs in the background: the session starts at once, and only a reply
+# asked for before the check ends waits for it.
+
+
+def _quick_backend(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from fish_audio_suite_voice.llm import client
+
+    async def one_token(*_a: object, **_k: object) -> AsyncIterator[str]:
+        yield "ok"
+
+    monkeypatch.setattr(client, "llm_token_stream", one_token)
+    return client._Backend(LlmTune(api_key="sk", model="org/model"))
+
+
+async def _read(backend: Any) -> list[str]:
+    return [token async for token in backend.stream([{"role": "user", "content": "hi"}])]
+
+
+def test_a_reply_waits_for_the_model_check_still_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        checked = asyncio.Event()
+
+        async def check() -> None:
+            await checked.wait()
+
+        backend.check_model(check())
+        reading = asyncio.create_task(_read(backend))
+        await asyncio.sleep(0.05)
+        assert not reading.done()  # held until the check ends
+        checked.set()
+        assert await reading == ["ok"]
+        assert await _read(backend) == ["ok"]  # a check done once is not waited for again
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_an_unusable_model_found_in_the_background_fails_every_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fish_audio_suite_voice.llm.transports import ChatUnusableError
+
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        async def check() -> None:
+            raise ChatUnusableError("unknown model org/model")
+
+        backend.check_model(check())
+        for _ in range(2):
+            with pytest.raises(ChatUnusableError, match="unknown model"):
+                await _read(backend)
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_a_session_that_ends_first_cancels_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = _quick_backend(monkeypatch)
+    ran: list[str] = []
+
+    async def run() -> None:
+        async def check() -> None:
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                ran.append("cancelled")
+                raise
+
+        backend.check_model(check())
+        await asyncio.sleep(0)
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+    assert ran == ["cancelled"]

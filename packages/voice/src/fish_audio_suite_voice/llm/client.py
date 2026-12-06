@@ -17,7 +17,7 @@ import contextlib
 import math
 import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
@@ -309,6 +309,42 @@ class _Backend:
         self._last_used = time.monotonic()
         self._streaming = 0
         self._warming: asyncio.Task[None] | None = None
+        self._model_check: asyncio.Task[None] | None = None
+
+    def check_model(self, check: Coroutine[Any, Any, None]) -> None:
+        """Run the model check in the background. The first reply waits for it if it must.
+
+        Parameters
+        ----------
+        check : Coroutine
+            Raises ``ChatUnusableError`` when the model cannot be used. Every reply then
+            raises it, so the session ends at its first reply instead of at start-up.
+        """
+        started = time.perf_counter()
+
+        def done(task: asyncio.Task[None]) -> None:
+            if task.cancelled():
+                return
+            # Read here so a failure the session never reaches is not reported as lost.
+            failed = task.exception()
+            debug(
+                "llm.model_check {} in {:.0f}ms",
+                "failed" if failed is not None else "done",
+                (time.perf_counter() - started) * 1000,
+            )
+
+        self._model_check = asyncio.create_task(check, name="llm-model-check")
+        self._model_check.add_done_callback(done)
+
+    async def _model_checked(self) -> None:
+        """Wait for the model check, raising what it raised."""
+        check = self._model_check
+        if check is None:
+            return
+        if not check.done():
+            debug("llm.model_check still running: the reply waits for it")
+        # Shielded: a reply cancelled while it waits leaves the check running for the next.
+        await asyncio.shield(check)
 
     def keep_warm(self, http: httpx.AsyncClient) -> None:
         """Open the connection ``http`` sends on now, and keep it open while the session idles.
@@ -416,6 +452,7 @@ class _Backend:
         """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
         self._streaming += 1
         try:
+            await self._model_checked()
             await self._join_warm_up()
             async for token in tokens:
                 yield token
@@ -430,6 +467,11 @@ class _Backend:
 
     async def aclose(self) -> None:
         """Stop keeping the connection warm, and close the pooled client if this opened one."""
+        check, self._model_check = self._model_check, None
+        if check is not None and not check.done():
+            check.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await check
         warmer, self._warmer = self._warmer, None
         if warmer is not None:
             warmer.cancel()
@@ -463,17 +505,19 @@ async def open_chat_backend(
 
     Notes
     -----
-    The OpenRouter backend checks the model once before it yields. It raises
-    ``ChatUnusableError`` when OpenRouter does not know the model or no provider
-    serves it, and only warns when the lookup itself fails.
+    The OpenRouter backend checks the model once, in the background, so the session does
+    not wait for it. When OpenRouter does not know the model or no provider serves it,
+    every reply raises ``ChatUnusableError``; a lookup that itself fails only warns.
     """
     if tune.uses_openrouter_sdk:
         async with openrouter_http() as http, openrouter_client(tune, http) as sdk:
-            await check_openrouter_model(sdk, tune)
+            backend = _Backend(tune, session_id=session_id, client=sdk)
+            # Two round trips to OpenRouter (0.5 to 1.5 s): the session starts meanwhile,
+            # and only a reply asked for before they end waits for them.
+            backend.check_model(check_openrouter_model(sdk, tune))
             # The SDK loads its chat module on first use, about 150 ms, so the first reply
             # would pay for it.
             _ = sdk.chat
-            backend = _Backend(tune, session_id=session_id, client=sdk)
             backend.keep_warm(http)
             try:
                 yield backend
