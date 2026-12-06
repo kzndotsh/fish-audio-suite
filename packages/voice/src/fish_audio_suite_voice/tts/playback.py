@@ -391,7 +391,7 @@ class SounddeviceSink(_Played):
                 # how long this thread spent between two writes, and write how long this write
                 # call took, which includes waiting to get the GIL back after it.
                 in_python_ms = (before - self._wrote_at) * 1000 if self._wrote_at else 0.0
-                reason = _underrun_reason(self._chunk_idle_ms, in_python_ms)
+                reason = _underrun_reason(self._chunk_idle_ms, in_python_ms, self._played)
                 self._underruns[reason] = self._underruns.get(reason, 0) + 1
                 debug(
                     "tts.underrun reason={} after {} kB played "
@@ -455,15 +455,18 @@ _STARVED_MS: Final = 60.0
 _STALL_MS: Final = 40.0
 
 
-def _underrun_reason(chunk_wait_ms: float, in_python_ms: float) -> str:
+def _underrun_reason(chunk_wait_ms: float, in_python_ms: float, played_bytes: int = 1) -> str:
     """Say why the speaker ran dry, the way the Animates client names it.
 
     Returns
     -------
     str
+        ``start_gap`` when nothing of the reply had played yet (the device starting up),
         ``audio_starved`` when the audio came late, ``python_stall`` when this thread was
         held up between writes, else ``device`` (the buffer is too small for the machine).
     """
+    if played_bytes == 0:
+        return "start_gap"
     if chunk_wait_ms >= _STARVED_MS:
         return "audio_starved"
     if in_python_ms >= _STALL_MS:

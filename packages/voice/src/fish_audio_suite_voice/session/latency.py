@@ -136,7 +136,8 @@ class LatencySnapshot:
         -------
         str
             ``eou_delay`` (from your last word until the turn was confirmed, as LiveKit's
-            ``end_of_utterance_delay``), ``llm_ttft``, ``tts_ttfb`` (Fish's time to first
+            ``end_of_utterance_delay``; left out for words heard over a reply or typed, whose
+            end of speech was not timed), ``llm_ttft``, ``tts_ttfb`` (Fish's time to first
             audio), ``e2e`` (from your last word until the voice is heard), then
             ``interrupted``, ``tts_chars``, ``audio_duration`` and ``speculation_lead``.
             A field not known for the turn is left out.
@@ -152,7 +153,10 @@ class LatencySnapshot:
         ... ).metrics_line()
         'eou_delay=800ms llm_ttft=5ms e2e=1100ms interrupted=False'
         """
-        eou = None if self.asr_ms is None else self.asr_ms + (self.end_wait_ms or 0.0)
+        # Words heard over a reply, or typed, have no timed end of speech: no eou_delay.
+        eou = None
+        if self.asr_ms is not None and self.end_wait_ms is not None:
+            eou = self.asr_ms + self.end_wait_ms
         parts = [
             _timing_field("eou_delay", eou),
             _timing_field("llm_ttft", self.llm_first_token_ms),

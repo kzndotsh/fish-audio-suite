@@ -6,6 +6,7 @@ could pass, and OpenRouter's ``:nitro`` routing, model check and usage report.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import re
@@ -223,9 +224,23 @@ async def check_openrouter_model(client: Any, tune: LlmTune) -> None:
     parts = _model_author_slug(route)
     if parts is None:
         return
+    author, slug = parts
+    # The two lookups are independent, and each is a round trip to OpenRouter that the
+    # session waits for before it starts: asked together, start-up waits for one.
+    providers = asyncio.ensure_future(_check_providers(client, tune.model))
+    try:
+        await _describe_model(client, route, author, slug)
+    except BaseException:
+        providers.cancel()
+        await asyncio.gather(providers, return_exceptions=True)
+        raise
+    await providers
+
+
+async def _describe_model(client: Any, route: str, author: str, slug: str) -> None:
+    """Log the model OpenRouter serves for ``route``. Raise when it does not know it."""
     from openrouter.errors import OpenRouterError
 
-    author, slug = parts
     try:
         res = await client.models.get_async(author=author, slug=slug, timeout_ms=_MODEL_LOOKUP_MS)
     except OpenRouterError as e:
@@ -247,7 +262,6 @@ async def check_openrouter_model(client: Any, tune: LlmTune) -> None:
     trace("llm.model {} ({} token context){}", name or short_model(mid or route), ctx, routed)
     if isinstance(mid, str) and mid and mid != route:
         notice(f"  [llm model {route} → {mid}]")
-    await _check_providers(client, tune.model)
 
 
 async def _check_providers(client: Any, model: str) -> None:

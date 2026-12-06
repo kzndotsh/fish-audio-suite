@@ -83,11 +83,24 @@ def test_turn_metrics_use_the_names_voice_frameworks_use() -> None:
 
 
 @pytest.mark.parametrize(
-    ("chunk_wait", "in_python", "reason"),
-    [(300.0, 0.0, "audio_starved"), (5.0, 80.0, "python_stall"), (5.0, 5.0, "device")],
+    ("chunk_wait", "in_python", "played", "reason"),
+    [
+        (300.0, 0.0, 4096, "audio_starved"),
+        (5.0, 80.0, 4096, "python_stall"),
+        (5.0, 5.0, 4096, "device"),
+        (300.0, 80.0, 0, "start_gap"),  # nothing played yet: the device starting up
+    ],
 )
-def test_an_underrun_is_given_its_cause(chunk_wait: float, in_python: float, reason: str) -> None:
-    assert _underrun_reason(chunk_wait, in_python) == reason
+def test_an_underrun_is_given_its_cause(
+    chunk_wait: float, in_python: float, played: int, reason: str
+) -> None:
+    assert _underrun_reason(chunk_wait, in_python, played) == reason
+
+
+def test_words_heard_over_a_reply_get_no_end_of_turn_delay() -> None:
+    # Such a turn has no timed end of speech (end_wait_ms None), so 0 would be a lie.
+    snapshot = LatencySnapshot(asr_ms=0, llm_first_token_ms=400, interrupted=True)
+    assert snapshot.metrics_line() == "llm_ttft=400ms interrupted=True"
 
 
 def test_a_fish_stall_is_logged_when_it_starts_and_when_it_ends(tmp_path: Path) -> None:
