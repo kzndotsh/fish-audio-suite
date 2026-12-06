@@ -282,16 +282,16 @@ def _after_speech(
     if result.failed:
         notes.append(f"error={result.error_status} {result.error_message or ''}".strip())
     # mpv is sent MP3, so its bytes say nothing of the length. The others get 16-bit mono.
-    seconds = (
-        ""
+    audio_s = (
+        None
         if parse_playback(c.playback) is PlaybackKind.MPV
-        else f" ({result.bytes_played / (2 * c.tts.sample_rate):.1f}s of audio)"
+        else result.bytes_played / (2 * c.tts.sample_rate)
     )
     debug(
         "tts.done spoken={} chars, played {} kB{} {}",
         len(result.spoken_so_far),
         result.bytes_played // 1000,
-        seconds,
+        "" if audio_s is None else f" ({audio_s:.1f}s of audio)",
         " ".join(note for note in notes if note),
     )
     stopped = (
@@ -324,6 +324,9 @@ def _after_speech(
             voice_to_voice_ms=elapsed_ms(started),
             output_ms=result.output_latency_ms,
             first_chunk_chars=result.first_chunk_chars,
+            interrupted=result.cancelled,
+            tts_chars=len(result.spoken_so_far),
+            audio_s=audio_s,
         ),
         None,
     )

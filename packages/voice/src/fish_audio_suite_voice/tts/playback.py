@@ -310,6 +310,8 @@ class SounddeviceSink(_Played):
         self._tap = _LevelTap(self.sample_rate)
         self._wrote_at = 0.0  # when the last slice went to the device
         self._chunk_idle_ms = 0.0
+        # This reply's underruns by reason, logged when it ends.
+        self._underruns: dict[str, int] = {}
 
     def start(self) -> None:
         """Open a PortAudio output stream and clear the far-end tap, or start on the line."""
@@ -317,6 +319,7 @@ class SounddeviceSink(_Played):
         self._odd = b""
         self._tap.clear()
         self._wrote_at = 0.0
+        self._underruns = {}
         if self._line is not None:
             # The session's line is already open and the echo canceller already knows it.
             self._stream = self._line
@@ -387,12 +390,16 @@ class SounddeviceSink(_Played):
                 # chunk_wait is how long since the last slice when this chunk came in, in_python
                 # how long this thread spent between two writes, and write how long this write
                 # call took, which includes waiting to get the GIL back after it.
+                in_python_ms = (before - self._wrote_at) * 1000 if self._wrote_at else 0.0
+                reason = _underrun_reason(self._chunk_idle_ms, in_python_ms)
+                self._underruns[reason] = self._underruns.get(reason, 0) + 1
                 debug(
-                    "tts.underrun after {} kB played "
+                    "tts.underrun reason={} after {} kB played "
                     "(chunk_wait {:.0f} ms, in_python {:.0f} ms, write {:.0f} ms)",
+                    reason,
                     self._played // 1000,
                     self._chunk_idle_ms,
-                    (before - self._wrote_at) * 1000 if self._wrote_at else 0.0,
+                    in_python_ms,
                     took_ms,
                 )
             self._wrote_at = time.perf_counter()
@@ -421,6 +428,12 @@ class SounddeviceSink(_Played):
         self._stream = None
         if stream is None:
             return
+        if self._underruns:
+            debug(
+                "tts.delivery underruns={} {}",
+                sum(self._underruns.values()),
+                " ".join(f"{reason}={n}" for reason, n in sorted(self._underruns.items())),
+            )
         if self._line is not None:
             # The line stays open for the session; only this reply ends.
             self._line.end_reply(kill=kill)
@@ -434,6 +447,28 @@ class SounddeviceSink(_Played):
             stream.close()
         if self._aec is not None:
             self._aec.clear()
+
+
+# A chunk that came this long after the last slice was written is late from Fish; this
+# long between two writes in this thread means Python was busy elsewhere (the GIL, GC).
+_STARVED_MS: Final = 60.0
+_STALL_MS: Final = 40.0
+
+
+def _underrun_reason(chunk_wait_ms: float, in_python_ms: float) -> str:
+    """Say why the speaker ran dry, the way the Animates client names it.
+
+    Returns
+    -------
+    str
+        ``audio_starved`` when the audio came late, ``python_stall`` when this thread was
+        held up between writes, else ``device`` (the buffer is too small for the machine).
+    """
+    if chunk_wait_ms >= _STARVED_MS:
+        return "audio_starved"
+    if in_python_ms >= _STALL_MS:
+        return "python_stall"
+    return "device"
 
 
 def _stream_latency_s(stream: Any) -> float:

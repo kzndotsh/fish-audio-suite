@@ -46,8 +46,10 @@ __all__ = [
     "SinkLatency",
     "TtsCues",
     "VoiceCliConfig",
+    "asyncio_debug_from_env",
     "editor_from_env",
     "fish_problem",
+    "hang_dump_s_from_env",
     "load_config",
     "log_dir_from_env",
     "prompt_from_file",
@@ -310,6 +312,31 @@ def resource_log_s_from_env() -> float:
         The period. 0 turns the lines off.
     """
     return _RESOURCE_LOG.read()
+
+
+_HANG_DUMP = FloatSetting("FISH_VOICE_HANG_DUMP_S", 10.0, lo=0.0)
+
+
+def hang_dump_s_from_env() -> float:
+    """Read ``FISH_VOICE_HANG_DUMP_S``: seconds the loop may be stuck before stacks are dumped.
+
+    Returns
+    -------
+    float
+        The time. 0 turns the watchdog off.
+    """
+    return _HANG_DUMP.read()
+
+
+def asyncio_debug_from_env() -> bool:
+    """Read ``FISH_VOICE_ASYNCIO_DEBUG``: log callbacks that hold the event loop over 50 ms.
+
+    Returns
+    -------
+    bool
+        Off by default.
+    """
+    return read_flag("FISH_VOICE_ASYNCIO_DEBUG", default=False)
 
 
 def editor_from_env() -> str:

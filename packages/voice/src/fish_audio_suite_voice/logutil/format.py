@@ -20,8 +20,10 @@ __all__ = [
     "dim",
     "log_tag",
     "paint",
+    "set_turn_trace",
     "start_turn_clock",
     "stop_turn_clock",
+    "turn_context",
     "turn_offset",
 ]
 
@@ -93,6 +95,7 @@ def clock_stamp(when: datetime | None = None) -> str:
 class _TurnClock:
     t0: float | None = None
     count: int = 0
+    trace_id: str | None = None
 
 
 _TURN: Final = _TurnClock()
@@ -108,7 +111,34 @@ def start_turn_clock() -> int:
     """
     _TURN.t0 = time.perf_counter()
     _TURN.count += 1
+    _TURN.trace_id = None
     return _TURN.count
+
+
+def set_turn_trace(trace_id: str | None) -> None:
+    """Note the W3C trace id of the turn in progress, for every line logged after it.
+
+    Parameters
+    ----------
+    trace_id : str or None
+        The turn's trace id, or None when it has none.
+    """
+    _TURN.trace_id = trace_id
+
+
+def turn_context() -> tuple[int | None, float | None, str | None]:
+    """Return the turn a line belongs to: its number, seconds into it, and its trace id.
+
+    Returns
+    -------
+    tuple
+        ``(turn, seconds, trace_id)``. The turn and the seconds are None before the first
+        turn and between turns.
+    """
+    t0 = _TURN.t0
+    if t0 is None:
+        return None, None, None
+    return _TURN.count, time.perf_counter() - t0, _TURN.trace_id
 
 
 def stop_turn_clock() -> None:

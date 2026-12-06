@@ -426,6 +426,10 @@ def _drop_recv(recv: asyncio.Future[Any]) -> None:
         recv.exception()
 
 
+# A wait for Fish's next chunk this long outlasts the audio buffered ahead of it.
+_LONG_WAIT_MS: Final = 1000.0
+
+
 @dataclass(slots=True)
 class _ChunkGaps:
     """How evenly Fish's audio came: chunks, bytes, and the longest wait for one.
@@ -437,24 +441,60 @@ class _ChunkGaps:
     chunks: int = 0
     total_bytes: int = 0
     longest_ms: float = 0.0
+    long_waits: int = 0  # over _LONG_WAIT_MS, each one heard as a pause
     waited_ms: float = 0.0  # since the last chunk
 
     def waited(self, since: float) -> None:
         self.waited_ms += (time.perf_counter() - since) * 1000
 
+    stalled: bool = False
+
+    def stall_check_s(self) -> float | None:
+        """How long to wait before saying Fish has stalled, or None when not watching."""
+        if self.chunks == 0 or self.stalled:  # before the first chunk is time to first audio
+            return None
+        return max(0.0, (_LONG_WAIT_MS - self.waited_ms) / 1000)
+
+    def stall_started(self) -> None:
+        self.stalled = True
+        debug(
+            "tts.stall started: no audio from Fish for {:.0f}ms after {} chunks",
+            self.waited_ms,
+            self.chunks,
+        )
+
     def note(self, size: int) -> float:
         gap_ms, self.waited_ms = self.waited_ms, 0.0
+        if self.stalled:
+            self.stalled = False
+            debug("tts.stall ended after {:.0f}ms", gap_ms)
         self.chunks += 1
         self.total_bytes += size
         if self.chunks > 1:  # the first one's wait is Fish's time to first audio
             self.longest_ms = max(self.longest_ms, gap_ms)
+            self.long_waits += gap_ms >= _LONG_WAIT_MS
         return gap_ms
 
     def brief(self) -> str:
         return (
             f"chunks={self.chunks} audio={self.total_bytes // 1000} kB"
-            f" longest_wait={self.longest_ms:.0f}ms"
+            f" longest_wait={self.longest_ms:.0f}ms long_waits={self.long_waits}"
         )
+
+
+async def _first_done(
+    waits: set[asyncio.Future[Any]], gaps: _ChunkGaps
+) -> set[asyncio.Future[Any]]:
+    """Wait for the first of ``waits``, timing the wait and saying when Fish stalls."""
+    while True:
+        asked = time.perf_counter()
+        done, _ = await asyncio.wait(
+            waits, return_when=asyncio.FIRST_COMPLETED, timeout=gaps.stall_check_s()
+        )
+        gaps.waited(asked)
+        if done:
+            return done
+        gaps.stall_started()  # Fish has gone quiet mid-reply for _LONG_WAIT_MS
 
 
 async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
@@ -473,9 +513,7 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if recv is None:
                 recv = asyncio.ensure_future(conn.ws.recv())
             waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
-            asked = time.perf_counter()
-            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            gaps.waited(asked)
+            done = await _first_done(waits, gaps)
             if recv not in done:
                 continue
             try:

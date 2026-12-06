@@ -53,6 +53,12 @@ class LatencySnapshot:
     speculation_lead_ms : float or None
         How long before the confirmed transcript a reply written ahead of time
         (``FISH_VOICE_EAGER_EOT_THRESHOLD``) had started. None when no such reply was used.
+    interrupted : bool or None
+        Whether the reply's voice was cut before it ended (a barge-in, typing, Esc).
+    tts_chars : int or None
+        Characters Fish spoke.
+    audio_s : float or None
+        Seconds of reply audio played. None when the sink's bytes are encoded (mpv).
     """
 
     asr_ms: float | None = None
@@ -66,6 +72,9 @@ class LatencySnapshot:
     output_ms: float = 0.0
     first_chunk_chars: int | None = None
     speculation_lead_ms: float | None = None
+    interrupted: bool | None = None
+    tts_chars: int | None = None
+    audio_s: float | None = None
 
     @property
     def since_stop_ms(self) -> float | None:
@@ -119,6 +128,42 @@ class LatencySnapshot:
             parts.append(f"trace={self.trace_id}")
         shown = [part for part in parts if part]
         return "[timing " + " ".join(shown) + "]"
+
+    def metrics_line(self) -> str:
+        """Return the turn's metrics under the names voice-agent frameworks use.
+
+        Returns
+        -------
+        str
+            ``eou_delay`` (from your last word until the turn was confirmed, as LiveKit's
+            ``end_of_utterance_delay``), ``llm_ttft``, ``tts_ttfb`` (Fish's time to first
+            audio), ``e2e`` (from your last word until the voice is heard), then
+            ``interrupted``, ``tts_chars``, ``audio_duration`` and ``speculation_lead``.
+            A field not known for the turn is left out.
+
+        Examples
+        --------
+        >>> LatencySnapshot(
+        ...     asr_ms=800,
+        ...     end_wait_ms=0,
+        ...     llm_first_token_ms=5,
+        ...     first_audio_ms=1100,
+        ...     interrupted=False,
+        ... ).metrics_line()
+        'eou_delay=800ms llm_ttft=5ms e2e=1100ms interrupted=False'
+        """
+        eou = None if self.asr_ms is None else self.asr_ms + (self.end_wait_ms or 0.0)
+        parts = [
+            _timing_field("eou_delay", eou),
+            _timing_field("llm_ttft", self.llm_first_token_ms),
+            _timing_field("tts_ttfb", self.tts_first_audio_ms),
+            _timing_field("e2e", self.since_stop_ms),
+            "" if self.interrupted is None else f"interrupted={self.interrupted}",
+            "" if self.tts_chars is None else f"tts_chars={self.tts_chars}",
+            "" if self.audio_s is None else f"audio_duration={self.audio_s:.2f}s",
+            _timing_field("speculation_lead", self.speculation_lead_ms),
+        ]
+        return " ".join(part for part in parts if part)
 
 
 def _timing_field(name: str, value: float | None) -> str:

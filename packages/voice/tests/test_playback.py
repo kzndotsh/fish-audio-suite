@@ -272,7 +272,7 @@ def test_sounddevice_sink_logs_an_underrun_when_the_device_ran_dry(
         monkeypatch, FakeOutputStream(lambda _chunk: True), sample_rate=16_000
     )
     sink.write(b"\x00\x00" * 1_000)
-    assert "underrun after" in capsys.readouterr().err
+    assert "underrun reason=device after" in capsys.readouterr().err
     assert sink.bytes_played() == 2_000
 
 

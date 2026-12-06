@@ -10,29 +10,34 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import faulthandler
 import gc
 import os
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from fish_audio_suite_voice.logutil.debug import debug
+from fish_audio_suite_voice.logutil.file import log_file_path
 from fish_audio_suite_voice.session.events import EVENTS, Event, TurnEnded
 
 __all__ = [
     "ResourceLog",
     "logged_resources",
     "rss_mb",
+    "watched_process",
 ]
 
 # How often the loop is checked for lag. Short enough to catch a blocking call of a few
 # tens of milliseconds, cheap enough to be free.
 _PROBE_S: Final = 0.05
 _MB: Final = 1024 * 1024
+# A sleep that wakes this late means something blocked the loop long enough to hear.
+_STALL_MS: Final = 100.0
 # Linux gives the memory in use now; elsewhere only the peak so far is known.
 _MEMORY_LABEL: Final = "rss" if sys.platform.startswith("linux") else "peak_rss"
 
@@ -145,6 +150,8 @@ class ResourceLog:
             asked = time.perf_counter()
             await asyncio.sleep(_PROBE_S)
             lag_ms = max(0.0, (time.perf_counter() - asked - _PROBE_S) * 1000)
+            if lag_ms >= _STALL_MS:  # logged as it ends, with how long it held the loop
+                debug("proc.loop_stall ended after {:.0f}ms", lag_ms)
             with self._lock:
                 w = self._window
                 w.lag_max_ms = max(w.lag_max_ms, lag_ms)
@@ -161,12 +168,12 @@ class ResourceLog:
         span = max(now - w.wall, 1e-6)
         rss = rss_mb()
         lag = (
-            f"loop_lag avg={w.lag_sum_ms / w.probes:.1f}ms max={w.lag_max_ms:.0f}ms"
+            f"loop_lag_avg={w.lag_sum_ms / w.probes:.1f}ms loop_lag_max={w.lag_max_ms:.0f}ms"
             if w.probes
-            else "loop_lag -"
+            else "loop_lag_avg=- loop_lag_max=-"
         )
         debug(
-            "proc.{} cpu={:.0f}% over {:.1f}s {}={} threads={} {} gc runs={} {:.1f}ms max={:.1f}ms",
+            "proc.{} cpu={:.0f}% window={:.1f}s {}={} threads={} {} gc_runs={} gc={:.1f}ms gc_max={:.1f}ms",
             kind,
             (cpu - w.cpu) / span * 100,
             span,
@@ -202,3 +209,67 @@ async def logged_resources(every_s: float) -> AsyncGenerator[None]:
         yield
     finally:
         await log.close()
+
+
+# asyncio's own report of a callback that held the loop this long, with debug on.
+_SLOW_CALLBACK_S: Final = 0.05
+# How often the loop re-arms the hang watchdog. Far below any useful hang time.
+_PET_S: Final = 1.0
+
+
+@contextlib.asynccontextmanager
+async def watched_process(
+    every_s: float, *, hang_s: float = 0.0, asyncio_debug: bool = False
+) -> AsyncGenerator[None]:
+    """Log resources, and dump every thread's stack if the loop hangs, while the block runs.
+
+    Parameters
+    ----------
+    every_s : float
+        Seconds between ``proc.sample`` lines. 0 is off.
+    hang_s : float, optional
+        When the loop has not run for this long, every thread's stack goes to
+        ``<log>.stacks.txt`` beside the log file. A crash in native code (a segfault in
+        PortAudio, say) is written there as well. 0, or no log file, is off.
+    asyncio_debug : bool, optional
+        Turn on asyncio's debug mode: a callback that holds the loop over 50 ms is logged
+        with what it was. It slows the loop down, so it is for looking into a problem.
+
+    Yields
+    ------
+    None
+    """
+    loop = asyncio.get_running_loop()
+    if asyncio_debug:
+        loop.set_debug(True)
+        loop.slow_callback_duration = _SLOW_CALLBACK_S
+        debug("proc.asyncio_debug on, callbacks over {:.0f}ms are logged", _SLOW_CALLBACK_S * 1000)
+    async with contextlib.AsyncExitStack() as stack:
+        await stack.enter_async_context(logged_resources(every_s))
+        log = log_file_path()
+        if hang_s > 0 and log is not None:
+            stack.enter_context(_hang_dumps(log.with_suffix(".stacks.txt"), hang_s))
+        yield
+
+
+@contextlib.contextmanager
+def _hang_dumps(path: Path, hang_s: float) -> Generator[None]:
+    """Arm faulthandler's watchdog, re-armed from the loop so only a stuck loop fires it."""
+    with path.open("a", encoding="utf-8") as stacks:
+        faulthandler.enable(file=stacks, all_threads=True)
+
+        async def pet() -> None:
+            while True:
+                # A C thread counts down; if the loop cannot get back here in time, it
+                # writes every thread's stack, even while Python itself is blocked.
+                faulthandler.dump_traceback_later(hang_s, repeat=False, file=stacks)
+                await asyncio.sleep(_PET_S)
+
+        task = asyncio.create_task(pet(), name="hang-watchdog")
+        debug("proc.watchdog on, a loop stuck {:.0f}s dumps every stack to {}", hang_s, path.name)
+        try:
+            yield
+        finally:
+            task.cancel()
+            faulthandler.cancel_dump_traceback_later()
+            faulthandler.disable()

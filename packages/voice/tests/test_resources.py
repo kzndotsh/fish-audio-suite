@@ -44,9 +44,9 @@ def test_a_session_logs_samples_a_line_per_turn_and_a_last_line(debug_log: list[
     last = debug_log[-1]
     assert "cpu=" in last
     assert "threads=" in last
-    assert "gc runs=1 " in last  # the collection after the turn
+    assert "gc_runs=1 " in last  # the collection after the turn
     (sample, *_) = [line for line in debug_log if line.startswith("proc.sample")]
-    assert "loop_lag avg=" in sample
+    assert "loop_lag_avg=" in sample
 
 
 def test_a_blocked_loop_shows_as_lag(debug_log: list[str]) -> None:
@@ -58,7 +58,7 @@ def test_a_blocked_loop_shows_as_lag(debug_log: list[str]) -> None:
 
     asyncio.run(run())
     (end,) = [line for line in debug_log if line.startswith("proc.end")]
-    max_ms = int(end.split("max=")[1].split("ms")[0])
+    max_ms = int(end.split("loop_lag_max=")[1].split("ms")[0])
     assert max_ms >= 100
 
 
