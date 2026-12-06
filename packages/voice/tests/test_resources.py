@@ -7,6 +7,7 @@ import gc
 import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from loguru import logger
@@ -43,7 +44,7 @@ def test_a_session_logs_samples_a_line_per_turn_and_a_last_line(debug_log: list[
     last = debug_log[-1]
     assert "cpu=" in last
     assert "threads=" in last
-    assert "gc runs=1" in last  # the collection after the turn
+    assert "gc runs=1 " in last  # the collection after the turn
     (sample, *_) = [line for line in debug_log if line.startswith("proc.sample")]
     assert "loop_lag avg=" in sample
 
@@ -70,8 +71,11 @@ def test_zero_logs_nothing(debug_log: list[str]) -> None:
     assert not [line for line in debug_log if line.startswith("proc.")]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="no memory reading on Windows")
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 def test_memory_is_read_in_megabytes() -> None:
+    status = Path("/proc/self/status").read_text(encoding="ascii")
+    (line,) = [row for row in status.splitlines() if row.startswith("VmRSS:")]
+    expected = int(line.split()[1]) / 1024  # the kernel's own figure, in kB
     rss = rss_mb()
     assert rss is not None
-    assert 1 < rss < 100_000
+    assert abs(rss - expected) < max(5.0, expected * 0.2)

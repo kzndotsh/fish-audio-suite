@@ -153,8 +153,8 @@ class ResourceLog:
                 next_line = time.perf_counter() + self._every_s
 
     def _write(self, kind: str) -> None:
-        now, cpu = time.perf_counter(), _cpu_s()
-        with self._lock:
+        with self._lock:  # measured and swapped together, so two writers cannot cross
+            now, cpu = time.perf_counter(), _cpu_s()
             w, self._window = self._window, _Window(wall=now, cpu=cpu)
         span = max(now - w.wall, 1e-6)
         rss = rss_mb()

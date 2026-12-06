@@ -428,26 +428,32 @@ def _drop_recv(recv: asyncio.Future[Any]) -> None:
 
 @dataclass(slots=True)
 class _ChunkGaps:
-    """How evenly Fish's audio came: chunks, bytes, and the longest wait between two."""
+    """How evenly Fish's audio came: chunks, bytes, and the longest wait for one.
+
+    Only time spent waiting on the socket counts. Time the reader spent away, playing
+    the last chunk, is not Fish being late.
+    """
 
     chunks: int = 0
     total_bytes: int = 0
     longest_ms: float = 0.0
-    last: float | None = None
+    waited_ms: float = 0.0  # since the last chunk
+
+    def waited(self, since: float) -> None:
+        self.waited_ms += (time.perf_counter() - since) * 1000
 
     def note(self, size: int) -> float:
-        now = time.perf_counter()
-        gap_ms = 0.0 if self.last is None else (now - self.last) * 1000
+        gap_ms, self.waited_ms = self.waited_ms, 0.0
         self.chunks += 1
         self.total_bytes += size
-        self.longest_ms = max(self.longest_ms, gap_ms)
-        self.last = now
+        if self.chunks > 1:  # the first one's wait is Fish's time to first audio
+            self.longest_ms = max(self.longest_ms, gap_ms)
         return gap_ms
 
     def brief(self) -> str:
         return (
             f"chunks={self.chunks} audio={self.total_bytes // 1000} kB"
-            f" longest_gap={self.longest_ms:.0f}ms"
+            f" longest_wait={self.longest_ms:.0f}ms"
         )
 
 
@@ -467,7 +473,9 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if recv is None:
                 recv = asyncio.ensure_future(conn.ws.recv())
             waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
+            asked = time.perf_counter()
             done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            gaps.waited(asked)
             if recv not in done:
                 continue
             try:
@@ -485,7 +493,7 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             if event == "audio":
                 if isinstance(audio := message.get("audio"), bytes) and audio:
                     gap_ms = gaps.note(len(audio))
-                    trace("tts.audio {} bytes, {:.0f}ms after the last", len(audio), gap_ms)
+                    trace("tts.audio {} bytes, waited {:.0f}ms for it", len(audio), gap_ms)
                     yield audio
                 continue
             if event == "finish":

@@ -20,6 +20,7 @@ from fish_audio_suite_voice.asr.turn_stream import BargeJudge
 from fish_audio_suite_voice.capture.barge_in import BargeGate
 from fish_audio_suite_voice.capture.mic import KEPT_S
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
+from fish_audio_suite_voice.config.playback_kind import PlaybackKind, parse_playback
 from fish_audio_suite_voice.llm.eager_voice import EagerVoice, PlayNow
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.llm.token_pipe import TokenPipe
@@ -280,11 +281,17 @@ def _after_speech(
     notes = ["cancelled" if result.cancelled else "", "no audio" if not result.got_audio else ""]
     if result.failed:
         notes.append(f"error={result.error_status} {result.error_message or ''}".strip())
+    # mpv is sent MP3, so its bytes say nothing of the length. The others get 16-bit mono.
+    seconds = (
+        ""
+        if parse_playback(c.playback) is PlaybackKind.MPV
+        else f" ({result.bytes_played / (2 * c.tts.sample_rate):.1f}s of audio)"
+    )
     debug(
-        "tts.done spoken={} chars, played {} kB ({:.1f}s of audio) {}",
+        "tts.done spoken={} chars, played {} kB{} {}",
         len(result.spoken_so_far),
         result.bytes_played // 1000,
-        result.bytes_played / (2 * c.tts.sample_rate),  # 16-bit mono
+        seconds,
         " ".join(note for note in notes if note),
     )
     stopped = (
