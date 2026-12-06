@@ -400,6 +400,21 @@ A clip that ends with a full stop, a question mark, an exclamation mark or a sho
 - Quit words, mute, a typed line and Ctrl+C work while it waits. Mute closes the mic and drops the
   turn, and a muted mic is never reopened for a continuation.
 - The judgement reads English. Text in another language is judged by its punctuation alone.
+
+**Audio turn judge** (`FISH_VOICE_TURN_JUDGE=audio`, Fish speech recognition only, the `turn` extra).
+A local model, Pipecat's Smart Turn v3.2 (BSD-2-Clause, about 8 MB), hears whether you sound finished
+from your voice alone, so it judges a pause before anything is transcribed, in English and many other languages.
+
+- After `FISH_VOICE_TURN_AUDIO_SILENCE_FRAMES` of quiet (8, about 0.24 s) the model hears the turn so
+  far, at most its last 8 s. Finished: the turn is transcribed once and answered.
+- Not finished: the mic listens on and Fish ASR is not called. What you say next is joined on and the
+  whole turn is judged again. Quiet for `FISH_VOICE_TURN_AUDIO_FALLBACK_FRAMES` (100, 3 s) ends the
+  turn anyway, and so does the `FISH_VOICE_TURN_EXTENSIONS` cap.
+- A model that fails, or does not answer within `FISH_VOICE_TURN_AUDIO_DEADLINE` (0.25 s), leaves the
+  turn to the ordinary silence, with one `turn.judge` line in the `--debug` log.
+- The model is fetched from Hugging Face into `~/.cache/fish-audio-suite` on first use. Set
+  `FISH_VOICE_TURN_MODEL` to a downloaded `smart-turn-v3.2-cpu.onnx` to skip that.
+- `FISH_VOICE_TURN_CHECK=1` still works, and means `FISH_VOICE_TURN_JUDGE=words`.
   Fish realtime has its own turn detection, so the check does nothing with `FISH_VOICE_STT=fish-realtime`.
 - The log (`--debug`) shows `turn.extend` with the reason each time it waits for more.
 
@@ -593,10 +608,15 @@ Sounding more human. All off by default. See [Sounding more human](#sounding-mor
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `FISH_VOICE_TURN_CHECK` | off | End the first clip on a short silence and let the words decide whether the turn is over. Fish ASR only |
+| `FISH_VOICE_TURN_JUDGE` | `silence` | What ends a turn on Fish ASR: `silence`, `words` (the transcript decides) or `audio` (Smart Turn hears the voice, the `turn` extra) |
+| `FISH_VOICE_TURN_CHECK` | off | The words judge, when `FISH_VOICE_TURN_JUDGE` is not set. Fish ASR only |
 | `FISH_VOICE_TURN_SILENCE_FRAMES` | `12` | About 0.36 s of quiet that ends the first clip while the check is on. At least 1, and never more than `FISH_VOICE_SILENCE_FRAMES` |
 | `FISH_VOICE_TURN_EXTEND_FRAMES` | `40` | Quiet frames that end a continuation, about 1.2 s. At least 1. The wait for it to begin is this minus `FISH_VOICE_TURN_SILENCE_FRAMES` |
 | `FISH_VOICE_TURN_EXTENSIONS` | `1` | Continuations one turn may have, 1 or 2 |
+| `FISH_VOICE_TURN_AUDIO_SILENCE_FRAMES` | `8` | About 0.24 s of quiet after which the audio judge hears the turn. At least 1 |
+| `FISH_VOICE_TURN_AUDIO_FALLBACK_FRAMES` | `100` | Quiet frames, 3 s, that end a turn the audio judge holds open. At least 1 |
+| `FISH_VOICE_TURN_AUDIO_DEADLINE` | `0.25` | Seconds to wait for the audio judge, 0.05 to 2. Later, the ordinary silence decides |
+| `FISH_VOICE_TURN_MODEL` | empty | The Smart Turn ONNX file. Empty fetches it into `~/.cache/fish-audio-suite` on first use |
 | `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish ASR puts in its text |
 | `FISH_VOICE_NORMALIZE_LOUDNESS` | off | Bring each reply to a steady level, with a soft limiter, before it plays |
 | `FISH_VOICE_CALL_CHARACTER` | `auto` | Make each reply sound like a person on a VoIP call: `auto` (light on the speaker, off for files, stdout and mpv), `off`, `light`, `medium` or `strong` |

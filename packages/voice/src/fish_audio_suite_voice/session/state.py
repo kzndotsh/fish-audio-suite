@@ -11,6 +11,7 @@ import httpx
 
 from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.result import BargeIn
+from fish_audio_suite_voice.asr.smart_turn import AudioTurnJudge
 from fish_audio_suite_voice.asr.turn_stream import SharedTurns
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.mic import Mic
@@ -217,6 +218,9 @@ class DuplexContext:
     speaker_line : SpeakerLine or None
         The speaker output kept open for the session with room tone under it, when room tone
         is on. None opens an output for each reply.
+    audio_judge : AudioTurnJudge or None
+        The model that judges a turn's pauses with ``FISH_VOICE_TURN_JUDGE=audio``. None uses
+        the process's shared Smart Turn model.
     """
 
     config: VoiceCliConfig
@@ -228,6 +232,7 @@ class DuplexContext:
     sink_latency: SinkLatency
     stt_turns: SharedTurns | None = None
     speaker_line: SpeakerLine | None = None
+    audio_judge: AudioTurnJudge | None = None
 
 
 def chat_file(

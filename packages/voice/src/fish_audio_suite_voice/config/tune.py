@@ -40,7 +40,12 @@ __all__ = [
     "DEFAULT_NOISE_SUPPRESSION_DB",
     "DEFAULT_POST_SPEAK_COOLDOWN_S",
     "DEFAULT_STT_IDLE_S",
+    "DEFAULT_TURN_AUDIO_DEADLINE_S",
+    "DEFAULT_TURN_AUDIO_FALLBACK_FRAMES",
+    "DEFAULT_TURN_AUDIO_SILENCE_FRAMES",
     "DEFAULT_TURN_EXTENSIONS",
+    "DEFAULT_TURN_JUDGE",
+    "DEFAULT_TURN_MODEL_CACHE",
     "DEFAULT_TURN_SILENCE_FRAMES",
     "DEFAULT_VAD_AGGRESSIVENESS",
     "DEFAULT_VAD_ENGINE",
@@ -53,12 +58,14 @@ __all__ = [
     "STT_PROVIDERS",
     "STT_TERMS_MAX",
     "STT_TERM_CHARS",
+    "TURN_JUDGES",
     "AecTune",
     "BargeJudgeKind",
     "BargeTune",
     "ListenTune",
     "SttProvider",
     "SttTune",
+    "TurnJudgeKind",
     "TurnTune",
 ]
 
@@ -110,6 +117,22 @@ _ONE_FRAME: Final = 1
 DEFAULT_TURN_SILENCE_FRAMES: Final = 12
 DEFAULT_TURN_EXTENSIONS: Final = 1
 _TURN_EXTENSIONS_MAX: Final = 2
+# What decides a turn is over on the Fish path: the silence alone, the words of a clip that
+# ended on a short silence, or a local audio model (Smart Turn) that hears it.
+TurnJudgeKind = Literal["silence", "words", "audio"]
+DEFAULT_TURN_JUDGE: Final[TurnJudgeKind] = "silence"
+TURN_JUDGES: Final[tuple[TurnJudgeKind, ...]] = ("silence", "words", "audio")
+# The audio judge needs no transcript, so it can judge after a shorter pause than the words
+# judge: Pipecat starts at 0.2 s and LiveKit at 0.3 s. A turn it holds open ends after the
+# fallback silence (Pipecat 3 s, LiveKit 2.5 s). Its answer is waited on this long at most.
+DEFAULT_TURN_AUDIO_SILENCE_FRAMES: Final = 8
+DEFAULT_TURN_AUDIO_FALLBACK_FRAMES: Final = 100
+DEFAULT_TURN_AUDIO_DEADLINE_S: Final = 0.25
+# Where the audio judge's model is fetched to. ``~`` is expanded where it is used, so
+# nothing here reads the home directory.
+DEFAULT_TURN_MODEL_CACHE: Final = "~/.cache/fish-audio-suite"
+_TURN_AUDIO_DEADLINE_LO: Final = 0.05
+_TURN_AUDIO_DEADLINE_HI: Final = 2.0
 
 DEFAULT_BARGE_HIT_FRAMES: Final = 10
 DEFAULT_BARGE_RMS: Final = 220.0
@@ -164,6 +187,21 @@ _TURN_EXTEND = IntSetting(
 )
 _TURN_EXTENSIONS = IntSetting(
     "FISH_VOICE_TURN_EXTENSIONS", DEFAULT_TURN_EXTENSIONS, lo=1, hi=_TURN_EXTENSIONS_MAX
+)
+_TURN_JUDGE: Final[ChoiceSetting[TurnJudgeKind]] = ChoiceSetting(
+    "FISH_VOICE_TURN_JUDGE", DEFAULT_TURN_JUDGE, TURN_JUDGES
+)
+_TURN_AUDIO_SILENCE = IntSetting(
+    "FISH_VOICE_TURN_AUDIO_SILENCE_FRAMES", DEFAULT_TURN_AUDIO_SILENCE_FRAMES, lo=_ONE_FRAME
+)
+_TURN_AUDIO_FALLBACK = IntSetting(
+    "FISH_VOICE_TURN_AUDIO_FALLBACK_FRAMES", DEFAULT_TURN_AUDIO_FALLBACK_FRAMES, lo=_ONE_FRAME
+)
+_TURN_AUDIO_DEADLINE = FloatSetting(
+    "FISH_VOICE_TURN_AUDIO_DEADLINE",
+    DEFAULT_TURN_AUDIO_DEADLINE_S,
+    lo=_TURN_AUDIO_DEADLINE_LO,
+    hi=_TURN_AUDIO_DEADLINE_HI,
 )
 _BARGE_FRAMES = IntSetting("FISH_VOICE_BARGE_FRAMES", DEFAULT_BARGE_HIT_FRAMES, lo=_ONE_FRAME)
 _BARGE_RMS = FloatSetting("FISH_VOICE_BARGE_RMS", DEFAULT_BARGE_RMS, positive=True)
@@ -278,21 +316,34 @@ class ListenTune:
 
 @dataclass(frozen=True, slots=True)
 class TurnTune:
-    """The end-of-turn check for the Fish speech recogniser.
+    """What decides that a turn is over on the Fish speech recogniser.
 
     Attributes
     ----------
-    enabled : bool
-        Off by default. On, a short silence ends the clip and the words decide whether the
-        turn is over.
+    judge : {"silence", "words", "audio"}
+        ``silence`` (the default): the ordinary silence ends the turn. ``words``: a short
+        silence ends the clip, and its transcript decides whether the turn is over.
+        ``audio``: a shorter silence ends the clip, and a local audio model decides from
+        the sound alone, before anything is transcribed.
     silence_frames : int
-        Quiet 30 ms frames that end the first clip while the check is on. At least 1.
+        Quiet 30 ms frames that end the first clip for the words judge. At least 1.
     extend_frames : int
         Quiet frames that end a continuation, at least 1. The wait for it to begin is this
         minus ``silence_frames``, so a turn that was not over never waits longer than the
         ordinary silence limit.
     max_extensions : int
         Continuations one turn may have, 1 or 2.
+    audio_silence_frames : int
+        Quiet frames after which the audio judge hears the turn so far. At least 1.
+    audio_fallback_frames : int
+        Quiet frames that end a turn the audio judge holds open. At least 1.
+    audio_deadline_s : float
+        The longest the audio judge's answer is waited on. Without one in time, the turn
+        falls back to the ordinary silence.
+    model_path : str
+        The audio judge's ONNX file (``FISH_VOICE_TURN_MODEL``). Empty uses ``model_cache``.
+    model_cache : str
+        The folder the model is fetched into once when ``model_path`` is empty.
 
     Raises
     ------
@@ -300,10 +351,15 @@ class TurnTune:
         When a value is out of the range ``from_env`` accepts.
     """
 
-    enabled: bool = False
+    judge: TurnJudgeKind = DEFAULT_TURN_JUDGE
     silence_frames: int = DEFAULT_TURN_SILENCE_FRAMES
     extend_frames: int = DEFAULT_END_SILENCE_FRAMES
     max_extensions: int = DEFAULT_TURN_EXTENSIONS
+    audio_silence_frames: int = DEFAULT_TURN_AUDIO_SILENCE_FRAMES
+    audio_fallback_frames: int = DEFAULT_TURN_AUDIO_FALLBACK_FRAMES
+    audio_deadline_s: float = DEFAULT_TURN_AUDIO_DEADLINE_S
+    model_path: str = ""
+    model_cache: str = DEFAULT_TURN_MODEL_CACHE
 
     def __post_init__(self) -> None:
         """Reject values the end-of-turn check cannot use.
@@ -316,6 +372,10 @@ class TurnTune:
         _TURN_SILENCE.check("TurnTune.silence_frames", self.silence_frames)
         _TURN_EXTEND.check("TurnTune.extend_frames", self.extend_frames)
         _TURN_EXTENSIONS.check("TurnTune.max_extensions", self.max_extensions)
+        _TURN_JUDGE.check("TurnTune.judge", self.judge)
+        _TURN_AUDIO_SILENCE.check("TurnTune.audio_silence_frames", self.audio_silence_frames)
+        _TURN_AUDIO_FALLBACK.check("TurnTune.audio_fallback_frames", self.audio_fallback_frames)
+        _TURN_AUDIO_DEADLINE.check("TurnTune.audio_deadline_s", self.audio_deadline_s)
 
     @classmethod
     def from_env(cls) -> Self:
@@ -324,13 +384,22 @@ class TurnTune:
         Returns
         -------
         TurnTune
-            Validated tune. A bad value is replaced by its default with a warning.
+            Validated tune. A bad value is replaced by its default with a warning. Without
+            ``FISH_VOICE_TURN_JUDGE``, or with it ``silence``, ``FISH_VOICE_TURN_CHECK=1``
+            means the words judge.
         """
+        judge = _TURN_JUDGE.read()
+        if judge == "silence" and read_flag("FISH_VOICE_TURN_CHECK", default=False):
+            judge = "words"
         return cls(
-            enabled=read_flag("FISH_VOICE_TURN_CHECK", default=False),
+            judge=judge,
             silence_frames=_TURN_SILENCE.read(),
             extend_frames=_TURN_EXTEND.read(),
             max_extensions=_TURN_EXTENSIONS.read(),
+            audio_silence_frames=_TURN_AUDIO_SILENCE.read(),
+            audio_fallback_frames=_TURN_AUDIO_FALLBACK.read(),
+            audio_deadline_s=_TURN_AUDIO_DEADLINE.read(),
+            model_path=read_text("FISH_VOICE_TURN_MODEL"),
         )
 
 

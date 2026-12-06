@@ -48,6 +48,9 @@ tui = ["textual>=8.2.8"]
 # Fish's realtime speech to text (FISH_VOICE_STT=fish-realtime). The new asyncio client
 # (websockets.asyncio) starts at 14. Keep the bound equal to the root test group's.
 fish-realtime = ["websockets>=14"]
+# Smart Turn, the local audio turn judge (FISH_VOICE_TURN_JUDGE=audio). Its 8 MB model is
+# fetched into the user cache on first use, or read from FISH_VOICE_TURN_MODEL.
+turn = ["onnxruntime>=1.17"]
 cli = [
     "sounddevice>=0.5",
     "webrtcvad-wheels>=2.0.14",

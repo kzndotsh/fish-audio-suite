@@ -1,7 +1,7 @@
 """Listen for one turn, through Fish ASR or a streaming recogniser, and say what was heard.
 
 This module only runs the listen: which recogniser hears the turn, the carried clip it starts
-from, and the end-of-turn check's loop over clips. Each recogniser returns a
+from, and the turn judges' loops over clips. Each recogniser returns a
 ``asr.result.Recognised`` and ``asr.outcome.heard_line`` judges it, whichever path it took.
 """
 
@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import io
 import time
+import wave
 from dataclasses import replace
+from typing import Final
 
 from fish_audio_suite_kit import is_asr_hallucination, is_same_utterance, split_cues
 from fish_audio_suite_voice.asr.backends import recogniser
@@ -23,6 +26,7 @@ from fish_audio_suite_voice.asr.result import (
     StreamFallback,
     Transcript,
 )
+from fish_audio_suite_voice.asr.smart_turn import AudioTurnJudge, SmartTurn, shared_smart_turn
 from fish_audio_suite_voice.asr.streaming import stream_turn
 from fish_audio_suite_voice.asr.transcribe import transcribe_clip
 from fish_audio_suite_voice.asr.turn_check import (
@@ -34,9 +38,9 @@ from fish_audio_suite_voice.asr.turn_check import (
 )
 from fish_audio_suite_voice.asr.turn_stream import ContextLine, RecogniserSettings, SharedTurns
 from fish_audio_suite_voice.capture.listen import mic_failure, record_utterance
-from fish_audio_suite_voice.capture.pcm import FRAME_MS
+from fish_audio_suite_voice.capture.pcm import FRAME_MS, SAMPLE_RATE, write_mono_wav
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
-from fish_audio_suite_voice.config.tune import ListenTune
+from fish_audio_suite_voice.config.tune import ListenTune, TurnTune
 from fish_audio_suite_voice.llm.reply import drop_speculation, start_speculation
 from fish_audio_suite_voice.logutil.debug import (
     clear_turn,
@@ -265,7 +269,12 @@ async def _hear_batch(
     tuple of (Transcript or NoTurn) and float
         What was heard, and ``time.monotonic()`` when the clip was recorded.
     """
-    first_tune = first_clip_tune(ctx.config.listen, ctx.config.turn)
+    turn = ctx.config.turn
+    first_tune = (
+        _audio_clip_tune(ctx.config.listen, turn)
+        if turn.judge == "audio"
+        else first_clip_tune(ctx.config.listen, turn)
+    )
     try:
         wav = await asyncio.to_thread(
             record_utterance,
@@ -284,8 +293,10 @@ async def _hear_batch(
         debug("listen.dropped (too short or none)")
         return NoTurn("noise"), ended
     mark_turn()
-    if ctx.config.turn.enabled:
+    if turn.judge == "words":
         return await _hear_checked(ctx, wav, stop, first_tune), ended
+    if turn.judge == "audio":
+        return await _hear_audio_judged(ctx, wav, stop, first_tune), ended
     heard = await transcribe_clip(
         wav, ctx.config, cancel=ctx.turn_input.session.quit_requested, client=ctx.asr_http
     )
@@ -369,3 +380,108 @@ def _reopen(
         )
 
     return Reopened(record, stop)
+
+
+# The audio judge calls a turn finished above this chance, as Smart Turn's own code does.
+_FINISHED: Final = 0.5
+# A continuation is right after speech, so a word like "and" is enough to keep it.
+_AUDIO_CONTINUATION_VOICED_FRAMES: Final = 6
+
+
+def _audio_clip_tune(listen: ListenTune, turn: TurnTune) -> ListenTune:
+    """Return the listen limits for a clip the audio judge hears: its short silence ends it."""
+    return replace(
+        listen, end_silence_frames=min(turn.audio_silence_frames, listen.end_silence_frames)
+    )
+
+
+def _pcm(wav: bytes) -> bytes:
+    with wave.open(io.BytesIO(wav), "rb") as clip:
+        return clip.readframes(clip.getnframes())
+
+
+def _wav(pcm: bytes) -> bytes:
+    out = io.BytesIO()
+    write_mono_wav(out, pcm, SAMPLE_RATE)
+    return out.getvalue()
+
+
+async def _judge_audio(judge: AudioTurnJudge, pcm: bytes, deadline_s: float) -> bool | None:
+    """Ask the audio judge whether the turn is over, waiting at most ``deadline_s`` for it.
+
+    Returns
+    -------
+    bool or None
+        Whether the turn is finished, or None when the judge failed or did not answer in
+        time. Loading the model the first time is not counted against the deadline.
+    """
+    try:
+        if isinstance(judge, SmartTurn):
+            await asyncio.to_thread(judge.load)
+        chance = await asyncio.wait_for(asyncio.to_thread(judge.probability, pcm), deadline_s)
+    except TimeoutError:
+        debug(
+            "turn.judge no answer within {:.0f} ms, the ordinary silence ends the turn",
+            deadline_s * 1000,
+        )
+        return None
+    except Exception as exc:  # noqa: BLE001 - any failure falls back to the silence
+        debug("turn.judge failed ({}), the ordinary silence ends the turn", exc)
+        return None
+    debug("turn.judge finished={:.2f}", chance)
+    return chance > _FINISHED
+
+
+async def _hear_audio_judged(
+    ctx: DuplexContext, wav: bytes, stop: StopFlag, first_tune: ListenTune
+) -> Transcript | NoTurn:
+    """Hear a turn whose pauses a local audio model judges, then transcribe it once.
+
+    After each short silence the model hears the whole turn so far. Finished, the turn is
+    transcribed and answered. Not finished, the mic listens on without calling Fish ASR,
+    up to the fallback silence, and a continuation is joined on and the whole turn judged
+    again. When the model fails or is late, the turn waits only the ordinary silence. A
+    turn held open still ends at the fallback silence or the continuation cap.
+    """
+    turn = ctx.config.turn
+    listen = ctx.config.listen
+    judge = ctx.audio_judge or shared_smart_turn(turn.model_path, turn.model_cache)
+    more_tune = replace(
+        first_tune,
+        min_voiced_frames=min(listen.min_voiced_frames, _AUDIO_CONTINUATION_VOICED_FRAMES),
+    )
+    pcm = _pcm(wav)
+    clips = 1
+    waited = first_tune.end_silence_frames
+    while not stop.is_set():
+        finished = await _judge_audio(judge, pcm, turn.audio_deadline_s)
+        if finished or clips > turn.max_extensions or ctx.turn_input.muted():
+            break
+        hold = turn.audio_fallback_frames if finished is False else listen.end_silence_frames
+        give_up = max(1, hold - first_tune.end_silence_frames)
+        debug("turn.hold clip={} waiting up to {} more frames", clips, give_up)
+        try:
+            clip = await asyncio.to_thread(
+                record_utterance,
+                ctx.turn_input.mic,
+                stop,
+                tune=more_tune,
+                give_up_frames=give_up,
+                held=ctx.turn_input.typing,
+            )
+        except PortAudioMissingError as e:
+            return mic_failure(e)
+        if not clip:
+            waited = max(hold, waited)  # the silence ran out: the turn is over
+            break
+        pcm += _pcm(clip)
+        clips += 1
+        waited = more_tune.end_silence_frames
+    if stop.is_set():
+        return NoTurn("stopped")
+    heard = await transcribe_clip(
+        _wav(pcm), ctx.config, cancel=ctx.turn_input.session.quit_requested, client=ctx.asr_http
+    )
+    if isinstance(heard, Transcript):
+        heard = replace(heard, clips=clips, end_wait_ms=float(waited * FRAME_MS))
+    return heard

@@ -105,10 +105,10 @@ def first_clip_tune(listen: ListenTune, turn: TurnTune) -> ListenTune:
     Returns
     -------
     ListenTune
-        ``listen`` unchanged when the check is off. Otherwise the silence is the shorter of
+        ``listen`` unchanged for any judge but ``words``. Otherwise the silence is the shorter of
         the check's and the ordinary one, so the check never makes a turn wait longer.
     """
-    if not turn.enabled:
+    if turn.judge != "words":
         return listen
     return replace(listen, end_silence_frames=min(turn.silence_frames, listen.end_silence_frames))
 

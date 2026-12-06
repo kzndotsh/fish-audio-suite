@@ -46,7 +46,7 @@ _CASES: list[EnvCase] = [
     EnvCase("FISH_SPEED", "1.2", 1.2, attrgetter("tts.speed")),
     EnvCase("FISH_VOICE_NORMALIZE_LOUDNESS", "1", -18.0, attrgetter("tts.loudness_db")),
     EnvCase("FISH_VOICE_HEAR_TONE", "1", True, attrgetter("hear_tone")),
-    EnvCase("FISH_VOICE_TURN_CHECK", "1", True, attrgetter("turn.enabled")),
+    EnvCase("FISH_VOICE_TURN_CHECK", "1", "words", attrgetter("turn.judge")),
     EnvCase("FISH_VOICE_TURN_SILENCE_FRAMES", "9", 9, attrgetter("turn.silence_frames")),
     EnvCase("FISH_VOICE_TURN_EXTEND_FRAMES", "55", 55, attrgetter("turn.extend_frames")),
     EnvCase("FISH_VOICE_TURN_EXTENSIONS", "2", 2, attrgetter("turn.max_extensions")),
@@ -123,7 +123,7 @@ def test_the_three_human_touches_are_off_by_default() -> None:
     c = load_config()
     assert c.tts.loudness_db is None
     assert c.hear_tone is False
-    assert c.turn.enabled is False
+    assert c.turn.judge == "silence"
 
 
 def test_the_loudness_target_is_read_only_when_normalising_is_on(

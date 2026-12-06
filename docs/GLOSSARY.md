@@ -23,7 +23,9 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Eager end of turn** | The streaming recogniser's early guess that you have probably finished, sent a little before it is sure (`FISH_VOICE_EAGER_EOT_THRESHOLD`). The model's reply starts being written then, held back until it confirms the same words |
 | **Early flush** | A `FlushEvent` sent after the first sentence of a streamed reply, so Fish starts speaking before the model finishes |
 | **End-of-speech silence** | How long the mic must hear quiet before your turn ends (`FISH_VOICE_SILENCE_FRAMES`, 30 ms per frame) |
-| **End-of-turn check** | The Fish-path option (`FISH_VOICE_TURN_CHECK`) that ends the first clip on a short silence and reads the words to decide whether the turn is over. If it stops on "and", "because" or a comma, the mic keeps listening and the next clip is joined on. In `asr.turn_check` |
+| **Turn judge** | What decides a turn is over on the Fish path (`FISH_VOICE_TURN_JUDGE`): `silence`, `words` (the end-of-turn check) or `audio` (Smart Turn). In `config.tune.TurnTune` and `asr.pipeline` |
+| **Smart Turn** | Pipecat's small local model (v3.2, BSD-2-Clause, about 8 MB) that hears from the voice alone whether a speaker has finished. The `audio` turn judge. In `asr.smart_turn` |
+| **End-of-turn check** | The Fish-path `words` turn judge (`FISH_VOICE_TURN_JUDGE=words`, or `FISH_VOICE_TURN_CHECK=1`) that ends the first clip on a short silence and reads the words to decide whether the turn is over. If it stops on "and", "because" or a comma, the mic keeps listening and the next clip is joined on. In `asr.turn_check` |
 | **End of turn (streaming)** | The streaming recogniser's own decision that you have finished speaking. If it has not decided by the silence limit, the app asks it to (`trigger=manual`) |
 | **Far end** | The audio sent to the speakers. Echo cancellation subtracts it from what the mic hears |
 | **First chunk** | The text Fish had been sent when its first audio arrived, counted in characters (`first_chunk` on the `turn timing` line). Fish speaks it before any sound comes back, so a long first chunk is a slow first audio |

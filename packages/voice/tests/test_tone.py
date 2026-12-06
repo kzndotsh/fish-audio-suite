@@ -61,7 +61,7 @@ def test_tone_from_every_clip_of_a_turn_reaches_the_line(monkeypatch: pytest.Mon
     )
     ScriptedRecordings(monkeypatch, b"c1", b"c2", then=None)
     ctx = make_ctx(asr=asr)
-    ctx = replace(ctx, config=replace(ctx.config, hear_tone=True, turn=TurnTune(enabled=True)))
+    ctx = replace(ctx, config=replace(ctx.config, hear_tone=True, turn=TurnTune(judge="words")))
     heard = asyncio.run(hear_line(ctx, ""))
     assert heard.text == "tell me, and then a joke."
     assert heard.tone == ("tired", "laughter")

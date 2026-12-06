@@ -51,7 +51,7 @@ def _asr(
 
 def _ctx(asr: ScriptedAsr, **turn: Any) -> DuplexContext:
     ctx = make_ctx(asr=asr)
-    return replace(ctx, config=replace(ctx.config, turn=TurnTune(enabled=True, **turn)))
+    return replace(ctx, config=replace(ctx.config, turn=TurnTune(judge="words", **turn)))
 
 
 def _hear(
@@ -295,19 +295,19 @@ def test_open_turn_joins_clips_keeps_tone_once_and_counts_clips() -> None:
 )
 def test_open_turn_has_room_for_more_until_the_cap(cap: int, clips: int, room: bool) -> None:
     turn = OpenTurn(text="x", clips=clips)
-    assert turn.room_for_more(TurnTune(enabled=True, max_extensions=cap)) is room
+    assert turn.room_for_more(TurnTune(judge="words", max_extensions=cap)) is room
 
 
 def test_the_first_clip_never_waits_longer_than_the_ordinary_silence() -> None:
     listen = ListenTune(end_silence_frames=40)
-    on = TurnTune(enabled=True, silence_frames=12)
+    on = TurnTune(judge="words", silence_frames=12)
     assert first_clip_tune(listen, on).end_silence_frames == 12
     assert first_clip_tune(ListenTune(end_silence_frames=8), on).end_silence_frames == 8
     assert first_clip_tune(listen, TurnTune(silence_frames=12)) is listen
 
 
 def test_a_continuation_waits_the_longer_silence_less_what_was_spent_and_needs_less_voice() -> None:
-    turn = TurnTune(enabled=True, silence_frames=12, extend_frames=40)
+    turn = TurnTune(judge="words", silence_frames=12, extend_frames=40)
     assert wait_frames(turn) == 28
     assert wait_frames(TurnTune(silence_frames=30, extend_frames=20)) == 1
     tune = continuation_tune(ListenTune(min_voiced_frames=12), turn)
