@@ -194,5 +194,7 @@ def compose(stamp: str, tag: str, label: str, body: str, stream: TextIO | None =
     str
         The line, without a newline.
     """
-    tag_text = paint(_TAG_COLORS.get(tag, "90"), label.ljust(TAG_WIDTH), stream)
+    # A label as wide as the column still gets a space before the body.
+    padded = label.ljust(TAG_WIDTH) if len(label) < TAG_WIDTH else f"{label} "
+    tag_text = paint(_TAG_COLORS.get(tag, "90"), padded, stream)
     return f"{dim(stamp, stream)} {dim(turn_offset(), stream)}  {tag_text}{body}"

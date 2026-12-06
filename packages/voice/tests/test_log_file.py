@@ -159,3 +159,9 @@ def test_reopening_within_the_same_second_starts_a_new_file(tmp_path: Path) -> N
     assert first != second
     assert "second run" not in first.read_text(encoding="utf-8")
     assert "first run" not in second.read_text(encoding="utf-8")
+
+
+def test_a_tag_as_wide_as_its_column_is_still_spaced_from_the_text(tmp_path: Path) -> None:
+    configure_voice_logging(debug=False, log_dir=str(tmp_path))
+    debug("session.summary 3 turns")
+    assert "session summary 3 turns" in _log(tmp_path)

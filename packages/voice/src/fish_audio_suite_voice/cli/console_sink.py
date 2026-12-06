@@ -12,7 +12,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Final, Self
 
-from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, on_terminal_line, trace
+from fish_audio_suite_voice.logutil.debug import debug_enabled, on_terminal_line
 from fish_audio_suite_voice.logutil.format import clock_stamp, compose, paint
 from fish_audio_suite_voice.session.events import (
     Bye,
@@ -142,9 +142,7 @@ class ConsoleSink:
         summary = session_summary(self._turns)
         if not summary:
             return
-        if debug_enabled():
-            debug("session.summary {}", summary)
-        else:
+        if not debug_enabled():  # with debug on, the session logs it
             console_print(f"session {summary}", flush=True)
 
     def _on_event(self, event: Event) -> None:
@@ -170,10 +168,7 @@ class ConsoleSink:
             case TurnEnded(snapshot=snapshot):
                 self._turns.append(snapshot)
                 summary = turn_summary(snapshot)
-                if debug_enabled():
-                    debug("turn.summary {}", summary)
-                    trace("turn.timing {}", snapshot.log_line())
-                else:
+                if not debug_enabled():  # with debug on, the session logs it
                     self._status(f"  ↳ {summary}" if summary else "")
             case Bye(code=code):
                 # A session that stopped mid-reply never ended the reply.

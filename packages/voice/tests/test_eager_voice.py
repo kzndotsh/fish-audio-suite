@@ -15,6 +15,7 @@ from voice_fakes import install_gate, set_tts
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.config.tune import SttTune
 from fish_audio_suite_voice.llm import reply
+from fish_audio_suite_voice.llm.eager_voice import EagerVoice
 from fish_audio_suite_voice.llm.reply import start_reply_early, stream_turn
 from fish_audio_suite_voice.session.state import DuplexContext
 from fish_audio_suite_voice.tts import held_sink
@@ -216,3 +217,70 @@ def test_without_the_setting_nothing_is_spoken_early(monkeypatch: pytest.MonkeyP
 
     asyncio.run(run())
     assert turns == []
+
+
+# FISH_VOICE_EAGER_PLAY: the early voice plays at once instead of being held.
+
+
+def _playing_ctx(tokens: Callable[..., AsyncIterator[str]] = _reply_tokens) -> DuplexContext:
+    ctx = make_ctx(tokens)
+    stt = SttTune(
+        provider="fish-realtime", eager_eot_threshold=0.5, eager_tts=True, eager_play=True
+    )
+    return replace(ctx, config=replace(ctx.config, stream_tts=True, stt=stt))
+
+
+def test_the_early_voice_plays_before_the_turn_is_confirmed_and_the_turn_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _playing_ctx()
+    install_gate(monkeypatch)
+    turns = _fake_fish(monkeypatch, ctx)
+    played = _Recorder()
+    monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
+
+    async def run() -> None:
+        start_reply_early(ctx, "can you hear me")
+        await asyncio.sleep(0.1)
+        assert bytes(played.audio) == b"Sure, here it is."  # heard before any confirmation
+        ctx.chat.history.add_user_line("Can you hear me?")
+        await stream_turn(
+            ctx,
+            HeardLine("line", text="Can you hear me?", started=time.perf_counter()),
+            threading.Event(),
+            asyncio.Event(),
+        )
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+    assert turns == ["Sure, here it is."]
+    assert played.events == ["start", "finish"]
+
+
+async def _slow_tokens(*_a: object, **_k: object) -> AsyncIterator[str]:
+    yield "Sure, "
+    await asyncio.sleep(5)
+    yield "never said."
+
+
+def test_the_user_carrying_on_cuts_the_early_voice_while_it_plays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _playing_ctx(_slow_tokens)
+    install_gate(monkeypatch)
+    _fake_fish(monkeypatch, ctx)
+    played = _Recorder()
+    monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
+    monkeypatch.setattr(type(ctx.tts), "warm", lambda _self: None)
+
+    async def run() -> None:
+        start_reply_early(ctx, "can you")
+        await asyncio.sleep(0.1)
+        assert bytes(played.audio) == b"Sure, "
+        ahead = ctx.chat.speculation
+        assert ahead is not None
+        ahead.cancel()  # what Fish's turn_resumed does
+        assert isinstance(ahead.voice, EagerVoice)
+        await ahead.voice.settle()
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+    assert played.events == ["start", "kill"]

@@ -28,7 +28,7 @@ from fish_audio_suite_voice.llm.reply import (
     stream_turn,
 )
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
-from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, warn
+from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, mark_turn, trace, warn
 from fish_audio_suite_voice.session.cancel import StopFlag, never
 from fish_audio_suite_voice.session.chat_store import (
     ChatLoadError,
@@ -53,7 +53,11 @@ from fish_audio_suite_voice.session.commands import (
 from fish_audio_suite_voice.session.conversation import Conversation
 from fish_audio_suite_voice.session.events import EVENTS, Bye, ExitCode, Heard, TurnEnded, notice
 from fish_audio_suite_voice.session.inputs import TurnSource
-from fish_audio_suite_voice.session.latency import LatencySnapshot
+from fish_audio_suite_voice.session.latency import (
+    LatencySnapshot,
+    session_summary,
+    turn_summary,
+)
 from fish_audio_suite_voice.session.signals import DuplexSession
 from fish_audio_suite_voice.session.state import DuplexContext, chat_file, session_context
 from fish_audio_suite_voice.tts.playback import open_speaker_line
@@ -106,8 +110,16 @@ async def _answer_line(ctx: DuplexContext, heard: HeardLine) -> ExitCode | None:
             )
             if fatal is not None:
                 return fatal
-    EVENTS.emit(TurnEnded(snapshot))
+    _end_turn(snapshot)
     return await _settle(ctx)
+
+
+def _end_turn(snapshot: LatencySnapshot) -> None:
+    # Logged here, not by a display, so the log file has it whichever display is on.
+    if summary := turn_summary(snapshot):
+        debug("turn.summary {}", summary)
+    trace("turn.timing {}", snapshot.log_line())
+    EVENTS.emit(TurnEnded(snapshot))
 
 
 async def _settle(ctx: DuplexContext) -> ExitCode | None:
@@ -210,6 +222,10 @@ async def duplex_turns(
     """
     session = session or DuplexSession()
     code = ExitCode.CRASH  # replaced below unless the session raises
+    turns: list[LatencySnapshot] = []
+    stop_counting = EVENTS.subscribe(
+        lambda event: turns.append(event.snapshot) if isinstance(event, TurnEnded) else None
+    )
     try:
         code = await _session(
             c,
@@ -223,6 +239,9 @@ async def duplex_turns(
         )
         return code
     finally:
+        stop_counting()
+        if summary := session_summary(turns):
+            debug("session.summary {}", summary)
         EVENTS.emit(Bye(code))
 
 

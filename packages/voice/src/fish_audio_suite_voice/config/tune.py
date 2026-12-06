@@ -546,6 +546,10 @@ class SttTune:
         written early as well, and its audio is held until the turn is confirmed, so the
         voice starts the moment it is. When the user carries on, the held audio is thrown
         away, and the characters Fish spoke for it are still billed.
+    eager_play : bool
+        Off by default, and an experiment. With ``eager_tts`` on, the reply spoken early
+        plays at once instead of being held until the turn is confirmed. It is cut when
+        Fish hears the user carry on, or when the confirmed words differ.
     save_dir : str
         A folder to write each streamed turn's audio to, as a 16 kHz WAV, to hear what the
         streaming recogniser was sent. Empty (the default) saves nothing.
@@ -567,6 +571,7 @@ class SttTune:
     provider: SttProvider = DEFAULT_STT
     eager_eot_threshold: float = _EAGER_EOT_OFF
     eager_tts: bool = False
+    eager_play: bool = False
     save_dir: str = ""
     terms: tuple[str, ...] = ()
     idle_s: int = DEFAULT_STT_IDLE_S
@@ -614,6 +619,7 @@ class SttTune:
             provider=_STT.read(),
             eager_eot_threshold=_eager_threshold(),
             eager_tts=read_flag("FISH_VOICE_EAGER_TTS", default=False),
+            eager_play=read_flag("FISH_VOICE_EAGER_PLAY", default=False),
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),
             idle_s=_STT_IDLE.read(),
