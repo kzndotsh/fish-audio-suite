@@ -33,6 +33,8 @@ __all__ = [
 # tens of milliseconds, cheap enough to be free.
 _PROBE_S: Final = 0.05
 _MB: Final = 1024 * 1024
+# Linux gives the memory in use now; elsewhere only the peak so far is known.
+_MEMORY_LABEL: Final = "rss" if sys.platform.startswith("linux") else "peak_rss"
 
 
 def rss_mb() -> float | None:
@@ -164,10 +166,11 @@ class ResourceLog:
             else "loop_lag -"
         )
         debug(
-            "proc.{} cpu={:.0f}% over {:.1f}s rss={} threads={} {} gc runs={} {:.1f}ms max={:.1f}ms",
+            "proc.{} cpu={:.0f}% over {:.1f}s {}={} threads={} {} gc runs={} {:.1f}ms max={:.1f}ms",
             kind,
             (cpu - w.cpu) / span * 100,
             span,
+            _MEMORY_LABEL,
             "-" if rss is None else f"{rss:.0f}MB",
             threading.active_count(),
             lag,
