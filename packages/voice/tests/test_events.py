@@ -44,6 +44,7 @@ from fish_audio_suite_voice.session.events import (
     BargedIn,
     Bye,
     ChatShown,
+    Dropped,
     Event,
     EventBus,
     EventQueue,
@@ -411,6 +412,7 @@ def test_every_event_is_an_immutable_timestamped_record_that_is_exported() -> No
 _ONE_OF_EACH: tuple[Event, ...] = (
     Listening(),
     Heard("hi", 1.0),
+    Dropped("backchannel", 2),
     Interim("hi"),
     ReplyToken("x"),
     ReplyEnd("x"),

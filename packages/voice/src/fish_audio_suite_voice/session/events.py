@@ -16,16 +16,19 @@ from pathlib import Path
 from time import monotonic
 from typing import Final, Literal
 
-from fish_audio_suite_voice.logutil.debug import warn
+from fish_audio_suite_voice.logutil.debug import debug, warn
 from fish_audio_suite_voice.session.conversation import Turn
 from fish_audio_suite_voice.session.latency import LatencySnapshot
 
 __all__ = [
     "DEFAULT_KEYS",
+    "DROP_REASONS",
     "EVENTS",
     "BargedIn",
     "Bye",
     "ChatShown",
+    "DropReason",
+    "Dropped",
     "Event",
     "EventBus",
     "EventQueue",
@@ -45,6 +48,7 @@ __all__ = [
     "Speaking",
     "TurnEnded",
     "available_actions",
+    "dropped",
     "next_state",
     "notice",
 ]
@@ -84,6 +88,42 @@ class Heard:
 
     text: str
     asr_ms: float
+    at: float = field(default_factory=_now, compare=False, kw_only=True)
+
+
+# Why speech that was heard is not answered. One closed set across both recognisers.
+DropReason = Literal["backchannel", "filler", "hallucination", "repeat", "nonuser", "not_done"]
+DROP_REASONS: Final[tuple[DropReason, ...]] = (
+    "backchannel",
+    "filler",
+    "hallucination",
+    "repeat",
+    "nonuser",
+    "not_done",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Dropped:
+    """Speech was heard and not answered, and why.
+
+    Attributes
+    ----------
+    reason : {"backchannel", "filler", "hallucination", "repeat", "nonuser", "not_done"}
+        ``backchannel``: a "mm-hm" or "yeah" said over the reply, which means go on.
+        ``filler``: only a hesitation sound ("um") on a turn of its own. ``hallucination``:
+        words speech recognition makes up from noise. ``repeat``: a stale copy of the
+        previous line. ``nonuser``: the recogniser judged it was not the user's turn
+        (noise, another voice). ``not_done``: a turn judge held the turn open.
+    chars : int
+        How long the dropped words were, 0 when there were none or the recogniser gave none
+        (Fish's barge-in verdict carries no words). The words themselves are not kept.
+    at : float
+        ``time.monotonic()`` when the event was made. Not part of equality.
+    """
+
+    reason: DropReason
+    chars: int = 0
     at: float = field(default_factory=_now, compare=False, kw_only=True)
 
 
@@ -387,6 +427,7 @@ DEFAULT_KEYS: Final[Mapping[SessionAction, str]] = {
 type Event = (
     Listening
     | Heard
+    | Dropped
     | Interim
     | ReplyToken
     | ReplyEnd
@@ -625,3 +666,18 @@ def notice(text: str) -> None:
         indents it by two spaces.
     """
     EVENTS.emit(Notice(text.strip()))
+
+
+def dropped(reason: DropReason, text: str = "") -> None:
+    """Log one line and announce a ``Dropped`` event for speech that is not answered.
+
+    Parameters
+    ----------
+    reason : {"backchannel", "filler", "hallucination", "repeat", "nonuser", "not_done"}
+        Why it is not answered.
+    text : str, optional
+        The words, when there were any. Only their length is logged.
+    """
+    chars = len(text.strip())
+    debug("turn.dropped {} ({} chars)", reason, chars)
+    EVENTS.emit(Dropped(reason, chars))

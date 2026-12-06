@@ -44,7 +44,7 @@ from fish_audio_suite_voice.config.tune import (
     SttTune,
 )
 from fish_audio_suite_voice.session.cancel import StopFlag, never
-from fish_audio_suite_voice.session.events import EVENTS, Event, Interim
+from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event, Interim
 
 CHUNK = BYTES_PER_S * 80 // 1000  # 80 ms of audio: the size the stream sends
 FRAME = b"\x01\x00" * (FRAME_BYTES // 2)
@@ -723,7 +723,9 @@ def test_fish_realtime_connects_to_the_fish_base_with_the_fish_key_and_the_eager
 
 def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None:
     fake = _FakeStream(
-        on_audio=lambda sent: [TurnUpdate("mm-hmm"), TurnDropped()] if sent == CHUNK else []
+        on_audio=lambda sent: (
+            [TurnUpdate("mm-hmm"), TurnDropped(nonuser=True)] if sent == CHUNK else []
+        )
     )
     events, stop_events = _events()
     try:
@@ -731,7 +733,30 @@ def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None
     finally:
         stop_events()
     assert Interim("mm-hmm") in events
+    assert Dropped("nonuser", len("mm-hmm")) in events
     assert fake.closed
+
+
+def test_a_dropped_turn_reports_the_words_the_recogniser_committed_for_it() -> None:
+    fake = _FakeStream(
+        on_audio=lambda sent: [TurnDropped(nonuser=True, text="mm-hmm")] if sent == CHUNK else []
+    )
+    events, stop_events = _events()
+    try:
+        assert _run(fake, _mic(6)) == NoTurn("noise")
+    finally:
+        stop_events()
+    assert Dropped("nonuser", len("mm-hmm")) in events
+
+
+def test_a_turn_that_closes_empty_is_not_called_someone_elses() -> None:
+    fake = _FakeStream(on_audio=lambda sent: [TurnDropped()] if sent == CHUNK else [])
+    events, stop_events = _events()
+    try:
+        assert _run(fake, _mic(6)) == NoTurn("noise")
+    finally:
+        stop_events()
+    assert not [e for e in events if isinstance(e, Dropped)]
 
 
 def test_fish_realtime_keeps_the_local_silence_limit_behind_fishs_own_end_of_turn() -> None:

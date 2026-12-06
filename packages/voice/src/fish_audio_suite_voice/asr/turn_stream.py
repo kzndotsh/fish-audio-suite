@@ -171,7 +171,18 @@ class TurnDropped:
     """The recogniser closed the turn without taking it for the user's: noise, another voice.
 
     Whatever words arrived for it are not to be answered.
+
+    Attributes
+    ----------
+    nonuser : bool
+        True when the recogniser heard speech and judged it was not the user's turn. False
+        when the turn closed with nothing in it, or the session dropped it itself.
+    text : str
+        The words the recogniser committed for a turn it judged was not the user's, if any.
     """
+
+    nonuser: bool = False
+    text: str = ""
 
 
 type TurnMessage = (

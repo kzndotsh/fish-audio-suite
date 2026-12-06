@@ -63,6 +63,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
 from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, FRAME_MS, SAMPLE_RATE
 from fish_audio_suite_voice.logutil.debug import debug, trace, warn
 from fish_audio_suite_voice.session.cancel import reap
+from fish_audio_suite_voice.session.events import dropped
 
 __all__ = [
     "FISH_REALTIME",
@@ -244,7 +245,7 @@ def _committed(message: dict[str, Any]) -> TurnMessage:
     # A missing user_turn means the user's. Noise, another voice and a listener's "mm-hmm"
     # are committed too, marked as not the user's turn.
     if message.get("user_turn") is False:
-        return TurnDropped()
+        return TurnDropped(nonuser=True, text=str(message.get("text") or ""))
     reason = str(message.get("reason") or "eot")
     return TurnEnded(str(message.get("text") or ""), 1.0, _TRIGGERS.get(reason, "model"))
 
@@ -373,9 +374,11 @@ class _Stitch:
             case TurnEnded(text=text):
                 self.carried = ""
                 return replace(turn, text=_join(carried, text))
-            case TurnDropped():
+            case TurnDropped(nonuser=nonuser, text=text):
                 # What came after the split was not the user's, or there was none: the turn
                 # is the words before it.
+                if nonuser:
+                    dropped("nonuser", text)
                 self.carried = ""
                 return TurnEnded(carried, 1.0, "model")
             case _:
@@ -869,6 +872,10 @@ class FishRealtimeSession:
         turn = index if isinstance(index, int) else None
         if self._judging and (verdict := _VERDICTS.get(str(kind))) is not None:
             debug("stt.judge Fish heard {} over the reply", verdict)
+            if verdict == "backchannel":
+                # Reported here, not by the barge-in gate, so one Fish heard without the gate
+                # tripping is reported too.
+                dropped("backchannel")
             with self._verdict_lock:
                 self._verdicts.append((self._clock(), verdict, turn))
         at_ms = message.get("audio_ms")
@@ -887,7 +894,11 @@ class FishRealtimeSession:
         if isinstance(index, int):
             self._committed = max(self._committed, index)
         text = str(message.get("text") or "").strip()
-        if unread and fresh and text and message.get("user_turn") is not False:
+        if unread and fresh and message.get("user_turn") is False:
+            # A "mm-hm" over the reply was reported as a backchannel when Fish judged it.
+            if not (self._judging and message.get("turn_kind") == "backchannel"):
+                dropped("nonuser", text)
+        elif unread and fresh and text and message.get("user_turn") is not False:
             debug("stt.unread Fish committed {} words with no turn open", len(text.split()))
             self._unread.append(text)
         if open_turn and _splits(message):

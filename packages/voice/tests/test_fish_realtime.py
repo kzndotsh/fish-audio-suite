@@ -120,7 +120,7 @@ def test_a_committed_user_turn_ends_the_turn_with_what_ended_it(reason: str, tri
 def test_a_committed_turn_that_is_not_the_users_is_dropped_whatever_words_it_has() -> None:
     for kind in ("backchannel", "other"):
         raw = _pack("committed", text="mm-hmm", reason="eot", user_turn=False, turn_kind=kind)
-        assert parse_realtime_message(raw) == TurnDropped()
+        assert parse_realtime_message(raw) == TurnDropped(nonuser=True, text="mm-hmm")
 
 
 def test_a_session_that_ends_with_no_turn_committed_is_a_dropped_turn() -> None:

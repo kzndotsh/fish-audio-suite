@@ -30,6 +30,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
 from fish_audio_suite_voice.config.settings import load_config
 from fish_audio_suite_voice.config.tune import STT_TERM_CHARS, STT_TERMS_MAX, SttTune
 from fish_audio_suite_voice.session.conversation import Conversation
+from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event
 
 USER = ContextLine("user", "hi")
 BOT = ContextLine("assistant", "hello")
@@ -535,8 +536,15 @@ def test_a_reply_judge_tells_fish_the_reply_plays_sends_the_mic_and_reads_its_ve
         await session.close()
         return first, again
 
-    first, again = asyncio.run(run())
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        first, again = asyncio.run(run())
+    finally:
+        stop()
     assert (first, again) == ("backchannel", None)
+    # Reported as dropped whether or not the barge-in gate tripped and asked.
+    assert [e for e in seen if isinstance(e, Dropped)] == [Dropped("backchannel")]
     kinds = fish.last.kinds()
     assert kinds[:2] == ["config", "agent_speaking"]
     assert fish.last.sent[1] == {"type": "agent_speaking", "speaking": True}
@@ -825,7 +833,13 @@ def test_a_split_turn_whose_rest_is_not_the_users_ends_with_the_words_before_it(
         await session.close()
         return heard
 
-    heard = asyncio.run(run())
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        heard = asyncio.run(run())
+    finally:
+        stop()
+    assert Dropped("nonuser", len("mm")) in seen
     assert heard == [
         TurnStarted(""),
         TurnUpdate("my words"),
@@ -848,10 +862,46 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         fish.last.feed("committed", turn_index=0, text="hi", reason="eot")
         # Nor is a turn Fish says was not the user's.
         fish.last.feed("committed", turn_index=2, text="hello", user_turn=False)
+        # A "mm-hmm" Fish judged over the reply is reported once, as a backchannel.
+        fish.last.feed("user_backchannel", turn_index=3)
+        fish.last.feed(
+            "committed", turn_index=3, text="mm-hmm", user_turn=False, turn_kind="backchannel"
+        )
         await _settle()
         await session.end_reply()
         first, second = session.take_unread(), session.take_unread()
         await session.close()
         return first, second
 
-    assert asyncio.run(run()) == ("wait, one thing", "")
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        assert asyncio.run(run()) == ("wait, one thing", "")
+    finally:
+        stop()
+    assert [event for event in seen if isinstance(event, Dropped)] == [
+        Dropped("nonuser", len("hello")),
+        Dropped("backchannel"),
+    ]
+
+
+def test_a_commit_fish_says_is_not_the_users_with_no_turn_open_is_reported_dropped() -> None:
+    fish = _Fish()
+
+    async def run() -> str:
+        session = _session(fish, list)
+        await _committed_turn(session, fish, 0, "hi")
+        fish.last.feed("speech_start", turn_index=1)
+        fish.last.feed("committed", turn_index=1, text="hello", user_turn=False, reason="eot")
+        await _settle()
+        unread = session.take_unread()
+        await session.close()
+        return unread
+
+    seen: list[Event] = []
+    stop = EVENTS.subscribe(seen.append)
+    try:
+        assert asyncio.run(run()) == ""
+    finally:
+        stop()
+    assert Dropped("nonuser", len("hello")) in seen
