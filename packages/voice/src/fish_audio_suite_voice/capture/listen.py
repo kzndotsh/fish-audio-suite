@@ -381,14 +381,17 @@ def cooldown_report(frames: Sequence[bytes], tune: ListenTune, vad: Vad) -> str:
 
 
 def _clip_wav(heard: _Listen, tune: ListenTune) -> bytes | None:
+    # The peak and the frames near it are both read from the clip as kept, so a click that
+    # aged out of the pre-pad before speech started cannot make the clip look like a knock.
+    levels = [pcm_rms(frame) for frame in heard.clip_frames]
     why = listen_reject_reason(
         clip_frames=len(heard.clip_frames),
         speech_hits=heard.speech_hits,
-        peak_rms=heard.clip_peak,
+        peak_rms=max(levels, default=0.0),
         min_voiced_frames=tune.min_voiced_frames,
         min_speech_rms=heard.min_speech_now if heard.triggered else tune.min_speech_rms,
         credited_hits=heard.primed_hits,
-        loud=loud_frames([pcm_rms(frame) for frame in heard.clip_frames]),
+        loud=loud_frames(levels),
     )
     if why is not None:
         debug(

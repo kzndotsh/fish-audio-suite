@@ -596,3 +596,12 @@ def test_a_short_loud_reply_is_heard(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_desk_knock_is_still_not_heard(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _heard(monkeypatch, _KNOCK) is None
+
+
+def test_a_click_long_before_speech_does_not_make_the_speech_a_knock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The click ages out of the pre-pad before the speech starts, so only the speech is
+    # the clip: its own peak, not the click's, decides whether it is a knock.
+    speech = [1500, 1400] + [500] * 14
+    assert _heard(monkeypatch, [20000] + [0] * 25 + speech) is not None
