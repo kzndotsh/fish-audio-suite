@@ -21,38 +21,65 @@ def _samples(pcm: bytes) -> np.ndarray:
     return np.frombuffer(pcm, dtype="<i2")
 
 
+RATE = 16000
+SLICE = 480  # 30 ms at 16 kHz
+
+
+def _settled(duck: Duck) -> None:
+    """Run the fade to its end, so the next slice is at the target."""
+    duck.apply(_pcm(1, RATE), RATE)
+
+
 def test_at_full_volume_the_audio_is_passed_on_untouched() -> None:
     duck = Duck(12.0)
     pcm = _pcm(1000)
-    assert duck.apply(pcm) is pcm
+    assert duck.apply(pcm, RATE) is pcm
     assert not duck.lowered
 
 
-def test_lowering_ramps_down_across_one_slice_then_holds() -> None:
+def test_lowering_fades_down_over_the_attack_time_across_slices() -> None:
     duck = Duck(12.0)
     duck.lower()
     assert duck.lowered
-    ramp = _samples(duck.apply(_pcm(10000)))
-    # From full volume at the start of the slice to 12 dB down at its end, never a step.
-    assert ramp[0] == 10000
-    assert ramp[-1] == pytest.approx(10000 * 10 ** (-12 / 20), abs=2)
-    assert np.all(np.diff(ramp.astype(int)) <= 0)
-    held = _samples(duck.apply(_pcm(10000)))
-    assert np.all(held == held[0])
-    assert held[0] == pytest.approx(2512, abs=2)
+    slices = [_samples(duck.apply(_pcm(10000, SLICE), RATE)) for _ in range(6)]
+    fade = np.concatenate(slices).astype(int)
+    low = 10000 * 10 ** (-12 / 20)
+    # 0.15 s is 2400 samples at 16 kHz: five 30 ms slices, never a step, then held.
+    assert fade[0] == pytest.approx(10000, abs=10)  # one step in
+    assert slices[0][-1] > low + 1000  # one slice is far from all the way down
+    assert np.all(np.diff(fade) <= 0)
+    assert np.max(np.abs(np.diff(fade))) < 10
+    assert fade[2399] == pytest.approx(low, abs=2)
+    assert np.all(slices[5] == slices[5][0])
 
 
-def test_restoring_ramps_back_up_to_full() -> None:
+def test_restoring_fades_back_up_more_slowly_then_passes_audio_untouched() -> None:
     duck = Duck(20.0)
     duck.lower()
-    duck.apply(_pcm(8000))
+    _settled(duck)
     duck.restore()
     assert not duck.lowered
-    ramp = _samples(duck.apply(_pcm(8000)))
-    assert ramp[0] == pytest.approx(800, abs=2)
-    assert ramp[-1] == 8000
+    fade = np.concatenate(
+        [_samples(duck.apply(_pcm(8000, SLICE), RATE)) for _ in range(10)]
+    ).astype(int)
+    # 0.3 s is 4800 samples: ten slices from 20 dB down back to full.
+    assert fade[0] == pytest.approx(800, abs=5)
+    assert fade[2399] < 8000 * 10 ** (-9 / 20)  # halfway up in dB at the halfway point
+    assert fade[-1] == 8000
+    assert np.all(np.diff(fade) >= 0)
     pcm = _pcm(8000)
-    assert duck.apply(pcm) is pcm  # back at full, so untouched again
+    assert duck.apply(pcm, RATE) is pcm
+
+
+def test_a_fade_turned_around_partway_carries_on_from_where_it_was() -> None:
+    duck = Duck(12.0)
+    duck.lower()
+    down = _samples(duck.apply(_pcm(10000, 2 * SLICE), RATE)).astype(int)
+    duck.restore()  # an "mm-hmm" before the volume was all the way down
+    up = _samples(duck.apply(_pcm(10000, SLICE), RATE)).astype(int)
+    assert abs(up[0] - down[-1]) < 10  # no jump at the turn
+    assert down[-1] > 10000 * 10 ** (-12 / 20)  # it never got all the way down
+    assert np.all(np.diff(up) >= 0)
 
 
 def test_lowering_from_another_thread_takes_effect_on_the_next_slice() -> None:
@@ -60,7 +87,7 @@ def test_lowering_from_another_thread_takes_effect_on_the_next_slice() -> None:
     worker = threading.Thread(target=duck.lower)
     worker.start()
     worker.join()
-    assert _samples(duck.apply(_pcm(1000)))[-1] < 1000
+    assert _samples(duck.apply(_pcm(1000), RATE))[-1] < 1000
 
 
 def test_the_sink_plays_and_taps_the_ducked_audio(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,7 +96,7 @@ def test_the_sink_plays_and_taps_the_ducked_audio(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(aec, "tap_playback", lambda pcm, _rate: tapped.append(pcm))
     duck = Duck(12.0)
     duck.lower()
-    duck.apply(_pcm(1))  # finish the ramp, so the next slice is held low
+    _settled(duck)  # finish the fade, so the next slice is held low
     stream = FakeOutputStream()
     sink = open_sounddevice_sink(monkeypatch, stream, aec=aec, duck=duck)
     sink.write(_pcm(10000))

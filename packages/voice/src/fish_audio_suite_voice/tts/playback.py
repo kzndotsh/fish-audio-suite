@@ -368,7 +368,7 @@ class SounddeviceSink(_Played):
             if self._stream is not stream or (self._cancel is not None and self._cancel.is_set()):
                 self._odd = b""
                 return
-            piece = raw if self._duck is None else self._duck.apply(raw)
+            piece = raw if self._duck is None else self._duck.apply(raw, self.sample_rate)
             if self._reply_mark is not None and self._line is None:
                 # The slice is heard only after what the device buffer already holds.
                 seconds = len(piece) / SAMPLE_BYTES / self.sample_rate
