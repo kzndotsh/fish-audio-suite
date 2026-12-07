@@ -102,7 +102,7 @@ class Speculation:
         if self.voice is not None:
             self.voice.drop()
 
-    def matches(self, text: str, tone: tuple[str, ...] = ()) -> bool:
+    def matches(self, text: str, tone: tuple[str, ...]) -> bool:
         """Say whether this reply answers ``text`` heard with ``tone``.
 
         The same words, whatever the case or stops, and the same tone: a reply written

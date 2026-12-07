@@ -32,7 +32,13 @@ from fish_audio_suite_voice.asr.turn_check import (
     first_clip_tune,
     wait_frames,
 )
-from fish_audio_suite_voice.asr.turn_stream import ContextLine, RecogniserSettings, SharedTurns
+from fish_audio_suite_voice.asr.turn_stream import (
+    ContextLine,
+    RecogniserSettings,
+    SharedTurns,
+    join_tones,
+    split_sound_tags,
+)
 from fish_audio_suite_voice.capture.listen import mic_failure, record_utterance
 from fish_audio_suite_voice.capture.pcm import FRAME_MS
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
@@ -95,10 +101,11 @@ async def hear_line(
     # Words the recogniser committed while no turn was open: said over the reply without
     # tripping barge-in, or going on as it ended. With nothing else to hear, they are the turn.
     unread = _take_unread(ctx)
-    only_unread = bool(unread) and barge is None
+    words, tone = split_sound_tags(unread)
+    only_unread = bool(words) and barge is None
     if only_unread:
-        debug("listen.unread took {} words heard over the reply as the turn", len(unread.split()))
-        outcome = Transcript(unread, started=time.perf_counter())
+        debug("listen.unread took {} words heard over the reply as the turn", len(words.split()))
+        outcome = Transcript(words, started=time.perf_counter(), tone=tone)
         if not quit_requested.is_set():
             mark_turn()
     elif recogniser(ctx.config.stt.provider) is not None:
@@ -146,21 +153,25 @@ def _take_unread(ctx: DuplexContext) -> str:
 def _with_unread(held: str, outcome: Transcript | NoTurn) -> tuple[Transcript | NoTurn, bool]:
     """Put words heard while no turn was open in front of what the listen heard.
 
+    Sound tags in the held words become part of the turn's tone, never its words.
+
     Returns
     -------
     tuple of (Transcript or NoTurn) and bool
         The outcome, and whether its words are only the held ones.
     """
+    held, tone = split_sound_tags(held)
     if not held:
         return outcome, False
     if isinstance(outcome, Transcript):
         if is_same_utterance(held, outcome.text):  # the same speech, heard twice
             return outcome, False
         debug("listen.unread put {} earlier words before the turn", len(held.split()))
-        return replace(outcome, text=f"{held} {outcome.text}"), False
+        both = join_tones(tone, outcome.tone)
+        return replace(outcome, text=f"{held} {outcome.text}", tone=both), False
     if outcome.reason in ("noise", "again"):
         debug("listen.unread took {} words heard with no turn open", len(held.split()))
-        return Transcript(held, started=time.perf_counter()), True
+        return Transcript(held, started=time.perf_counter(), tone=tone), True
     return outcome, False  # stopped, quit or fatal: no turn to answer
 
 

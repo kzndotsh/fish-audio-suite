@@ -22,9 +22,9 @@ def test_transcripts_match_ignoring_case_and_spacing_but_not_words() -> None:
         blank = Speculation(FakeBackend(), ASKED, "")
         try:
             return (
-                spoken.matches("hello there."),
-                spoken.matches("hello there you"),
-                blank.matches(""),
+                spoken.matches("hello there.", ()),
+                spoken.matches("hello there you", ()),
+                blank.matches("", ()),
             )
         finally:
             spoken.cancel()

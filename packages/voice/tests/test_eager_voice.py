@@ -202,6 +202,29 @@ def test_changed_words_drop_the_early_voice_and_speak_the_reply_fresh(
     assert bytes(played.audio) == b"Sure, here it is."
 
 
+def test_an_early_voice_made_without_the_turns_tone_is_dropped_and_spoken_fresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _eager_ctx()
+    install_gate(monkeypatch)
+    turns = _fake_fish(monkeypatch, ctx)
+    played = _Recorder()
+    monkeypatch.setattr(reply, "_reply_sink", lambda *_a, **_k: played)
+
+    async def run() -> None:
+        start_reply_early(ctx, "can you hear me")  # the laugh came after the early end of turn
+        await asyncio.sleep(0.1)
+        ctx.chat.history.add_user_line("Can you hear me?")
+        heard = HeardLine(
+            "line", text="Can you hear me?", started=time.perf_counter(), tone=("laughs",)
+        )
+        await stream_turn(ctx, heard, threading.Event(), asyncio.Event())
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+    assert len(turns) == 2  # the early voice was not played for a turn heard with a laugh
+    assert bytes(played.audio) == b"Sure, here it is."
+
+
 def test_without_the_setting_nothing_is_spoken_early(monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = _eager_ctx()
     ctx = replace(ctx, config=replace(ctx.config, stt=replace(ctx.config.stt, eager_tts=False)))

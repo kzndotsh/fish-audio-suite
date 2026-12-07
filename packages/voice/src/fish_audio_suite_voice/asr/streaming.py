@@ -45,6 +45,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
     TurnStarted,
     TurnStream,
     TurnUpdate,
+    join_tones,
     split_sound_tags,
 )
 from fish_audio_suite_voice.capture.aec import EchoCanceller
@@ -70,8 +71,6 @@ _FORCE_WAIT_S: Final = 2.5
 # Real speech has its first word back well inside this. A knock or a run of taps has none, so
 # the turn is given up on instead of being streamed until the silence timer ends.
 _NO_WORDS_S: Final = 1.2
-# The most sounds a turn passes on to the model, as the batch recogniser's tone does.
-_TONE_MAX: Final = 3
 
 
 class _Turn:
@@ -95,7 +94,7 @@ class _Turn:
     def hear(self, raw: str) -> None:
         text, tone = split_sound_tags(raw)
         if tone:
-            self.tone = tuple(dict.fromkeys((*self.tone, *tone)))[:_TONE_MAX]
+            self.tone = join_tones(self.tone, tone)
         if text and text != self.text:
             self.text = text
             trace("stt.turn {}", text)
@@ -124,7 +123,7 @@ async def _read(stream: TurnStream, turn: _Turn) -> None:
                 text, tone = split_sound_tags(raw)
                 debug("stt.eager {!r} tone={}", text, tone)
                 if turn.on_eager is not None and text:
-                    turn.on_eager(text, tuple(dict.fromkeys((*turn.tone, *tone)))[:_TONE_MAX])
+                    turn.on_eager(text, join_tones(turn.tone, tone))
             case TurnDropped(nonuser=nonuser, text=text):
                 if nonuser:
                     dropped("nonuser", text or turn.text)

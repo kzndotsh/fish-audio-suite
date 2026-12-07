@@ -581,7 +581,7 @@ class FishRealtimeSession:
             the reply's end before a listen opened.
         """
         words, self._unread = " ".join(self._unread), []
-        return split_sound_tags(words)[0]
+        return words
 
     def judge(self) -> BargeJudge:
         """Return a judge for one reply, on this connection.
@@ -934,10 +934,11 @@ class FishRealtimeSession:
                 self._floor = index + 1
             return
         whole = self._stitch.heard(text) if open_turn else text
-        if message.get("user_turn") is not False and text:
-            self._heard.append(ContextLine("user", whole))
-        elif open_turn and self._stitch.carried:
-            self._heard.append(ContextLine("user", self._stitch.carried))
+        # The app tells Fish its lines back without sound tags, so they are compared without.
+        if message.get("user_turn") is not False and (words := split_sound_tags(whole)[0]):
+            self._heard.append(ContextLine("user", words))
+        elif open_turn and (carried := split_sound_tags(self._stitch.carried)[0]):
+            self._heard.append(ContextLine("user", carried))
 
     async def _keep_alive(self, socket: Any) -> None:
         while self._socket is socket:

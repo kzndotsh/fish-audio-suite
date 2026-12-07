@@ -166,13 +166,13 @@ def _sink_shape(ctx: DuplexContext) -> PlaybackSink:
     )
 
 
-async def _early_voice(ctx: DuplexContext) -> EagerVoice | None:
+async def _early_voice(ctx: DuplexContext, tone: tuple[str, ...]) -> EagerVoice | None:
     """Return the voice spoken early, if it answers the confirmed line. Drop it otherwise."""
     ahead = ctx.chat.speculation
     voice = ahead.voice if ahead is not None else None
     if ahead is None or not isinstance(voice, EagerVoice):
         return None
-    if ahead.matches(ctx.chat.history.last_user()):
+    if ahead.matches(ctx.chat.history.last_user(), tone):
         return voice
     voice.drop()
     await voice.settle()  # one Fish turn at a time: let it end before the reply's own
@@ -614,7 +614,7 @@ async def stream_turn(
     """
     c = ctx.config
     pipe = TokenPipe()
-    early = await _early_voice(ctx)
+    early = await _early_voice(ctx, heard.tone)
     judge, starting = _barge_judge(ctx)
     duck, mark = _duck_and_mark(ctx, early, judge)
     barge = BargeGate(
