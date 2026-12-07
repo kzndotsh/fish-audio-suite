@@ -107,7 +107,9 @@ def test_the_sink_plays_and_taps_the_ducked_audio(monkeypatch: pytest.MonkeyPatc
 
 
 def test_the_duck_depth_is_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert BargeTune().duck_db == 12.0
+    assert BargeTune().duck_db == 0.0  # off unless asked for
+    monkeypatch.setenv("FISH_VOICE_BARGE_DUCK_DB", "12")
+    assert BargeTune.from_env().duck_db == 12.0
     monkeypatch.setenv("FISH_VOICE_BARGE_DUCK_DB", "0")
     assert BargeTune.from_env().duck_db == 0.0
     with pytest.raises(ValueError, match="duck_db"):
