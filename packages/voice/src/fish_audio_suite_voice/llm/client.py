@@ -336,15 +336,34 @@ class _Backend:
         self._model_check = asyncio.create_task(check, name="llm-model-check")
         self._model_check.add_done_callback(done)
 
-    async def _model_checked(self) -> None:
-        """Wait for the model check, raising what it raised."""
+    async def _model_checked(self, cancel: asyncio.Event | None) -> bool:
+        """Wait for the model check, raising what it raised.
+
+        Returns
+        -------
+        bool
+            False when ``cancel`` was set first: the reply ends, and the check goes on
+            for the next one.
+        """
         check = self._model_check
         if check is None:
-            return
+            return True
         if not check.done():
             debug("llm.model_check still running: the reply waits for it")
-        # Shielded: a reply cancelled while it waits leaves the check running for the next.
-        await asyncio.shield(check)
+        stopped = asyncio.ensure_future(cancel.wait()) if cancel is not None else None
+        try:
+            # Never the check itself is cancelled here: the next reply needs its answer.
+            await asyncio.wait(
+                {check} | ({stopped} if stopped else set()), return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            if stopped is not None and not stopped.done():
+                stopped.cancel()
+        if not check.done():
+            debug("llm.model_check wait ended: the reply was cancelled")
+            return False
+        check.result()  # raises ChatUnusableError for a model that cannot be used
+        return True
 
     def keep_warm(self, http: httpx.AsyncClient) -> None:
         """Open the connection ``http`` sends on now, and keep it open while the session idles.
@@ -421,6 +440,7 @@ class _Backend:
         """Stream assistant text. See ``ChatBackend.stream``."""
         self._last_used = time.monotonic()
         return self._in_use(
+            cancel,
             llm_token_stream(
                 messages,
                 tune=self.tune,
@@ -429,7 +449,7 @@ class _Backend:
                 http=self._http,
                 session_id=self.session_id,
                 trace_id=trace_id,
-            )
+            ),
         )
 
     async def _join_warm_up(self) -> None:
@@ -448,11 +468,14 @@ class _Backend:
             pending.cancel()
             await asyncio.wait({pending})
 
-    async def _in_use(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
+    async def _in_use(
+        self, cancel: asyncio.Event | None, tokens: AsyncIterator[str]
+    ) -> AsyncIterator[str]:
         """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
         self._streaming += 1
         try:
-            await self._model_checked()
+            if not await self._model_checked(cancel):
+                return
             await self._join_warm_up()
             async for token in tokens:
                 yield token

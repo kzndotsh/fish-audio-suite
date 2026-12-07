@@ -643,3 +643,33 @@ def test_the_openrouter_backend_opens_before_its_model_lookup_ends(
         # Closing cancelled the lookup still waiting: nothing is left running.
 
     asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_a_reply_cancelled_while_the_check_runs_ends_and_leaves_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        checked = asyncio.Event()
+
+        async def check() -> None:
+            await checked.wait()
+
+        backend.check_model(check())
+        cancel = asyncio.Event()
+        reading = asyncio.create_task(
+            _collect(backend.stream([{"role": "user", "content": "hi"}], cancel=cancel))
+        )
+        await asyncio.sleep(0.05)
+        cancel.set()  # the user quits while the slow lookup is still out
+        assert await asyncio.wait_for(reading, 1) == []  # the reply ends at once
+        checked.set()
+        assert await _read(backend) == ["ok"]  # the check finished for the next reply
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+async def _collect(tokens: AsyncIterator[str]) -> list[str]:
+    return [token async for token in tokens]
