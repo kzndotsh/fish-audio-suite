@@ -106,6 +106,20 @@ def test_the_sink_plays_and_taps_the_ducked_audio(monkeypatch: pytest.MonkeyPatc
     assert b"".join(tapped) == played
 
 
+def test_the_sink_fades_at_its_own_sample_rate(monkeypatch: pytest.MonkeyPatch) -> None:
+    duck = Duck(12.0)
+    duck.lower()  # not settled: the fade happens inside the sink's writes
+    stream = FakeOutputStream()
+    sink = open_sounddevice_sink(monkeypatch, stream, duck=duck)
+    rate = sink.sample_rate
+    sink.write(_pcm(10000, int(rate * 0.3)))
+    played = _samples(b"".join(stream.written)).astype(int)
+    low = 10000 * 10 ** (-12 / 20)
+    reached = int(np.argmax(played <= low + 1))
+    # All the way down 0.15 s in, at the sink's rate; a wrong rate would land far off.
+    assert reached == pytest.approx(rate * 0.15, abs=rate * 0.005)
+
+
 def test_the_duck_depth_is_read_and_checked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert BargeTune().duck_db == 0.0  # off unless asked for
     monkeypatch.setenv("FISH_VOICE_BARGE_DUCK_DB", "12")
