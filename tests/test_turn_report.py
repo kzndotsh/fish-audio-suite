@@ -75,7 +75,7 @@ def test_turn_gap_is_the_median_and_the_nearest_rank_p90(
     log = _log(tmp_path / "six.jsonl", _settings("fish-realtime", 0.3), *turns)
     assert main([str(log)]) == 0
     row = next(line for line in capsys.readouterr().out.splitlines() if "stt=" in line)
-    assert "| 6 | 3.50s | 6.00s |" in row  # median of six, and p90 is the slowest of six
+    assert "| 6 | 3.50s | 6.00s | 1.00-6.00s |" in row  # median, p90 (the slowest of six), range
 
 
 def test_no_logs_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

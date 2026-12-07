@@ -6,8 +6,8 @@ sessions by the settings their `session.settings` line records (recogniser, earl
 turn and early speech, cooldown, bleed delays, whether echo cancellation loaded, barge
 judge, TTS model and streaming, output latency), and prints one row per group:
 
-- turns, and the turn gap (`e2e`: from your last word until the reply is heard), median
-  and nearest-rank p90;
+- turns, and the turn gap (`e2e`: from your last word until the reply is heard), median,
+  nearest-rank p90 and range;
 - the end-of-turn delay (`eou_delay`: last word until the turn was confirmed), p50;
 - the model's time to first token after the turn was confirmed (`llm_ttft`), p50;
 - barge-in: how often the gate tripped, how many trips the judge took for a turn, and
@@ -131,6 +131,10 @@ def _pct(values: Sequence[float], fraction: float) -> str:
     return f"{ordered[index] / 1000:.2f}s"
 
 
+def _range(values: Sequence[float]) -> str:
+    return f"{min(values) / 1000:.2f}-{max(values) / 1000:.2f}s" if values else "-"
+
+
 def _median(values: Sequence[float]) -> str:
     return f"{statistics.median(values) / 1000:.2f}s" if values else "-"
 
@@ -144,6 +148,7 @@ def _row(label: str, sessions: Iterable[Session]) -> list[str]:
         str(len(e2e)),
         _median(e2e),
         _pct(e2e, 0.9),
+        _range(e2e),
         _median([v for s in group for v in s.eou]),
         _median([v for s in group for v in s.ttft]),
         str(sum(s.trips for s in group)),
@@ -158,6 +163,7 @@ HEADER = [
     "turns",
     "turn gap p50",
     "p90",
+    "range",
     "eou p50",
     "ttft p50",
     "barge trips",

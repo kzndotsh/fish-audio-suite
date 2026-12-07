@@ -197,7 +197,7 @@ the `.jsonl` logs that `FISH_VOICE_LOG_DIR` writes beside each `.log`, groups th
 by the settings their `session.settings` line records (recogniser, early end of turn and
 early speech, whether echo cancellation loaded, cooldown, bleed delays, barge judge, TTS
 model and streaming, output latency), and prints one row per group: the turn gap (last
-word to the reply being heard) as a median and a nearest-rank p90, the end-of-turn delay,
+word to the reply being heard) as a median, a nearest-rank p90 and its range, the end-of-turn delay,
 the model's time to first token, and barge-in trips, with how many the judge took for a
 turn and how many it let the reply go on.
 
