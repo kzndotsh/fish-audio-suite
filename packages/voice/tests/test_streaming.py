@@ -587,11 +587,32 @@ def test_an_early_end_of_turn_and_a_resumed_turn_are_passed_on_as_they_happen() 
     result = _run(
         fake,
         _mic(6),
-        on_eager=lambda text: told.append(f"eager {text}"),
+        on_eager=lambda text, _tone: told.append(f"eager {text}"),
         on_resumed=lambda: told.append("resumed"),
     )
     assert isinstance(result, Transcript)
     assert told == ["eager so I was", "resumed", "eager so I was saying"]
+
+
+def test_sound_tags_become_the_turns_tone_and_never_its_words() -> None:
+    eager: list[tuple[str, tuple[str, ...]]] = []
+    script = {
+        CHUNK: [EagerTurnEnd("[laughs] you did not")],
+        CHUNK * 2: [TurnEnded("[laughs] you did not [sighs]", 0.9, "model")],
+    }
+    fake = _FakeStream(lambda total: script.get(total, []))
+    result = _run(fake, _mic(6), on_eager=lambda text, tone: eager.append((text, tone)))
+    assert isinstance(result, Transcript)
+    assert result.text == "you did not"
+    assert result.tone == ("laughs", "sighs")
+    assert eager == [("you did not", ("laughs",))]  # the early reply hears the laugh too
+
+
+def test_a_turn_that_is_only_a_sound_is_not_answered() -> None:
+    fake = _FakeStream(
+        lambda total: [TurnEnded("[laughter]", 0.9, "model")] if total >= CHUNK else []
+    )
+    assert _run(fake, _mic(3)) == NoTurn("noise")
 
 
 def test_a_short_barge_in_clip_counts_as_speech_in_full_and_is_not_dropped_as_noise() -> None:

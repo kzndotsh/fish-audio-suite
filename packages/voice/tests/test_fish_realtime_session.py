@@ -154,6 +154,25 @@ def test_a_turn_reuses_the_connection_and_fish_is_told_only_what_it_lacks() -> N
     assert fish.last.closed
 
 
+def test_a_turn_heard_with_a_sound_tag_still_reuses_the_connection() -> None:
+    fish = _Fish()
+    chat: list[ContextLine] = []
+
+    async def run() -> None:
+        session = _session(fish, lambda: list(chat))
+        await _committed_turn(session, fish, 0, "[laughs] hi there")
+        # The app keeps the words without the tag, which is what Fish is compared against.
+        chat.extend([ContextLine("user", "hi there"), ContextLine("assistant", "Hello!")])
+        await _committed_turn(session, fish, 1, "how are you")
+        await session.close()
+
+    asyncio.run(run())
+    assert len(fish.sockets) == 1
+    assert {"type": "context_add", "items": [{"role": "assistant", "text": "Hello!"}]} in (
+        fish.last.sent
+    )
+
+
 def test_a_turn_fish_did_not_commit_closes_the_connection_and_the_next_opens_a_new_one() -> None:
     fish = _Fish()
 
@@ -855,9 +874,10 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         session = _session(fish, list)
         await _committed_turn(session, fish, 0, "hi")
         await session.begin_reply()
-        # Speech over the reply that never tripped barge-in: no turn is open to read it.
+        # Speech over the reply that never tripped barge-in: no turn is open to read it. Its
+        # sound tag is not words.
         fish.last.feed("speech_start", turn_index=1)
-        fish.last.feed("committed", turn_index=1, text="wait, one thing", reason="eot")
+        fish.last.feed("committed", turn_index=1, text="[laughs] wait, one thing", reason="eot")
         # A late repeat of the turn already answered is not new.
         fish.last.feed("committed", turn_index=0, text="hi", reason="eot")
         # Nor is a turn Fish says was not the user's.
@@ -876,7 +896,7 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
     seen: list[Event] = []
     stop = EVENTS.subscribe(seen.append)
     try:
-        assert asyncio.run(run()) == ("wait, one thing", "")
+        assert asyncio.run(run()) == ("[laughs] wait, one thing", "")
     finally:
         stop()
     assert [event for event in seen if isinstance(event, Dropped)] == [

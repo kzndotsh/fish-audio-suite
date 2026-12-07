@@ -22,9 +22,9 @@ def test_transcripts_match_ignoring_case_and_spacing_but_not_words() -> None:
         blank = Speculation(FakeBackend(), ASKED, "")
         try:
             return (
-                spoken.matches("hello there."),
-                spoken.matches("hello there you"),
-                blank.matches(""),
+                spoken.matches("hello there.", ()),
+                spoken.matches("hello there you", ()),
+                blank.matches("", ()),
             )
         finally:
             spoken.cancel()
@@ -153,6 +153,19 @@ def test_when_the_words_changed_the_reply_is_asked_for_again() -> None:
     reply, calls = asyncio.run(run())
     assert reply == "Fresh reply."
     assert calls == ["model asked", "model asked"]  # the guess, then the real one
+
+
+def test_a_reply_written_without_the_tone_the_turn_was_heard_with_is_asked_for_again() -> None:
+    async def run() -> list[str]:
+        ctx, calls = _ctx_with("Why the sigh?", "hello there")
+        ctx.chat.speculation = Speculation(ctx.chat.backend, ctx.chat.messages(), "hello there")
+        await asyncio.sleep(0.01)
+        await collect_reply(
+            ctx.chat, llm_cancel=asyncio.Event(), trace_id=None, started=0.0, tone=("sighs",)
+        )
+        return calls
+
+    assert asyncio.run(run()) == ["model asked", "model asked"]  # the guess, then with the tone
 
 
 def test_a_reply_written_after_an_unanswered_line_is_still_used() -> None:

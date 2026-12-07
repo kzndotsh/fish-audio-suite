@@ -91,7 +91,9 @@ _CHECKS: Final[tuple[Callable[[VoiceCliConfig], str | None], ...]] = (
     lambda c: duplex_playback_problem(c.playback),
     lambda c: vad_problem(c.listen.vad_engine, c.listen.vad_aggressiveness),
     lambda c: recogniser_problem(
-        RecogniserSettings(c.stt, fish_key=c.fish_api_key, fish_base=c.fish_base)
+        RecogniserSettings(
+            c.stt, fish_key=c.fish_api_key, fish_base=c.fish_base, sound_tags=c.hear_tone
+        )
     ),
 )
 

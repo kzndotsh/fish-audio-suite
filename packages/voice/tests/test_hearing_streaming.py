@@ -368,3 +368,23 @@ def test_kept_words_alone_are_the_turn_when_the_listen_hears_only_noise(
     _stream_returns(monkeypatch, NoTurn("noise"))
     ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedLateUnread("hold on"))
     assert asyncio.run(hear_line(ctx, "")).text == "hold on"
+
+
+def test_a_sound_heard_over_the_reply_is_the_turns_tone_not_its_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stream_returns(monkeypatch, _turn())
+    alone = replace(
+        _ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("[laughs] wait, one thing")
+    )
+    heard = asyncio.run(hear_line(alone, ""))
+    assert (heard.text, heard.tone) == ("wait, one thing", ("laughs",))
+    _stream_returns(monkeypatch, replace(_turn("what is the weather"), tone=("sighs",)))
+    before = replace(
+        _ctx(provider="fish-realtime"), stt_turns=_SharedLateUnread("[laughs] hold on")
+    )
+    heard = asyncio.run(hear_line(before, ""))
+    assert (heard.text, heard.tone) == ("hold on what is the weather", ("laughs", "sighs"))
+    # A sound alone over the reply is no turn: the listen goes on as usual.
+    only = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("[laughs]"))
+    assert asyncio.run(hear_line(only, "")).text == "what is the weather"

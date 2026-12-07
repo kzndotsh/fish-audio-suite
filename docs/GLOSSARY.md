@@ -52,7 +52,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **Speculation lead** | How long before the confirmed transcript a speculative reply that was used had started: its head start. It is not the latency saved, which also depends on when its first token was ready. `speculation_lead` on the `turn timing` line |
 | **Spoken so far** | The part of a reply that was actually heard, estimated from bytes played. Only this goes into history when a reply fails partway or quit cuts it off; a barge-in keeps the whole reply. Estimated in `tts.played_text` |
 | **SSE** | Server-Sent Events: the streaming format OpenAI-compatible chat servers use to send tokens as they are generated |
-| **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
+| **Tone hint** | A short note, in round brackets and for one request only, telling the model how the user sounded (`laughter`, `tired`), from the marks Fish ASR or Fish realtime puts in its text (`FISH_VOICE_HEAR_TONE`, experimental). Never saved, never spoken |
 | **TTFA / TTFT** | Time to first audio from Fish; time to first token from the LLM (`ttft` in the turn summary) |
 | **TTS loop** | The one asyncio event loop, on its own `fish-tts` thread, that every Fish TTS turn runs on, so the socket a turn leaves open is usable by the next (`run_on_tts_loop`) |
 | **Turn** | One user line and the bot's reply |

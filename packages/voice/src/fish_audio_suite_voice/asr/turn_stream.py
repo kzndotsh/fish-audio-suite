@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import re
 import ssl
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Protocol
 
-from fish_audio_suite_kit import SuiteDefaults
+from fish_audio_suite_kit import SuiteDefaults, asr_tone
 from fish_audio_suite_voice.config.tune import SttTune
 
 __all__ = [
@@ -43,6 +44,8 @@ __all__ = [
     "TurnStream",
     "TurnUpdate",
     "is_closed",
+    "join_tones",
+    "split_sound_tags",
     "tls_context",
     "websockets_connect",
 ]
@@ -306,11 +309,15 @@ class RecogniserSettings:
         The Fish API key, for a recogniser on the Fish account.
     fish_base : str
         The Fish API base, for a recogniser on the Fish account.
+    sound_tags : bool
+        Ask the recogniser to mark sounds in the text (``[laughter]``), so the tone of the
+        voice can reach the model (``FISH_VOICE_HEAR_TONE``).
     """
 
     stt: SttTune
     fish_key: str = field(default="", repr=False)
     fish_base: str = SuiteDefaults().fish_base
+    sound_tags: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,3 +540,57 @@ class SocketStream:
         with contextlib.suppress(Exception):  # it may be closed already
             await socket.send(self._goodbye)
         await socket.close()
+
+
+# A sound tag in any of the three kinds of brackets Fish uses, as its realtime docs give it.
+# A bracketed number or range (``[1-2]``) is not a sound and stays, as ``asr_tone`` skips it.
+_NOT_A_NUMBER: Final = r"(?!\s*\d+(?:\s*[-\u2013]\s*\d+)?\s*[\]\uFF3D\u3011])"
+_SOUND_TAG: Final = re.compile(
+    rf"\[{_NOT_A_NUMBER}[^\[\]]*\]"
+    rf"|\uFF3B{_NOT_A_NUMBER}[^\uFF3B\uFF3D]*\uFF3D"
+    rf"|\u3010{_NOT_A_NUMBER}[^\u3010\u3011]*\u3011"
+)
+_TO_SQUARE: Final = str.maketrans({"\uff3b": "[", "\uff3d": "]", "\u3010": "[", "\u3011": "]"})
+
+
+# The most sounds a turn passes on to the model, as the batch recogniser's tone does.
+_TONE_MAX: Final = 3
+
+
+def join_tones(*tones: tuple[str, ...]) -> tuple[str, ...]:
+    """Join the tones of parts of one turn, in order, each once, at most three.
+
+    Examples
+    --------
+    >>> join_tones(("laughs",), ("sighs", "laughs"), ("coughs", "hums"))
+    ('laughs', 'sighs', 'coughs')
+    """
+    return tuple(dict.fromkeys(name for tone in tones for name in tone))[:_TONE_MAX]
+
+
+def split_sound_tags(text: str) -> tuple[str, tuple[str, ...]]:
+    """Split a recogniser's text into its words and the sounds it marked.
+
+    Parameters
+    ----------
+    text : str
+        Text that may hold sound tags such as ``[laughter]``.
+
+    Returns
+    -------
+    tuple of (str, tuple of str)
+        The words, with every tag removed and the spaces collapsed, and the tone the tags
+        name (``asr_tone``: at most three short plain ones, lowercased). A text that is
+        only tags has no words.
+
+    Examples
+    --------
+    >>> split_sound_tags("[laughs] Oh, stop it. [sighs]")
+    ('Oh, stop it.', ('laughs', 'sighs'))
+    >>> split_sound_tags("pick [1-2] [laughs]")
+    ('pick [1-2]', ('laughs',))
+    >>> split_sound_tags("no tags here")
+    ('no tags here', ())
+    """
+    words = " ".join(_SOUND_TAG.sub(" ", text).split())
+    return words, asr_tone(text.translate(_TO_SQUARE))

@@ -88,6 +88,8 @@ def test_the_settings_ask_fish_to_end_turns_and_send_drafts_of_plain_text() -> N
     }
     eager = realtime_config(sample_rate=16000, eager=True)
     assert eager["turn_detection"] == {"mode": "auto", "eager": True}
+    tagged = realtime_config(sample_rate=16000, sound_tags=True)
+    assert tagged["results"]["tag_audio_events"] is True  # pyright: ignore[reportIndexIssue]
 
 
 def test_each_turn_message_is_read_into_what_it_means() -> None:
