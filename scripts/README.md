@@ -189,3 +189,25 @@ The WAV is the raw mic. A useful take is ten seconds of typing, ten of talking, 
 typing while you talk. The gate runs as if the bot were silent, with no echo
 cancellation and the default barge-in settings (`FISH_VOICE_BARGE_*` are not read). Silero needs the `silero` extra. On NixOS, set
 `LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH` first.
+
+## turn_report.py
+
+Compares how fast turns hand off across sessions run under different settings. It reads
+the `.jsonl` logs that `FISH_VOICE_LOG_DIR` writes beside each `.log`, groups the sessions
+by the settings their `session.settings` line records (recogniser, early end of turn and
+early speech, whether echo cancellation loaded, cooldown, bleed delays, barge judge, TTS
+model and streaming, output latency), and prints one row per group: the turn gap (last
+word to the reply being heard) as a median, a nearest-rank p90 and its range, the end-of-turn delay,
+the model's time to first token, and barge-in trips, with how many the judge took for a
+turn and how many it let the reply go on.
+
+It reads files only. With no paths it reads `logs/*.jsonl` under the repository root, not
+`FISH_VOICE_LOG_DIR`. For logs in another folder, pass their paths.
+
+```bash
+uv run python scripts/turn_report.py    # logs/*.jsonl in the repo root
+```
+
+```bash
+uv run python scripts/turn_report.py logs/fish-voice-2026120*.jsonl --sessions
+```

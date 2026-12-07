@@ -35,7 +35,7 @@ __all__ = [
 
 # key=value, the value up to a space, a comma or a closing bracket.
 _PAIR: Final = re.compile(r"(?<![\w.])([a-z][\w.]*)=([^\s,\]\)]+)")
-_NUMBER: Final = re.compile(r"^(-?\d+(?:\.\d+)?)(ms|s|MB|kB|%|chars)?$")
+_NUMBER: Final = re.compile(r"^(-?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(ms|s|MB|kB|%|chars)?$")
 _UNIT_KEY: Final = {
     "ms": "_ms",
     "s": "_s",
@@ -66,6 +66,8 @@ def line_fields(text: str) -> dict[str, Any]:
     --------
     >>> line_fields("cpu=12% over 5.0s rss=210MB threads=9 reason=eot ok=True")
     {'cpu_pct': 12, 'rss_mb': 210, 'threads': 9, 'reason': 'eot', 'ok': True}
+    >>> line_fields("cooldown=1e-05s")
+    {'cooldown_s': 1e-05}
     """
     fields: dict[str, Any] = {}
     for key, raw in _PAIR.findall(text):
@@ -74,7 +76,7 @@ def line_fields(text: str) -> dict[str, Any]:
         if number:
             digits, unit = number.groups()
             name = key + _UNIT_KEY.get(unit or "", "")
-            value = float(digits) if "." in digits else int(digits)
+            value = int(digits) if digits.lstrip("-").isdigit() else float(digits)
         else:
             name = key
             if value.lower() in _WORDS:

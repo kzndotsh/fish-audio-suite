@@ -65,6 +65,13 @@ def test_numbers_keep_their_unit_in_the_key_and_words_stay_text() -> None:
     }
 
 
+def test_a_number_in_exponent_form_is_still_a_number() -> None:
+    assert line_fields("cooldown=1e-05s bleed_delay=0.9s") == {
+        "cooldown_s": 1e-05,
+        "bleed_delay_s": 0.9,
+    }
+
+
 def test_turn_metrics_use_the_names_voice_frameworks_use() -> None:
     snapshot = LatencySnapshot(
         asr_ms=800,
