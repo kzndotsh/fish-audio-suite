@@ -375,9 +375,9 @@ What happens, and what leaves your machine:
   closes it too, so nothing Fish says about that turn reaches the next.
 - `FISH_VOICE_BARGE_JUDGE=fish` lets Fish judge speech over a reply. Fish is told the reply is
   playing and hears the echo-cancelled mic all through it. When barge-in trips, the reply keeps
-  playing for up to `FISH_VOICE_BARGE_JUDGE_WAIT` seconds (1) while Fish decides, turned down by
-  `FISH_VOICE_BARGE_DUCK_DB` (12 dB; on the sound card sink, and not at 0) so you hear you were
-  noticed: an
+  playing for up to `FISH_VOICE_BARGE_JUDGE_WAIT` seconds (1) while Fish decides, at full volume
+  unless `FISH_VOICE_BARGE_DUCK_DB` turns it down (off by default; on the sound card sink) so you
+  hear you were noticed: an
   acknowledgement such as "mm-hmm" or "right" lets it go on without a stop, and you taking the
   turn stops it as usual. No word from Fish in time lets it go on too, so typing or a knock does
   not cut it off, and if you keep talking the gate trips again and Fish calls it your turn. This sends audio Fish would
@@ -646,7 +646,7 @@ Listen and interrupt. Times are approximate at 30 ms frames.
 | `FISH_VOICE_BARGE_PLAYING_GAIN` | `2.2` | Floor multiplier while the speaker plays and AEC is off. At least 1 |
 | `FISH_VOICE_BARGE_JUDGE` | `local` | `fish` lets Fish's realtime recogniser decide whether speech over a reply was an "mm-hmm" (the reply goes on) or you taking the turn (it stops). Needs `FISH_VOICE_STT=fish-realtime`, else `local` is used with a warning. It sends the echo-cancelled mic to Fish for the whole of every reply. See [Fish realtime](#streaming-speech-recognition-fish-realtime) |
 | `FISH_VOICE_BARGE_JUDGE_WAIT` | `1.0` | With `FISH_VOICE_BARGE_JUDGE=fish`, the longest the reply keeps playing after barge-in trips while Fish decides; with no word from Fish by then it goes on. 0.2 to 3 |
-| `FISH_VOICE_BARGE_DUCK_DB` | `12` | With `FISH_VOICE_BARGE_JUDGE=fish`, how far the reply's volume drops while Fish decides, in dB; an acknowledgement, or no word in time, brings it back; 0 is off. Sound card playback only. 0 to 40 |
+| `FISH_VOICE_BARGE_DUCK_DB` | `0` (off) | With `FISH_VOICE_BARGE_JUDGE=fish`, how far the reply's volume drops while Fish decides, in dB; an acknowledgement, or no word in time, brings it back; 0 is off. Sound card playback only. 0 to 40 |
 | `FISH_VOICE_DEBUG` | off | `1` or `--debug` logs events. `2`, `trace` or `--trace` adds mic heartbeats, raw audio events, HTTP lines and each raw chat event (`llm event`) |
 | `FISH_VOICE_SAVE_CHATS` | on | Save each chat to a file, so `--resume` can go on with it. `0` saves nothing. See [Saved chats](#saved-chats) |
 | `FISH_VOICE_CHAT_DIR` | unset: `$XDG_DATA_HOME/fish-audio-suite/chats` | The folder chats are saved in and `--resume` looks in. Unset, it is under `XDG_DATA_HOME`, or `~/.local/share/fish-audio-suite/chats` when that is unset or not an absolute path. Made readable only by you |

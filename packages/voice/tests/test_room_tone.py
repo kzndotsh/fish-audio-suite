@@ -380,6 +380,7 @@ def test_a_ducked_reply_leaves_the_bed_at_its_level() -> None:
     bed = _rms(_pcm(stream.pull_s(0.2)))
     duck = Duck(12.0)
     duck.lower()
+    duck.apply(np.zeros(44100, dtype=np.int16).tobytes(), 44100)  # finish the fade
     sink = SounddeviceSink(line=line, duck=duck)
     sink.start()
     sink.write((np.ones(4410) * 8000).astype(np.int16).tobytes())

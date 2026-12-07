@@ -140,7 +140,7 @@ _JUDGE_WAIT_LO: Final = 0.2
 _JUDGE_WAIT_HI: Final = 3.0
 # How far a reply's volume drops while Fish judges speech over it, so the user hears they
 # were noticed at once. Fish's own voice agent guide ducks the same way. 0 is off.
-DEFAULT_BARGE_DUCK_DB: Final = 12.0
+DEFAULT_BARGE_DUCK_DB: Final = 0.0  # off: the reply plays on at full volume
 _DUCK_DB_HI: Final = 40.0
 _NO_WAIT_S: Final = 0.0
 
@@ -374,7 +374,7 @@ class BargeTune:
         Fish by then the reply goes on, and the gate watches again. 0.2 to 3.
     duck_db : float
         With ``judge="fish"``, how far the reply's volume drops while Fish decides, in dB.
-        An acknowledgement, or no word in time, brings it back. 0 (off) to 40.
+        An acknowledgement, or no word in time, brings it back. 0 (off, the default) to 40.
 
     Raises
     ------
