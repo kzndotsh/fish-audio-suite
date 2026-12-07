@@ -45,6 +45,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
     TurnStarted,
     TurnStream,
     TurnUpdate,
+    split_sound_tags,
 )
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.listen import mic_failure, stream_utterance, voice_needed
@@ -69,6 +70,8 @@ _FORCE_WAIT_S: Final = 2.5
 # Real speech has its first word back well inside this. A knock or a run of taps has none, so
 # the turn is given up on instead of being streamed until the silence timer ends.
 _NO_WORDS_S: Final = 1.2
+# The most sounds a turn passes on to the model, as the batch recogniser's tone does.
+_TONE_MAX: Final = 3
 
 
 class _Turn:
@@ -85,10 +88,14 @@ class _Turn:
         self.who = who  # the recogniser's name, for the log
         self.audio = bytearray()  # the same audio, kept only when it is to be saved
         self.keep = False
-        self.on_eager: Callable[[str], None] | None = None
+        self.on_eager: Callable[[str, tuple[str, ...]], None] | None = None
+        self.tone: tuple[str, ...] = ()  # the sounds the recogniser marked (``[laughter]``)
         self.on_resumed: Callable[[], None] | None = None
 
-    def hear(self, text: str) -> None:
+    def hear(self, raw: str) -> None:
+        text, tone = split_sound_tags(raw)
+        if tone:
+            self.tone = tuple(dict.fromkeys((*self.tone, *tone)))[:_TONE_MAX]
         if text and text != self.text:
             self.text = text
             trace("stt.turn {}", text)
@@ -108,10 +115,11 @@ async def _read(stream: TurnStream, turn: _Turn) -> None:
                 turn.hear(text)
                 turn.ended = True
                 return
-            case EagerTurnEnd(text=text):
-                debug("stt.eager {!r}", text)
-                if turn.on_eager is not None and text.strip():
-                    turn.on_eager(text)
+            case EagerTurnEnd(text=raw):
+                text, tone = split_sound_tags(raw)
+                debug("stt.eager {!r} tone={}", text, tone)
+                if turn.on_eager is not None and text:
+                    turn.on_eager(text, tuple(dict.fromkeys((*turn.tone, *tone)))[:_TONE_MAX])
             case TurnDropped(nonuser=nonuser, text=text):
                 if nonuser:
                     dropped("nonuser", text or turn.text)
@@ -450,6 +458,7 @@ def _outcome(turn: _Turn, *, local_end: bool, reader_done: bool) -> Transcript |
         # at the last voiced audio, so the turn gap adds nothing before it.
         end_wait_ms=0.0,
         trace_id=trace_id_of(make_traceparent()),
+        tone=turn.tone,
     )
 
 
@@ -464,7 +473,7 @@ async def stream_turn(
     carried: BargeIn | None = None,
     make_stream: Callable[[str, str], TurnStream] | None = None,
     listen_fn: Callable[..., bool] = stream_utterance,
-    on_eager: Callable[[str], None] | None = None,
+    on_eager: Callable[[str, tuple[str, ...]], None] | None = None,
     on_resumed: Callable[[], None] | None = None,
     held: Callable[[], bool] = never,
 ) -> Transcript | NoTurn | StreamFallback:
@@ -493,7 +502,8 @@ async def stream_turn(
     listen_fn : Callable, optional
         Gates the mic and passes frames on, as ``stream_utterance`` does. A fake in tests.
     on_eager : Callable, optional
-        Called with the words so far when the recogniser thinks the turn is probably over.
+        Called with the words so far, and the tone the recogniser marked in them, when it
+        thinks the turn is probably over.
         Needs ``SttTune.eager_eot_threshold`` to be set.
     on_resumed : Callable, optional
         Called when the speaker carried on after that.

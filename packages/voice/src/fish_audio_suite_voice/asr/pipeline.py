@@ -166,7 +166,10 @@ def _with_unread(held: str, outcome: Transcript | NoTurn) -> tuple[Transcript | 
 
 def _recogniser_settings(ctx: DuplexContext) -> RecogniserSettings:
     return RecogniserSettings(
-        ctx.config.stt, fish_key=ctx.config.fish_api_key, fish_base=ctx.config.fish_base
+        ctx.config.stt,
+        fish_key=ctx.config.fish_api_key,
+        fish_base=ctx.config.fish_base,
+        sound_tags=ctx.config.hear_tone,
     )
 
 

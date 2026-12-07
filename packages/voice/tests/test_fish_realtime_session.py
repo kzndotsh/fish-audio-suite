@@ -855,9 +855,10 @@ def test_words_fish_commits_over_a_reply_are_kept_for_the_next_listen() -> None:
         session = _session(fish, list)
         await _committed_turn(session, fish, 0, "hi")
         await session.begin_reply()
-        # Speech over the reply that never tripped barge-in: no turn is open to read it.
+        # Speech over the reply that never tripped barge-in: no turn is open to read it. Its
+        # sound tag is not words.
         fish.last.feed("speech_start", turn_index=1)
-        fish.last.feed("committed", turn_index=1, text="wait, one thing", reason="eot")
+        fish.last.feed("committed", turn_index=1, text="[laughs] wait, one thing", reason="eot")
         # A late repeat of the turn already answered is not new.
         fish.last.feed("committed", turn_index=0, text="hi", reason="eot")
         # Nor is a turn Fish says was not the user's.

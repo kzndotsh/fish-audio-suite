@@ -155,6 +155,19 @@ def test_when_the_words_changed_the_reply_is_asked_for_again() -> None:
     assert calls == ["model asked", "model asked"]  # the guess, then the real one
 
 
+def test_a_reply_written_without_the_tone_the_turn_was_heard_with_is_asked_for_again() -> None:
+    async def run() -> list[str]:
+        ctx, calls = _ctx_with("Why the sigh?", "hello there")
+        ctx.chat.speculation = Speculation(ctx.chat.backend, ctx.chat.messages(), "hello there")
+        await asyncio.sleep(0.01)
+        await collect_reply(
+            ctx.chat, llm_cancel=asyncio.Event(), trace_id=None, started=0.0, tone=("sighs",)
+        )
+        return calls
+
+    assert asyncio.run(run()) == ["model asked", "model asked"]  # the guess, then with the tone
+
+
 def test_a_reply_written_after_an_unanswered_line_is_still_used() -> None:
     async def run() -> tuple[str, list[str]]:
         ctx, calls = _ctx_with("Nine in the evening.", "What time is it")

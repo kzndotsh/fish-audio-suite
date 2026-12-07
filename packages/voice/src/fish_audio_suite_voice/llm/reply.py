@@ -78,6 +78,7 @@ def start_speculation(
     chat: Chat,
     text: str,
     *,
+    tone: tuple[str, ...] = (),
     on_token: Callable[[str], None] | None = None,
     on_end: Callable[[], None] | None = None,
 ) -> None:
@@ -90,6 +91,8 @@ def start_speculation(
         turn is confirmed.
     text : str
         The words so far.
+    tone : tuple of str, optional
+        How the voice sounded so far, given to the model as the confirmed turn's would be.
     on_token : Callable or None, optional
         Also given each token of the early reply, such as to speak it early.
     on_end : Callable or None, optional
@@ -98,8 +101,8 @@ def start_speculation(
     Notes
     -----
     The request is built the way the reply's own is, from a copy of the conversation with
-    the line added. A streaming recogniser hears no tone, so there is no tone hint, and the
-    turn's trace id does not exist yet. The reply is tagged with the user's whole last
+    the line added, and the tone hint when there is one. The turn's trace id does not
+    exist yet. The reply is tagged with the user's whole last
     message, which joins ``text`` to an earlier line that got no reply, because that is
     what the confirmed turn is checked against.
     """
@@ -108,14 +111,15 @@ def start_speculation(
     asked.add_user_line(text)
     chat.speculation = Speculation(
         chat.backend,
-        chat.view.messages(asked),
+        chat.view.messages(asked, tone),
         asked.last_user(),
         on_token=on_token,
         on_end=on_end,
+        tone=tone,
     )
 
 
-def start_reply_early(ctx: DuplexContext, text: str) -> None:
+def start_reply_early(ctx: DuplexContext, text: str, tone: tuple[str, ...] = ()) -> None:
     """Start the reply at the recogniser's early end of turn, and its voice with ``eager_tts``.
 
     Parameters
@@ -124,6 +128,8 @@ def start_reply_early(ctx: DuplexContext, text: str) -> None:
         Session state.
     text : str
         The words so far.
+    tone : tuple of str, optional
+        How the voice sounded so far (``FISH_VOICE_HEAR_TONE``).
 
     Notes
     -----
@@ -131,10 +137,10 @@ def start_reply_early(ctx: DuplexContext, text: str) -> None:
     ``stream_turn`` can take it over.
     """
     if not (ctx.config.stt.eager_tts and ctx.config.stream_tts):
-        start_speculation(ctx.chat, text)
+        start_speculation(ctx.chat, text, tone=tone)
         return
     pipe = TokenPipe()
-    start_speculation(ctx.chat, text, on_token=pipe.push, on_end=pipe.close)
+    start_speculation(ctx.chat, text, tone=tone, on_token=pipe.push, on_end=pipe.close)
     ahead = ctx.chat.speculation
     if ahead is None:
         return
@@ -196,7 +202,7 @@ def _tokens_for(
     """Return the reply's tokens: the one already being written if it answers this line."""
     ahead, chat.speculation = chat.speculation, None
     chat.speculation_lead_ms = None
-    if ahead is not None and ahead.matches(chat.history.last_user()):
+    if ahead is not None and ahead.matches(chat.history.last_user(), tone):
         chat.speculation_lead_ms = elapsed_ms(ahead.started)
         debug(
             "llm.speculate hit, the reply was already being written ({:.0f}ms ahead)",

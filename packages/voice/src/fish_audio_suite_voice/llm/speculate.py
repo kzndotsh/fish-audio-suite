@@ -43,6 +43,8 @@ class Speculation:
         The chat so far, with ``text`` already added as the user's last line.
     text : str
         The words the reply answers.
+    tone : tuple of str, optional
+        How the voice sounded, which the request was built with.
     on_token : Callable or None, optional
         Also given each token as it arrives, such as to speak the reply early.
     on_end : Callable or None, optional
@@ -64,8 +66,10 @@ class Speculation:
         *,
         on_token: Callable[[str], None] | None = None,
         on_end: Callable[[], None] | None = None,
+        tone: tuple[str, ...] = (),
     ) -> None:
         self.text: str = text
+        self.tone: tuple[str, ...] = tone
         self.started: float = time.perf_counter()
         self.voice: EarlyVoice | None = None
         self._on_token = on_token
@@ -98,9 +102,13 @@ class Speculation:
         if self.voice is not None:
             self.voice.drop()
 
-    def matches(self, text: str) -> bool:
-        """Say whether this reply answers ``text``: the same words, whatever the case or stops."""
-        return is_same_utterance(text, self.text)
+    def matches(self, text: str, tone: tuple[str, ...] = ()) -> bool:
+        """Say whether this reply answers ``text`` heard with ``tone``.
+
+        The same words, whatever the case or stops, and the same tone: a reply written
+        without a laugh it should have heard is asked for again.
+        """
+        return tone == self.tone and is_same_utterance(text, self.text)
 
     async def replay(self, cancel: asyncio.Event) -> AsyncIterator[str]:
         """Hand over the tokens written so far, then the rest as they arrive.

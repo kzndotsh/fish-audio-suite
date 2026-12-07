@@ -415,9 +415,12 @@ A clip that ends with a full stop, a question mark, an exclamation mark or a sho
   Fish realtime has its own turn detection, so the check does nothing with `FISH_VOICE_STT=fish-realtime`.
 - The log (`--debug`) shows `turn.extend` with the reason each time it waits for more.
 
-**Tone as context** (`FISH_VOICE_HEAR_TONE=1`, experimental, Fish speech recognition only).
+**Tone as context** (`FISH_VOICE_HEAR_TONE=1`, experimental, both Fish recognisers).
 `transcribe-1-pro` marks how speech sounds in its text (`[laughter]`, an emotion word), and the app
-removes those marks before the model sees your words. With this on, the marks are kept
+removes those marks before the model sees your words. With `FISH_VOICE_STT=fish-realtime`, the
+setting asks Fish for its sound tags (`[laughs]`, `[sighs]`, `[pause]`), which it otherwise leaves
+out; an early reply (`FISH_VOICE_EAGER_EOT_THRESHOLD`) is written with the tone heard so far, and
+asked for again if the confirmed turn sounded different. A turn that is only a sound is not answered. With this on, the marks are kept
 beside the clean text, and the model is told how you sounded for that turn only, in a
 note after your line: `(Note on how they sounded: laughter, tired. This is not something they said.
 Do not repeat or mention it, and never write it as a [cue] or in brackets.)`
@@ -611,7 +614,7 @@ Sounding more human. All off by default. See [Sounding more human](#sounding-mor
 | `FISH_VOICE_TURN_SILENCE_FRAMES` | `12` | About 0.36 s of quiet that ends the first clip while the check is on. At least 1, and never more than `FISH_VOICE_SILENCE_FRAMES` |
 | `FISH_VOICE_TURN_EXTEND_FRAMES` | `40` | Quiet frames that end a continuation, about 1.2 s. At least 1. The wait for it to begin is this minus `FISH_VOICE_TURN_SILENCE_FRAMES` |
 | `FISH_VOICE_TURN_EXTENSIONS` | `1` | Continuations one turn may have, 1 or 2 |
-| `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish ASR puts in its text |
+| `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish puts in its text, on either recogniser |
 | `FISH_VOICE_NORMALIZE_LOUDNESS` | off | Bring each reply to a steady level, with a soft limiter, before it plays |
 | `FISH_VOICE_CALL_CHARACTER` | `auto` | Make each reply sound like a person on a VoIP call: `auto` (light on the speaker, off for files, stdout and mpv), `off`, `light`, `medium` or `strong` |
 | `FISH_VOICE_ROOM_TONE` | off | A quiet bed of room sound under the whole call, on the speaker sink only |

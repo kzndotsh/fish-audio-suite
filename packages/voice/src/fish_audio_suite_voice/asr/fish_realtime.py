@@ -58,6 +58,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
     TurnStream,
     TurnUpdate,
     is_closed,
+    split_sound_tags,
     websockets_connect,
 )
 from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, FRAME_MS, SAMPLE_RATE
@@ -143,6 +144,7 @@ def realtime_config(
     eager: bool = False,
     history: Sequence[ContextLine] = (),
     terms: Sequence[str] = (),
+    sound_tags: bool = False,
 ) -> dict[str, object]:
     """Build the first message of a session, for 16-bit mono PCM.
 
@@ -157,6 +159,9 @@ def realtime_config(
         characters, as Fish allows.
     terms : Sequence of str, optional
         Words to listen out for, already held to Fish's limits by ``SttTune``.
+    sound_tags : bool, optional
+        Have Fish mark sounds in the text (``[laughter]``, ``[sighs]``), for
+        ``FISH_VOICE_HEAR_TONE``. Off, Fish leaves them out.
 
     Returns
     -------
@@ -175,7 +180,7 @@ def realtime_config(
         "results": {
             "drafts": True,
             "diarize": False,
-            "tag_audio_events": False,
+            "tag_audio_events": sound_tags,
             "primary_speaker": True,
         },
     }
@@ -408,6 +413,8 @@ class FishRealtimeStream(SocketStream):
         Samples a second of the audio that will be sent.
     eager : bool, optional
         Ask for the early end of turn.
+    sound_tags : bool, optional
+        Have Fish mark sounds in the text (``[laughter]``).
     connect : Callable, optional
         Opens the connection, given ``(url, key=...)``. A fake in tests.
 
@@ -423,6 +430,7 @@ class FishRealtimeStream(SocketStream):
         *,
         sample_rate: int,
         eager: bool = False,
+        sound_tags: bool = False,
         connect: Callable[..., Awaitable[Any]] | None = None,
     ) -> None:
         stitch = _Stitch()  # a session carries one turn here
@@ -433,7 +441,7 @@ class FishRealtimeStream(SocketStream):
             parse=lambda raw: None if (message := _unpack(raw)) is None else stitch.take(message),
             goodbye=ormsgpack.packb({"type": "audio_done"}),
         )
-        self._config = realtime_config(sample_rate=sample_rate, eager=eager)
+        self._config = realtime_config(sample_rate=sample_rate, eager=eager, sound_tags=sound_tags)
 
     async def _send(self, message: dict[str, object]) -> None:
         if self._socket is not None:
@@ -488,6 +496,8 @@ class FishRealtimeSession:
     idle_s : int, optional
         Seconds without a turn after which the connection is closed. 0 closes it when each
         turn ends.
+    sound_tags : bool, optional
+        Have Fish mark sounds in the text (``[laughter]``).
     connect : Callable, optional
         Opens the connection, given ``(url, key=...)``. A fake in tests.
     clock : Callable, optional
@@ -510,11 +520,13 @@ class FishRealtimeSession:
         eager: bool = False,
         terms: Sequence[str] = (),
         idle_s: int = 0,
+        sound_tags: bool = False,
         connect: Callable[..., Awaitable[Any]] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._url = url
         self._key = key
+        self._sound_tags = sound_tags
         self._context = context
         self._sample_rate = sample_rate
         self._eager = eager
@@ -569,7 +581,7 @@ class FishRealtimeSession:
             the reply's end before a listen opened.
         """
         words, self._unread = " ".join(self._unread), []
-        return words
+        return split_sound_tags(words)[0]
 
     def judge(self) -> BargeJudge:
         """Return a judge for one reply, on this connection.
@@ -683,7 +695,11 @@ class FishRealtimeSession:
         self._audio_bytes = 0
         await self.send(
             realtime_config(
-                sample_rate=self._sample_rate, eager=self._eager, history=lines, terms=self._terms
+                sample_rate=self._sample_rate,
+                eager=self._eager,
+                history=lines,
+                terms=self._terms,
+                sound_tags=self._sound_tags,
             )
         )
         self._tasks = [
@@ -1136,7 +1152,9 @@ class _SessionTurn:
 
 
 def _stream(url: str, key: str, settings: RecogniserSettings) -> FishRealtimeStream:
-    return FishRealtimeStream(url, key, sample_rate=SAMPLE_RATE, eager=settings.stt.eager)
+    return FishRealtimeStream(
+        url, key, sample_rate=SAMPLE_RATE, eager=settings.stt.eager, sound_tags=settings.sound_tags
+    )
 
 
 def _shared(
@@ -1150,6 +1168,7 @@ def _shared(
         eager=settings.stt.eager,
         terms=settings.stt.terms,
         idle_s=settings.stt.idle_s,
+        sound_tags=settings.sound_tags,
     )
 
 
