@@ -252,7 +252,7 @@ The warning line reads `llm HTTP <status> from <provider>, model=<model>: <messa
 
 The model cannot answer any turn until a setting changes, so the app stops instead of going back to listening in silence. The line says what to fix:
 
-- `unknown model ...` or `no provider serves model ...`: OpenRouter has no such model, or keeps its page but no provider hosts it any more. A model can still be listed while its endpoints list is empty. Check the spelling on openrouter.ai, including the `author/` prefix, or choose another `FISH_LLM_MODEL` that shows at least one provider. The app checks this at start on the OpenRouter backend, and on any backend when a reply gets HTTP 404.
+- `unknown model ...` or `no provider serves model ...`: OpenRouter has no such model, or keeps its page but no provider hosts it any more. A model can still be listed while its endpoints list is empty. Check the spelling on openrouter.ai, including the `author/` prefix, or choose another `FISH_LLM_MODEL` that shows at least one provider. On the OpenRouter backend the app checks this in the background as the session starts, and stops at the first reply if the check finds the model unusable (a lookup that itself fails only warns); on any backend it also stops when a reply gets HTTP 404.
 - `the key was refused`: HTTP 401. Check `FISH_LLM_API_KEY` or the provider's key variable.
 - `the account is out of credits`: HTTP 402. Add credits.
 

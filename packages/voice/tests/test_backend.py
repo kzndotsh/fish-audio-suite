@@ -525,3 +525,151 @@ def test_over_http2_a_cancelled_warm_up_leaves_the_reply_its_connection(
     assert server.heads == 1  # never answered: the first reply cancelled it
     assert server.replies == 2
     assert server.connections == 1  # both replies on the connection the HEAD shared
+
+
+# The model check runs in the background: the session starts at once, and only a reply
+# asked for before the check ends waits for it.
+
+
+def _quick_backend(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from fish_audio_suite_voice.llm import client
+
+    async def one_token(*_a: object, **_k: object) -> AsyncIterator[str]:
+        yield "ok"
+
+    monkeypatch.setattr(client, "llm_token_stream", one_token)
+    return client._Backend(LlmTune(api_key="sk", model="org/model"))
+
+
+async def _read(backend: Any) -> list[str]:
+    return [token async for token in backend.stream([{"role": "user", "content": "hi"}])]
+
+
+def test_a_reply_waits_for_the_model_check_still_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        checked = asyncio.Event()
+
+        async def check() -> None:
+            await checked.wait()
+
+        backend.check_model(check())
+        reading = asyncio.create_task(_read(backend))
+        await asyncio.sleep(0.05)
+        assert not reading.done()  # held until the check ends
+        checked.set()
+        assert await reading == ["ok"]
+        assert await _read(backend) == ["ok"]  # a check done once is not waited for again
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_an_unusable_model_found_in_the_background_fails_every_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fish_audio_suite_voice.llm.transports import ChatUnusableError
+
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        async def check() -> None:
+            raise ChatUnusableError("unknown model org/model")
+
+        backend.check_model(check())
+        for _ in range(2):
+            with pytest.raises(ChatUnusableError, match="unknown model"):
+                await _read(backend)
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_a_session_that_ends_first_cancels_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = _quick_backend(monkeypatch)
+    ran: list[str] = []
+
+    async def run() -> None:
+        async def check() -> None:
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                ran.append("cancelled")
+                raise
+
+        backend.check_model(check())
+        await asyncio.sleep(0)
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+    assert ran == ["cancelled"]
+
+
+def test_the_openrouter_backend_opens_before_its_model_lookup_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    looked_up = asyncio.Event()
+    asked: list[str] = []
+
+    class _Models:
+        async def get_async(self, **kwargs: Any) -> object:
+            asked.append(f"{kwargs['author']}/{kwargs['slug']}")
+            await looked_up.wait()  # OpenRouter answering slowly
+            return type("R", (), {"data": type("M", (), {"id": "org/model"})()})()
+
+    class _Client:
+        chat = object()
+        models = _Models()
+
+        def __init__(self, **_kwargs: object) -> None:
+            return None
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    monkeypatch.setattr("openrouter.OpenRouter", _Client)
+    _install_transport(monkeypatch, lambda _request: httpx.Response(200), [])
+    tune = LlmTune(api_key="sk", model="org/model")
+
+    async def run() -> None:
+        async with open_chat_backend(tune) as _backend:
+            await asyncio.sleep(0)
+            assert asked == ["org/model"]  # the lookup has started...
+            assert not looked_up.is_set()  # ...and the session is open before it ends
+        # Closing cancelled the lookup still waiting: nothing is left running.
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+def test_a_reply_cancelled_while_the_check_runs_ends_and_leaves_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _quick_backend(monkeypatch)
+
+    async def run() -> None:
+        checked = asyncio.Event()
+
+        async def check() -> None:
+            await checked.wait()
+
+        backend.check_model(check())
+        cancel = asyncio.Event()
+        reading = asyncio.create_task(
+            _collect(backend.stream([{"role": "user", "content": "hi"}], cancel=cancel))
+        )
+        await asyncio.sleep(0.05)
+        cancel.set()  # the user quits while the slow lookup is still out
+        assert await asyncio.wait_for(reading, 1) == []  # the reply ends at once
+        checked.set()
+        assert await _read(backend) == ["ok"]  # the check finished for the next reply
+        await backend.aclose()
+
+    asyncio.run(asyncio.wait_for(run(), 5))
+
+
+async def _collect(tokens: AsyncIterator[str]) -> list[str]:
+    return [token async for token in tokens]

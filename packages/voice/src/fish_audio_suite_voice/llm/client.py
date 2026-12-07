@@ -17,7 +17,7 @@ import contextlib
 import math
 import re
 import time
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
@@ -309,6 +309,61 @@ class _Backend:
         self._last_used = time.monotonic()
         self._streaming = 0
         self._warming: asyncio.Task[None] | None = None
+        self._model_check: asyncio.Task[None] | None = None
+
+    def check_model(self, check: Coroutine[Any, Any, None]) -> None:
+        """Run the model check in the background. The first reply waits for it if it must.
+
+        Parameters
+        ----------
+        check : Coroutine
+            Raises ``ChatUnusableError`` when the model cannot be used. Every reply then
+            raises it, so the session ends at its first reply instead of at start-up.
+        """
+        started = time.perf_counter()
+
+        def done(task: asyncio.Task[None]) -> None:
+            if task.cancelled():
+                return
+            # Read here so a failure the session never reaches is not reported as lost.
+            failed = task.exception()
+            debug(
+                "llm.model_check {} in {:.0f}ms",
+                "failed" if failed is not None else "done",
+                (time.perf_counter() - started) * 1000,
+            )
+
+        self._model_check = asyncio.create_task(check, name="llm-model-check")
+        self._model_check.add_done_callback(done)
+
+    async def _model_checked(self, cancel: asyncio.Event | None) -> bool:
+        """Wait for the model check, raising what it raised.
+
+        Returns
+        -------
+        bool
+            False when ``cancel`` was set first: the reply ends, and the check goes on
+            for the next one.
+        """
+        check = self._model_check
+        if check is None:
+            return True
+        if not check.done():
+            debug("llm.model_check still running: the reply waits for it")
+        stopped = asyncio.ensure_future(cancel.wait()) if cancel is not None else None
+        try:
+            # Never the check itself is cancelled here: the next reply needs its answer.
+            await asyncio.wait(
+                {check} | ({stopped} if stopped else set()), return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            if stopped is not None and not stopped.done():
+                stopped.cancel()
+        if not check.done():
+            debug("llm.model_check wait ended: the reply was cancelled")
+            return False
+        check.result()  # raises ChatUnusableError for a model that cannot be used
+        return True
 
     def keep_warm(self, http: httpx.AsyncClient) -> None:
         """Open the connection ``http`` sends on now, and keep it open while the session idles.
@@ -385,6 +440,7 @@ class _Backend:
         """Stream assistant text. See ``ChatBackend.stream``."""
         self._last_used = time.monotonic()
         return self._in_use(
+            cancel,
             llm_token_stream(
                 messages,
                 tune=self.tune,
@@ -393,7 +449,7 @@ class _Backend:
                 http=self._http,
                 session_id=self.session_id,
                 trace_id=trace_id,
-            )
+            ),
         )
 
     async def _join_warm_up(self) -> None:
@@ -412,10 +468,14 @@ class _Backend:
             pending.cancel()
             await asyncio.wait({pending})
 
-    async def _in_use(self, tokens: AsyncIterator[str]) -> AsyncIterator[str]:
+    async def _in_use(
+        self, cancel: asyncio.Event | None, tokens: AsyncIterator[str]
+    ) -> AsyncIterator[str]:
         """Yield ``tokens``, counting the reply as traffic from its first read to its end."""
         self._streaming += 1
         try:
+            if not await self._model_checked(cancel):
+                return
             await self._join_warm_up()
             async for token in tokens:
                 yield token
@@ -430,6 +490,11 @@ class _Backend:
 
     async def aclose(self) -> None:
         """Stop keeping the connection warm, and close the pooled client if this opened one."""
+        check, self._model_check = self._model_check, None
+        if check is not None and not check.done():
+            check.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await check
         warmer, self._warmer = self._warmer, None
         if warmer is not None:
             warmer.cancel()
@@ -463,19 +528,23 @@ async def open_chat_backend(
 
     Notes
     -----
-    The OpenRouter backend checks the model once before it yields. It raises
-    ``ChatUnusableError`` when OpenRouter does not know the model or no provider
-    serves it, and only warns when the lookup itself fails.
+    The OpenRouter backend checks the model once, in the background, so the session does
+    not wait for it. When OpenRouter does not know the model or no provider serves it,
+    every reply raises ``ChatUnusableError``; a lookup that itself fails only warns.
     """
     if tune.uses_openrouter_sdk:
         async with openrouter_http() as http, openrouter_client(tune, http) as sdk:
-            await check_openrouter_model(sdk, tune)
-            # The SDK loads its chat module on first use, about 150 ms, so the first reply
-            # would pay for it.
-            _ = sdk.chat
             backend = _Backend(tune, session_id=session_id, client=sdk)
-            backend.keep_warm(http)
+            # Closed on every path from here: the check below is a task that must not
+            # outlive the OpenRouter client it uses.
             try:
+                # Two round trips to OpenRouter (0.5 to 1.5 s): the session starts
+                # meanwhile, and only a reply asked for before they end waits for them.
+                backend.check_model(check_openrouter_model(sdk, tune))
+                # The SDK loads its chat module on first use, about 150 ms, so the first
+                # reply would pay for it.
+                _ = sdk.chat
+                backend.keep_warm(http)
                 yield backend
             finally:
                 await backend.aclose()
