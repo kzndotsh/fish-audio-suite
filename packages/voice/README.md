@@ -324,6 +324,11 @@ uv sync --extra fish-realtime     # or pip install 'fish-audio-suite-voice[fish-
 FISH_VOICE_STT=fish-realtime fish-voice
 ```
 
+For the lowest latency, use it with the early end of turn on
+(`FISH_VOICE_EAGER_EOT_THRESHOLD=0.5`). In live sessions that answered in a median 1.42 s
+from your last word, against 1.68 s for the default recogniser and 2.30 s for realtime
+without the early guess ([measurements](../../docs/PERFORMANCE.md#measured-which-recogniser-hands-the-turn-over-fastest)).
+
 What happens, and what leaves your machine:
 
 - Nothing is sent while the mic waits for you. The same voice detector as before decides when
