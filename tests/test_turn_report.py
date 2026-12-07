@@ -68,6 +68,16 @@ def test_sessions_under_the_same_settings_share_a_row(
     assert any("stt=fish " in line for line in out.splitlines())
 
 
+def test_turn_gap_is_the_median_and_the_nearest_rank_p90(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    turns = [_turn(ms, 800, 5) for ms in (1000, 2000, 3000, 4000, 5000, 6000)]
+    log = _log(tmp_path / "six.jsonl", _settings("fish-realtime", 0.3), *turns)
+    assert main([str(log)]) == 0
+    row = next(line for line in capsys.readouterr().out.splitlines() if "stt=" in line)
+    assert "| 6 | 3.50s | 6.00s |" in row  # median of six, and p90 is the slowest of six
+
+
 def test_no_logs_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import turn_report  # noqa: PLC0415
 

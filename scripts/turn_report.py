@@ -3,20 +3,22 @@ r"""Compare turn handoff across sessions run under different settings, from thei
 `fish-voice` writes each run's log twice when `FISH_VOICE_LOG_DIR` is set: the text `.log`
 and a `.jsonl` with one object per line. This reads the `.jsonl` files, groups the
 sessions by the settings their `session.settings` line records (recogniser, early end of
-turn, cooldown, bleed delays, echo cancellation, barge judge), and prints one row per
-group:
+turn and early speech, cooldown, bleed delays, whether echo cancellation loaded, barge
+judge, TTS model and streaming, output latency), and prints one row per group:
 
-- turns, and the turn gap (`e2e`: from your last word until the reply is heard), p50/p90;
+- turns, and the turn gap (`e2e`: from your last word until the reply is heard), median
+  and nearest-rank p90;
 - the end-of-turn delay (`eou_delay`: last word until the turn was confirmed), p50;
 - the model's time to first token after the turn was confirmed (`llm_ttft`), p50;
 - barge-in: how often the gate tripped, how many trips the judge took for a turn, and
   how many it let the reply go on (a trip on something that was not speech).
 
-    uv run python scripts/turn_report.py                     # every logs/*.jsonl
+    uv run python scripts/turn_report.py                     # logs/*.jsonl in the repo root
     uv run python scripts/turn_report.py logs/fish-voice-2026120*.jsonl
     uv run python scripts/turn_report.py --sessions          # one row per session too
 
-It reads files only. A session with no `session.settings` line (older logs) is grouped
+With no paths it reads `logs/*.jsonl` under the repository root, not `FISH_VOICE_LOG_DIR`;
+pass the files of any other folder. It reads files only. A session with no `session.settings` line (older logs) is grouped
 under `unknown`.
 """
 
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import sys
 from collections import defaultdict
@@ -37,11 +40,16 @@ ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = (
     "stt",
     "eager_threshold",
+    "eager_tts",
+    "eager_play",
     "aec",
     "cooldown_s",
     "bleed_delay_s",
     "aec_bleed_delay_s",
     "barge_judge",
+    "tts_model",
+    "stream_tts",
+    "output_latency",
 )
 
 
@@ -115,10 +123,11 @@ def read_session(path: Path) -> Session:
 
 
 def _pct(values: Sequence[float], fraction: float) -> str:
+    """Nearest rank: the smallest value with at least ``fraction`` of the values at or below it."""
     if not values:
         return "-"
     ordered = sorted(values)
-    index = min(len(ordered) - 1, round(fraction * (len(ordered) - 1)))
+    index = max(0, math.ceil(fraction * len(ordered)) - 1)
     return f"{ordered[index] / 1000:.2f}s"
 
 
@@ -133,7 +142,7 @@ def _row(label: str, sessions: Iterable[Session]) -> list[str]:
         label,
         str(len(group)),
         str(len(e2e)),
-        _pct(e2e, 0.5),
+        _median(e2e),
         _pct(e2e, 0.9),
         _median([v for s in group for v in s.eou]),
         _median([v for s in group for v in s.ttft]),

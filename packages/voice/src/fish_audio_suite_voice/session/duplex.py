@@ -128,11 +128,12 @@ def _end_turn(snapshot: LatencySnapshot) -> None:
     EVENTS.emit(TurnEnded(snapshot))
 
 
-def _session_opened(c: VoiceCliConfig) -> None:
+def _session_opened(c: VoiceCliConfig, *, aec_loaded: bool) -> None:
     """Mark start-up, and log the settings that decide how fast a turn hands off.
 
     Each session's log says what it ran with, so sessions under different settings can be
-    told apart and compared (``scripts/turn_report.py``).
+    told apart and compared (``scripts/turn_report.py``). ``aec`` is whether echo
+    cancellation actually loaded, which decides the bleed delay barge-in waits out.
     """
     boot_phase("session_open")
     debug(
@@ -143,7 +144,7 @@ def _session_opened(c: VoiceCliConfig) -> None:
         c.stt.eager_eot_threshold,
         c.stt.eager_tts,
         c.stt.eager_play,
-        c.aec.enabled,
+        aec_loaded,
         c.barge.cooldown_s,
         c.barge.bleed_delay_s,
         c.barge.aec_bleed_delay_s,
@@ -327,7 +328,6 @@ async def _session(
             watched_process(c.resource_log_s, hang_s=c.hang_dump_s, asyncio_debug=c.asyncio_debug)
         )
         asr_http = await stack.enter_async_context(asr_client())
-        _session_opened(c)
         ctx = session_context(
             c,
             session=session,
@@ -341,6 +341,7 @@ async def _session(
             full_screen=full_screen,
             resumed=resumed,
         )
+        _session_opened(c, aec_loaded=ctx.turn_input.mic.aec.available())
         if (stt_turns := open_shared_turns(ctx)) is not None:
             stack.push_async_callback(stt_turns.close)
             ctx = replace(ctx, stt_turns=stt_turns)
