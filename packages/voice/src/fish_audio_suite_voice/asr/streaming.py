@@ -111,8 +111,13 @@ async def _read(stream: TurnStream, turn: _Turn) -> None:
             case TurnUpdate(text=text):
                 turn.hear(text)
             case TurnEnded(text=text, confidence=confidence, trigger=trigger):
-                debug("stt.end trigger={} confidence={:.2f}", trigger, confidence)
                 turn.hear(text)
+                debug(
+                    "stt.end trigger={} confidence={:.2f} tone={}",
+                    trigger,
+                    confidence,
+                    ",".join(turn.tone) or "-",
+                )
                 turn.ended = True
                 return
             case EagerTurnEnd(text=raw):
