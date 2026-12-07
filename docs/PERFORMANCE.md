@@ -20,14 +20,15 @@ With `FISH_VOICE_STT=fish-realtime` the first two rows change. Your speech is re
 
 ### Measured: which recogniser hands the turn over fastest
 
-Five live sessions on 2026-12-07, one setting changed per session, everything else as in the recommended block below, with `FISH_TTS_MODEL=drama-3`, `FISH_VOICE_EAGER_TTS=1`, `FISH_VOICE_EAGER_PLAY=1` and echo cancellation loaded. On another TTS model, or without the early speech, expect the same order between rows but not the same seconds. The turn gap is from your last word to the first audio of the reply (`e2e` in the log). Make the table again from your own logs with `uv run python scripts/turn_report.py` (see [scripts](../scripts/README.md)).
+Five live sessions on 2026-12-07, one setting changed per session, everything else as in the recommended block below, with `FISH_TTS_MODEL=drama-3`, `FISH_VOICE_EAGER_TTS=1`, `FISH_VOICE_EAGER_PLAY=1` and echo cancellation loaded. On another TTS model, or without the early speech, expect the same order between rows but not the same seconds. The early guess costs 50 to 70 percent more model calls, and the early speech bills Fish for the characters of every reply thrown away when you carry on; the 0.9 s gain is for the two together. The turn gap is from your last word to the first audio of the reply (`e2e` in the log). Make the table again from your own logs with `uv run python scripts/turn_report.py path/to/logs/*.jsonl` (with no paths it reads `logs/` in the repository; see [scripts](../scripts/README.md)).
 
 | Setup | Turns | Turn gap, median | Range | Fish end of turn, median | LLM first token, median |
 | --- | --- | --- | --- | --- | --- |
 | `fish-realtime`, early end of turn on (`FISH_VOICE_EAGER_EOT_THRESHOLD=0.5`) | 12 | 1.42 s | 0.69–6.38 s (the rest at most 3.21 s) | 0.85 s | 0.12 s |
-| `fish` (clip sent when you stop) | 3 | 1.68 s | 1.50–1.83 s | 0.66 s | 0.60 s |
+| `fish` (clip sent when you stop), with `FISH_VOICE_SILENCE_FRAMES=25` and `FISH_VOICE_TURN_CHECK=1` | 3 | 1.68 s | 1.50–1.83 s | 0.66 s | 0.60 s |
 | `fish-realtime`, early end of turn off | 4 | 2.30 s | 1.81–2.84 s | 0.83 s | 1.01 s |
 
+- The batch row is the batch recogniser tuned as in the commented lines of the block below, not its defaults: with the default 1.2 s silence and no turn check, its end of turn alone is over 1.2 s.
 - The early end of turn is what makes `fish-realtime` fast. Fish takes about as long to end the turn either way. With the early guess the reply has been written in the background by then, so the model's first token costs nothing on most turns. Without it, the whole first token is paid after the turn ends, and the realtime path is slower than the batch one.
 - The 6.4 s turn was the LLM provider taking 5.5 s for a first token, and the 3.2 s turn was Fish waiting 2.2 s on a sentence that trailed off. Neither is the handoff itself.
 - Fish's realtime recogniser has no threshold to tune. Any value above 0 turns the early guess on, so "a few thresholds" is on against off.
@@ -43,7 +44,7 @@ The realtime rows include sessions with `FISH_VOICE_COOLDOWN` at 0.3 and 0.8 s a
 ```bash
 FISH_VOICE_STT=fish-realtime     # recognise while you talk (needs the fish-realtime extra)
 FISH_VOICE_EAGER_EOT_THRESHOLD=0.5  # start the reply on Fish's early guess; measured 0.9 s faster than without
-FISH_VOICE_EAGER_TTS=1           # also start Fish speaking it early, held until confirmed (on in the measurements)
+FISH_VOICE_EAGER_TTS=1           # also start Fish speaking it early, held until confirmed; bills the characters of replies thrown away
 FISH_VOICE_STREAM_TTS=1          # speak while the model is still writing
 FISH_LATENCY=balanced            # Fish's recommended mode for voice agents (the voice default)
 # Only with FISH_VOICE_STT=fish, where a silence ends your turn instead of Fish:
