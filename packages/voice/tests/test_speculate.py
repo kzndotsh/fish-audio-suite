@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from session_fakes import FakeBackend, make_ctx
@@ -183,3 +184,36 @@ def test_a_reply_written_after_an_unanswered_line_is_still_used() -> None:
     reply, calls = asyncio.run(run())
     assert reply == "Nine in the evening."
     assert calls == ["model asked"]  # once: the one written ahead of time
+
+
+def test_cancelling_the_reader_is_not_swallowed_while_it_reaps_its_waiters() -> None:
+    async def run() -> None:
+        async def tokens(*_a: object, **_k: object) -> AsyncIterator[str]:
+            await asyncio.sleep(10)
+            yield "late"
+
+        release = asyncio.Event()
+
+        class SlowToDie(asyncio.Queue[Any]):
+            async def get(self) -> Any:
+                try:
+                    return await super().get()
+                except asyncio.CancelledError:
+                    await release.wait()
+                    raise
+
+        spec = Speculation(FakeBackend(tokens), ASKED, "hello there")
+        spec._queue = SlowToDie()  # pyright: ignore[reportPrivateUsage]
+        cancel = asyncio.Event()
+        reader = asyncio.ensure_future(_read(spec, cancel))
+        await asyncio.sleep(0.01)
+        cancel.set()  # replay now cancels its waiters and reaps them
+        await asyncio.sleep(0.01)
+        reader.cancel()
+        try:
+            with pytest.raises(asyncio.CancelledError):
+                await reader
+        finally:
+            release.set()
+
+    asyncio.run(run())

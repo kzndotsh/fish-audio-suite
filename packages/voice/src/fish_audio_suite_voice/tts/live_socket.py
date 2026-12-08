@@ -34,6 +34,7 @@ from fish_audio_suite_kit import is_header_safe
 from fish_audio_suite_voice.asr.turn_stream import tls_context
 from fish_audio_suite_voice.logutil.debug import debug, trace
 from fish_audio_suite_voice.logutil.meta import ws_event_view
+from fish_audio_suite_voice.session.cancel import reap
 from fish_audio_suite_voice.tts.websocket import TurnSpec
 
 __all__ = ["FishLink", "LiveSocket", "socket_key", "start_request"]
@@ -211,8 +212,7 @@ class FishLink:
         warming, self._warming = self._warming, None
         if warming is not None and not warming.done():
             warming.cancel()
-            with contextlib.suppress(BaseException):
-                await warming
+            await reap(warming)
         idle, self._idle = self._idle, None
         if idle is not None:
             await _close(idle)
@@ -370,8 +370,7 @@ class LiveSocket:
 async def _stop(task: asyncio.Future[None]) -> None:
     if not task.done():
         task.cancel()
-    with contextlib.suppress(BaseException):
-        await task
+    await reap(task)
 
 
 async def _feed(

@@ -25,6 +25,7 @@ from wire_helpers import RecordingSink, make_run
 from fish_audio_suite_voice.tts.live_socket import (
     FishLink,
     LiveSocket,
+    _stop,  # pyright: ignore[reportPrivateUsage]
     socket_key,
     start_request,
 )
@@ -558,3 +559,83 @@ def _warm_key() -> Any:
     key = socket_key("http://fish.test", "k", "s2.1-pro")
     assert key is not None
     return key
+
+
+async def _slow_to_die(started: asyncio.Event, release: asyncio.Event) -> None:
+    """A child that takes a moment to wind down after it is cancelled."""
+    started.set()
+    try:
+        await asyncio.sleep(10)
+    except asyncio.CancelledError:
+        await release.wait()
+        raise
+
+
+async def _caller_cancel_gets_through(closer: Any) -> None:
+    caller = asyncio.ensure_future(closer())
+    await asyncio.sleep(0.01)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+
+
+def test_cancelling_the_caller_of_aclose_is_not_swallowed() -> None:
+    async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        link = FishLink()
+        link._warming = asyncio.ensure_future(  # pyright: ignore[reportPrivateUsage]
+            _slow_to_die(started, release)
+        )
+        await started.wait()
+        try:
+            await _caller_cancel_gets_through(link.aclose)
+        finally:
+            release.set()
+
+    asyncio.run(scene())
+
+
+def test_cancelling_the_caller_of_stop_is_not_swallowed() -> None:
+    async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        task = asyncio.ensure_future(_slow_to_die(started, release))
+        await started.wait()
+        try:
+            await _caller_cancel_gets_through(lambda: _stop(task))
+        finally:
+            release.set()
+
+    asyncio.run(scene())
+
+
+def test_a_keyboard_interrupt_in_the_warm_up_is_not_swallowed_by_aclose() -> None:
+    async def interrupted() -> None:
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            raise KeyboardInterrupt from None
+
+    async def scene() -> None:
+        link = FishLink()
+        link._warming = asyncio.ensure_future(interrupted())  # pyright: ignore[reportPrivateUsage]
+        await asyncio.sleep(0)
+        await link.aclose()
+
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(scene())
+
+
+def test_a_keyboard_interrupt_in_a_stopped_task_is_not_swallowed() -> None:
+    async def interrupted() -> None:
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            raise KeyboardInterrupt from None
+
+    async def scene() -> None:
+        task = asyncio.ensure_future(interrupted())
+        await asyncio.sleep(0)
+        await _stop(task)
+
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(scene())

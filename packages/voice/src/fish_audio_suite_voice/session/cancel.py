@@ -182,12 +182,12 @@ def is_own_cancel(flag: asyncio.Event | threading.Event | None) -> bool:
     return task is None or task.cancelling() == 0
 
 
-async def reap(task: asyncio.Task[Any], *, wait_s: float | None = None) -> None:
+async def reap(task: asyncio.Future[Any], *, wait_s: float | None = None) -> None:
     """Wait for a task that was just cancelled and drop its outcome.
 
     Parameters
     ----------
-    task : asyncio.Task
+    task : asyncio.Future
         A child task that ``task.cancel()`` was already called on.
     wait_s : float or None, optional
         Seconds to wait. None waits until the task finishes. A task that is
