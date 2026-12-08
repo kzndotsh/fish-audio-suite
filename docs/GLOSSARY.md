@@ -57,7 +57,7 @@ Terms used across the fish-audio-suite docs and code. Where a term names a part 
 | **TTS loop** | The one asyncio event loop, on its own `fish-tts` thread, that every Fish TTS turn runs on, so the socket a turn leaves open is usable by the next (`run_on_tts_loop`) |
 | **Turn** | One user line and the bot's reply |
 | **Turn gap** | From your last word until the bot's first sound is heard: the end-of-speech silence, the wait for the first audio, and the speaker's device buffer. `since you stopped` in the turn summary, `since_stop` on the `turn timing` line |
-| **Underrun** | The speaker running out of audio, heard as a click or a gap. Logged as `tts underrun`, with `chunk_wait`, `in_python` and `write` timings that say whether the audio came late or the playback thread stalled |
+| **Underrun** | The speaker running out of audio, heard as a click or a gap. Logged as `tts.underrun`, with `chunk_wait`, `in_python` and `write` timings that say whether the audio came late or the playback thread stalled |
 | **VAD** | Voice activity detection: deciding whether a 30 ms frame contains speech, for starting and ending a turn and for barge-in |
 | **VAD engine** | The detector `FISH_VOICE_VAD_ENGINE` picks: `webrtc` (the default), `silero` (the `silero` extra), or a `package.module:factory` plugin that returns an object with `is_speech(frame, sample_rate)`. `fish-voice` stops at start-up when it cannot load. In `capture.vad` |
 | **VAD strictness** | `FISH_VOICE_VAD`, from 0 to 3: how sure the engine must be before a frame counts as speech. Higher ignores more noise and may miss soft speech. For Silero it sets the probability threshold |

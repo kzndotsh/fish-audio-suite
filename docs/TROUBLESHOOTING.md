@@ -96,7 +96,7 @@ A short reply that never shows a `listen speech_start` line at all, with `listen
 
 ### Soft speech is missed, or talking over the bot does nothing, because the mic is quiet
 
-Look for `listen reject too_little_voice`, short clips that come back as `asr skip hallucination (0 chars)`, and `barge hit` lines that fall back (`barge decay` in `--trace`) before they reach `FISH_VOICE_BARGE_FRAMES`.
+Look for `listen reject too_little_voice`, short clips that come back as `turn.dropped hallucination (0 chars)`, and `barge hit` lines that fall back (`barge decay` in `--trace`) before they reach `FISH_VOICE_BARGE_FRAMES`.
 
 The app raises a quiet voice itself. Every mic frame goes through automatic gain (`FISH_VOICE_AGC`, on by default) and noise suppression (`FISH_VOICE_NOISE_SUPPRESSION`, 18 dB) before the gates and speech recognition hear it. On a recording of quiet speech from a Yeti X the gain added about 12 dB. So first check that the cleanup runs. With `--debug`, an `aec on 16k echo=True wet=0.85 agc=True noise_db=18` line appears when the mic first opens. `aec skip extra pywebrtc-audio not installed` means no gain, noise suppression or echo cancellation at all: install the `cli` extra, which includes it. `aec fail could not start the audio processor: ...` says why the processor did not start.
 
@@ -139,7 +139,7 @@ In the log, `listen speech_start` comes within a few hundred ms of `listen waiti
 
 In `--tui` the mic starts no turn while you type in the composer, nor for 1.5 s after the last key: with `--debug` the log says `listen held typing` once per run of keys. A turn that still starts while you type was started by something else, or began before the first key. Keys typed outside the composer, such as in the chats dialog's search, do not hold the mic.
 
-### `asr skip backchannel` or `asr skip hallucination`
+### `turn.dropped backchannel` or `turn.dropped hallucination`
 
 These are deliberate. A transcript that is only a hesitation ("um", "hmm") is skipped, as are lines speech-to-text invents in silence, such as "Thanks for watching". Said over the bot, "yeah" and "mm-hmm" are skipped as well, because they mean "go on". On a turn of its own, "yeah" is answered.
 
@@ -212,7 +212,7 @@ You were not loud enough for long enough. Check `barge mic rms=... need=...` in 
 
 ### Clicks, gaps or stutters
 
-Look for `tts underrun after N kB played`. The speaker ran out of audio between chunks. Playback runs on its own thread, so this should be rare. If it shows up, a very slow model is the usual cause: Fish is waiting for text. Use streaming (`FISH_VOICE_STREAM_TTS=1`) and a faster model.
+Look for `tts.underrun reason=... after N kB played`. The speaker ran out of audio between chunks. Playback runs on its own thread, so this should be rare. If it shows up, a very slow model is the usual cause: Fish is waiting for text. Use streaming (`FISH_VOICE_STREAM_TTS=1`) and a faster model.
 
 Not every audio system reports underruns: on PipeWire the line can be missing even when the speaker briefly ran dry. If you hear a blip at sentence ends with no underrun line, compare the `tts audio` arrival times (in `--trace`) with how long each chunk plays (bytes ÷ 88,200 per second at 44.1 kHz). A chunk that arrives just as the previous one ends is the cause. `FISH_LATENCY=balanced` makes Fish deliver sooner.
 
