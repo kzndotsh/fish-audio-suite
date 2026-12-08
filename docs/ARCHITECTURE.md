@@ -33,7 +33,6 @@ fish-audio-suite/
 │   ├── actions/gates/             # the shared lint, type and test steps
 │   ├── scripts/verifytypes.py     # public API type completeness
 │   └── verifytypes-floors.json    # its floors, one per package
-├── .agents/skills/                # agent skills: finalize, Fish API refs
 ├── pyproject.toml, uv.lock        # workspace, tool config, import contracts
 ├── justfile                       # just check, just layers, ...
 ├── .env.example                   # every setting, documented

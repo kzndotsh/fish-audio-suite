@@ -502,8 +502,8 @@ def test_no_deprecation_shims_before_1_0() -> None:
             if isinstance(node, ast.Name | ast.Attribute) and name in banned:
                 offenders.append(f"{path.relative_to(ROOT)}:{node.lineno} uses {name}")
     assert not offenders, (
-        "before 1.0.0 rename or remove a public name outright; no deprecation shims "
-        "(AGENTS.md, Rules for agents):\n" + "\n".join(offenders)
+        "before 1.0.0 rename or remove a public name outright; no deprecation shims:"
+        "\n" + "\n".join(offenders)
     )
 
 
@@ -529,7 +529,7 @@ def test_proxy_and_voice_pin_the_current_kit_minor() -> None:
 
 
 def test_the_workspace_has_exactly_three_distributions() -> None:
-    """Never add a fourth distribution (AGENTS.md); and no package declares an OTel SDK."""
+    """The workspace ships three distributions, never a fourth, and none declares an OTel SDK."""
     names: set[str] = set()
     otel: list[str] = []
     for path in sorted((ROOT / "packages").glob("*/pyproject.toml")):
