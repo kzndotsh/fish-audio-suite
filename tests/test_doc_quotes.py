@@ -1,4 +1,4 @@
-"""The log lines docs/TROUBLESHOOTING.md quotes are lines the code can still print."""
+"""The log lines the docs quote are lines the code can still print."""
 
 from __future__ import annotations
 
@@ -8,11 +8,14 @@ from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TROUBLESHOOTING = ROOT / "docs" / "TROUBLESHOOTING.md"
+VOICE = ROOT / "packages" / "voice" / "src" / "fish_audio_suite_voice"
+DOCS = [ROOT / "docs" / n for n in ("TROUBLESHOOTING.md", "PERFORMANCE.md", "GLOSSARY.md")]
 
 # A quoted log line starts with a tag, as ``[tts] ...``, or with a tag word and a message.
 _TAGS = "listen|barge|barge-in|aec|asr|stt|tts|llm|turn|fish-voice"
 _LOG_LINE = re.compile(rf"^(?:\[(?:{_TAGS})(?: [a-z]+)?\]|(?:{_TAGS})(?=[ .:])):?\s*")
+# A one-word event is quoted only in a dotted or bracketed shape: `turn.dropped`.
+_ONE_WORD_EVENT = re.compile(rf"^(?:{_TAGS})\.[a-z_]+$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 
 
@@ -49,11 +52,19 @@ def _stem(fragment: str) -> str:
     return " ".join(words).rstrip(":").strip()
 
 
+def _is_voice_module(fragment: str) -> bool:
+    # `tts.room_tone` names a module the glossary points at, not a log event.
+    tag, _, name = fragment.partition(".")
+    return (VOICE / tag / f"{name}.py").exists()
+
+
 def _quoted_stems(markdown: str) -> list[str]:
     stems: list[str] = []
     for fragment in _BACKTICKED.findall(markdown):
         stem = _stem(str(fragment))
-        if len(_LOG_LINE.sub("", stem, count=1).split()) >= 2:
+        if len(_LOG_LINE.sub("", stem, count=1).split()) >= 2 or (
+            stem and _ONE_WORD_EVENT.match(str(fragment)) and not _is_voice_module(str(fragment))
+        ):
             stems.append(stem)
     return stems
 
@@ -87,6 +98,9 @@ def _in_the_source(stem: str, source: str) -> bool:
     words = _normal(stem).split()
     message = _message(_normal(stem)).split()
     tail = " ".join(message[-3:])
+    if len(message) < 2:
+        # A one-word event: the tag and the event together, or the name says nothing.
+        return " ".join(words) in source
     return any(
         candidate in source
         for candidate in (" ".join(words), " ".join(message), " ".join(words[:2]), tail)
@@ -98,13 +112,14 @@ def test_every_quoted_log_line_exists_in_the_source() -> None:
     source = _literals()
     missing = sorted(
         {
-            stem
-            for stem in _quoted_stems(TROUBLESHOOTING.read_text(encoding="utf-8"))
+            f"{doc.relative_to(ROOT)}: {stem}"
+            for doc in DOCS
+            for stem in _quoted_stems(doc.read_text(encoding="utf-8"))
             if not _in_the_source(stem, source)
         }
     )
     assert not missing, (
-        "docs/TROUBLESHOOTING.md quotes a log line whose event no string in the source contains; "
+        "a doc quotes a log line whose event no string in the source contains; "
         "update the page or the line:\n" + "\n".join(f"  {stem}" for stem in missing)
     )
 
@@ -126,3 +141,11 @@ def test_a_quoted_line_the_source_lacks_is_reported() -> None:
     quoted = _quoted_stems("see `barge never printed this` and `listen held typing`")
     absent = [s for s in quoted if not _in_the_source(s, _literals())]
     assert absent == ["barge never printed this"]
+
+
+def test_a_one_word_event_is_checked_in_its_dotted_shape() -> None:
+    quoted = _quoted_stems("`turn.dropped` and `tts.never_printed` but not `turn`")
+    assert quoted == ["turn dropped", "tts never_printed"]
+    absent = [s for s in quoted if not _in_the_source(s, _literals())]
+    assert absent == ["tts never_printed"]
+    assert _quoted_stems("in `tts.room_tone`") == []

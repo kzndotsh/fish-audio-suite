@@ -165,19 +165,62 @@ def test_every_backticked_repo_path_in_the_docs_exists() -> None:
     assert not problems, "fix or remove these paths:\n" + "\n".join(problems)
 
 
+def _bound_here(body: list[ast.stmt]) -> dict[str, ast.ClassDef | None]:
+    """Return the names a block binds, each with its class when it is one (else None)."""
+    names: dict[str, ast.ClassDef | None] = {}
+    for stmt in body:
+        if isinstance(stmt, ast.ClassDef):
+            names[stmt.name] = stmt
+        elif isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            names[stmt.name] = None
+        elif isinstance(stmt, ast.TypeAlias):
+            names.update({n.id: None for n in ast.walk(stmt.name) if isinstance(n, ast.Name)})
+        elif isinstance(stmt, ast.Assign | ast.AnnAssign | ast.AugAssign):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            names.update(
+                {n.id: None for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)}
+            )
+        elif isinstance(stmt, ast.ImportFrom | ast.Import):
+            names.update({(a.asname or a.name).split(".")[0]: None for a in stmt.names})
+        elif isinstance(stmt, ast.If | ast.Try | ast.With):
+            # A guarded definition still binds at this scope.
+            inner = [*stmt.body, *getattr(stmt, "orelse", []), *getattr(stmt, "finalbody", [])]
+            inner += [h_stmt for h in getattr(stmt, "handlers", []) for h_stmt in h.body]
+            names.update(_bound_here(inner))
+    return names
+
+
 @cache
+def _module_tree(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
 def _defined_names(path: Path) -> frozenset[str]:
-    names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            names.add(node.name)
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            names.add(node.id)
-        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
-            names.add(node.attr)
-        elif isinstance(node, ast.ImportFrom | ast.Import):
-            names.update((a.asname or a.name).split(".")[0] for a in node.names)
-    return frozenset(names)
+    return frozenset(_bound_here(_module_tree(path).body))
+
+
+def _resolves(path: Path, parts: list[str]) -> str | None:
+    """Return the first dotted part that its own scope lacks: module, then class, then attributes.
+
+    A name that is not a class ends the walk, because what it holds is not known statically.
+    """
+    scope: dict[str, ast.ClassDef | None] = _bound_here(_module_tree(path).body)
+    for part in parts:
+        if part not in scope:
+            return part
+        cls = scope[part]
+        if cls is None:
+            return None
+        scope = _bound_here(cls.body)
+        # ``self.x = ...`` in a method is an attribute of the class.
+        scope.update(
+            {
+                n.attr: None
+                for n in ast.walk(cls)
+                if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)
+            }
+        )
+    return None
 
 
 _MODULE_REF = re.compile(r"^([a-z_]+)\.([a-z_]+)((?:\.[A-Za-z_]+)*)$")
@@ -194,8 +237,8 @@ def _voice_module_problem(ref: str) -> str | None:
         if init.exists() and name in _defined_names(init):
             return None
         return f"{package}.{name} is not a voice module"
-    missing = [part for part in rest if part not in _defined_names(module)]
-    return f"{ref}: {', '.join(missing)} is not defined in {package}/{name}.py" if missing else None
+    missing = _resolves(module, rest)
+    return f"{ref}: {missing} is not defined in {package}/{name}.py" if missing else None
 
 
 def test_every_backticked_module_in_the_architecture_doc_exists() -> None:
@@ -215,6 +258,18 @@ def test_the_module_check_finds_a_missing_module_and_a_missing_name() -> None:
     assert _voice_module_problem("tts.no_such_module") is not None
     assert _voice_module_problem("session.cancel.no_such_name") is not None
     assert _voice_module_problem("not_a_package.thing") is None
+
+
+def test_a_dotted_name_resolves_inside_its_own_class(tmp_path: Path) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "class A:\n    def run(self): ...\nclass B:\n    def other(self): ...\ndef free(): ...\n",
+        encoding="utf-8",
+    )
+    assert _resolves(source, ["A", "run"]) is None
+    assert _resolves(source, ["A", "other"]) == "other"  # B's method, not A's
+    assert _resolves(source, ["run"]) == "run"  # a method is not a module-level name
+    assert _resolves(source, ["free", "anything"]) is None
 
 
 def test_vendored_skills_are_left_to_their_upstream() -> None:

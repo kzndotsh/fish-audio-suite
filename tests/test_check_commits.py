@@ -76,6 +76,21 @@ def test_a_capitalised_subject_is_refused() -> None:
     assert check.bad_subjects(["fix(proxy): HTTP 429 carries Retry-After"]) == []
     assert check.bad_subjects(["ci: Add a job"]) == ["ci: Add a job"]
     assert check.bad_subjects(["ci: A job"]) == ["ci: A job"]
+    assert check.bad_subjects(["ci: Fish, the job"]) == ["ci: Fish, the job"]
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "docs: CI: what the gate runs",
+        "docs: HTTP/2 is not supported",
+        "docs: README, then the install",
+        "fix(proxy): /health answers while warming up",
+        "fix(voice): (optional) keys no longer warn",
+    ],
+)
+def test_an_acronym_or_punctuation_first_word_passes(subject: str) -> None:
+    assert _script("check_commits").bad_subjects([subject]) == []
 
 
 def test_a_trailing_period_is_refused() -> None:

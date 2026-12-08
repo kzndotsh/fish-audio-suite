@@ -60,11 +60,11 @@ _FIRST = re.compile(r"^[^:]*: (?P<first>.)")
 
 
 def _lower_start(char: str, text: str) -> bool:
-    # Lower case, a digit or a backtick, or a first word that is an acronym (README, HTTP).
-    if char.islower() or char.isdigit() or char == "`":
+    # Not a capital letter, or a first word that is an acronym (README, HTTP/2, CI:).
+    if not char.isupper():
         return True
-    word = text.split(": ", 1)[1].split(" ", 1)[0]
-    return len(word) >= 2 and re.fullmatch(r"[A-Z0-9]+s?", word) is not None
+    word = re.match(r"[A-Za-z0-9]+", text.split(": ", 1)[1])
+    return word is not None and re.fullmatch(r"[A-Z0-9]{2,}s?", word[0]) is not None
 
 
 def subject_problem(subject: str) -> str | None:

@@ -578,7 +578,7 @@ def stale_prose_defaults(label: str, text: str) -> list[str]:
     for line_no, line in enumerate(text.splitlines(), start=1):
         for match in PROSE_DEFAULT.finditer(line):
             name, shown, unit = match[1], match[2], (match[3] or "").lower()
-            if unit not in SAME_UNIT or (unit == "s" and CONVERTED_NAME.search(name)):
+            if unit not in SAME_UNIT or (unit in {"s", "seconds"} and CONVERTED_NAME.search(name)):
                 continue
             defaults = [
                 d
@@ -617,3 +617,9 @@ def test_prose_default_check_fires_on_a_stale_number() -> None:
     assert "FISH_VOICE_BARGE_DUCK_DB" in problems[0]
     current = f"Turned down by `FISH_VOICE_BARGE_DUCK_DB` ({_defaults('voice', 'FISH_VOICE_BARGE_DUCK_DB')[0]:g} dB)."
     assert not stale_prose_defaults("docs/EXAMPLE.md", current)
+
+
+def test_prose_default_check_skips_seconds_shown_for_a_frame_setting() -> None:
+    for unit in ("s", "seconds"):
+        text = f"Held by `FISH_VOICE_HOLD_FRAMES` (0.25 {unit}) before it speaks."
+        assert not stale_prose_defaults("docs/EXAMPLE.md", text)

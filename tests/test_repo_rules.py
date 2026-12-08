@@ -382,7 +382,27 @@ def test_every_module_sits_in_exactly_one_row_of_its_layers_contract(
 
 
 PACKAGE_SOURCES = [ROOT / "packages" / name / "src" for name in ("kit", "proxy", "voice")]
-_READERS = frozenset({"env_bool", "env_int", "env_float", "read_flag", "read_word", "read_text"})
+_ENV_MODULES = (
+    ROOT / "packages" / "kit" / "src" / "fish_audio_suite_kit" / "config" / "env.py",
+    VOICE_SRC / "config" / "env.py",
+)
+
+
+def _env_readers() -> frozenset[str]:
+    """Public functions of the two env modules that take the variable name first."""
+    names: set[str] = set()
+    for module in _ENV_MODULES:
+        for node in ast.parse(module.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+                first = [*node.args.posonlyargs, *node.args.args][:1]
+                if (first and first[0].arg == "name") or (
+                    node.args.vararg and node.args.vararg.arg == "names"
+                ):
+                    names.add(node.name)
+    return frozenset(names)
+
+
+_READERS = _env_readers()
 
 
 def _source_modules(*names: str) -> list[Path]:
@@ -400,15 +420,13 @@ def _import_time_nodes(node: ast.AST) -> list[ast.AST]:
 
     def visit(current: ast.AST) -> None:
         found.append(current)
-        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
             for expr in [
-                *current.decorator_list,
+                *(current.decorator_list if not isinstance(current, ast.Lambda) else []),
                 *current.args.defaults,
                 *(d for d in current.args.kw_defaults if d is not None),
             ]:
                 visit(expr)
-            return
-        if isinstance(current, ast.Lambda):
             return
         for child in ast.iter_child_nodes(current):
             visit(child)
@@ -417,37 +435,57 @@ def _import_time_nodes(node: ast.AST) -> list[ast.AST]:
     return found
 
 
-def _reads_settings_at_import(path: Path) -> list[int]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    os_names: set[str] = set()
-    env_names: set[str] = set()
-    setting_names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            os_names.update(a.asname or a.name for a in node.names if a.name == "os")
-        elif isinstance(node, ast.ImportFrom) and node.module == "os" and node.level == 0:
-            env_names.update(
-                a.asname or a.name
-                for a in node.names
-                if a.name in {"environ", "environb", "getenv", "getenvb"}
-            )
-    for stmt in tree.body:
+def _setting_assignments(body: list[ast.stmt]) -> set[str]:
+    # Names bound to a ``...Setting(...)`` at module level or in a class body, however nested.
+    names: set[str] = set()
+    for stmt in body:
         if (
             isinstance(stmt, ast.Assign | ast.AnnAssign)
             and isinstance(stmt.value, ast.Call)
             and _called_name(stmt.value).endswith("Setting")
         ):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-            setting_names.update(t.id for t in targets if isinstance(t, ast.Name))
+            names.update(t.id for t in targets if isinstance(t, ast.Name))
+        elif isinstance(stmt, ast.ClassDef):
+            names |= _setting_assignments(stmt.body)
+    return names
+
+
+def _reads_settings_at_import(path: Path) -> list[int]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    os_names: set[str] = set()
+    env_names: set[str] = set()
+    readers = set(_READERS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                # ``import os.path`` binds ``os``; ``import os as host`` binds ``host``.
+                if a.name == "os" or (a.name.startswith("os.") and a.asname is None):
+                    os_names.add(a.asname or "os")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            for a in node.names:
+                if node.module == "os" and a.name in {"environ", "environb", "getenv", "getenvb"}:
+                    env_names.add(a.asname or a.name)
+                elif a.name in _READERS and a.asname:
+                    readers.add(a.asname)
+    setting_names = _setting_assignments(tree.body)
     lines: set[int] = set()
     for node in _import_time_nodes(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            if node.value.id in os_names and node.attr.startswith(("environ", "getenv")):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in os_names
+            and node.attr.startswith(("environ", "getenv"))
+        ):
+            lines.add(node.lineno)
+        if isinstance(node, ast.Attribute) and node.attr == "read":
+            owner = node.value
+            if (isinstance(owner, ast.Name) and owner.id in setting_names) or (
+                isinstance(owner, ast.Attribute) and owner.attr in setting_names
+            ):
                 lines.add(node.lineno)
-            if node.value.id in setting_names and node.attr == "read":
-                lines.add(node.lineno)
-        elif (isinstance(node, ast.Name) and node.id in env_names) or (
-            isinstance(node, ast.Call) and _called_name(node) in _READERS
+        if (isinstance(node, ast.Name) and node.id in env_names) or (
+            isinstance(node, ast.Call) and _called_name(node) in readers
         ):
             lines.add(node.lineno)
     return sorted(lines)
@@ -483,6 +521,26 @@ def test_the_import_time_environment_scan_sees_module_level_reads_and_skips_func
         encoding="utf-8",
     )
     assert _reads_settings_at_import(source) == [4, 5, 6, 7, 10]
+
+
+def test_the_import_time_scan_follows_aliases_lambda_defaults_and_class_settings(
+    tmp_path: Path,
+) -> None:
+    assert {"read_raw", "read_text", "env_int"} <= _READERS
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "import os.path\n"
+        "from fish_audio_suite_voice.config.env import IntSetting, read_raw as rr\n"
+        "A = os.environ['FISH_A']\n"
+        "B = rr('FISH_B')\n"
+        "F = lambda x=rr('FISH_C'): rr('FISH_D')\n"
+        "class K:\n"
+        "    LIMIT = IntSetting('FISH_X', 1)\n"
+        "    value = LIMIT.read()\n"
+        "G = K.LIMIT.read()\n",
+        encoding="utf-8",
+    )
+    assert _reads_settings_at_import(source) == [3, 4, 5, 8, 9]
 
 
 def _kit_version() -> str:
@@ -532,7 +590,10 @@ def test_the_workspace_has_exactly_three_distributions() -> None:
     """The workspace ships three distributions, never a fourth, and none declares an OTel SDK."""
     names: set[str] = set()
     otel: list[str] = []
-    for path in sorted((ROOT / "packages").glob("*/pyproject.toml")):
+    members = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"][
+        "workspace"
+    ]["members"]
+    for path in sorted(p for m in members for p in ROOT.glob(f"{m}/pyproject.toml")):
         project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
         names.add(project["name"])
         requirements = [
@@ -574,21 +635,22 @@ def _is_no_default(value: ast.expr | None) -> bool:
     if isinstance(value, ast.Constant):
         return value.value is None or value.value == ""
     if isinstance(value, ast.Call) and _called_name(value) == "field":
-        return all(_is_no_default(k.value) for k in value.keywords if k.arg == "default")
+        return all(
+            _is_no_default(k.value) for k in value.keywords if k.arg == "default"
+        ) and not any(k.arg == "default_factory" for k in value.keywords)
     return False
 
 
 def _voice_id_defaults(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    strings = {
-        t.id: stmt.value.value
-        for stmt in tree.body
-        if isinstance(stmt, ast.Assign)
-        and isinstance(stmt.value, ast.Constant)
-        and isinstance(stmt.value.value, str)
-        for t in stmt.targets
-        if isinstance(t, ast.Name)
-    }
+    strings: dict[str, str] = {}
+    for stmt in tree.body:
+        # ``NAME = "..."`` and ``NAME: Final = "..."`` both name the variable.
+        if isinstance(stmt, ast.Assign | ast.AnnAssign) and (
+            isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+        ):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            strings.update({t.id: stmt.value.value for t in targets if isinstance(t, ast.Name)})
     found: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
@@ -604,8 +666,14 @@ def _voice_id_defaults(path: Path) -> list[str]:
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             if node.target.id in _VOICE_NAMES and not _is_no_default(node.value):
                 found.append(f"{node.lineno} field {node.target.id}")
-        elif isinstance(node, ast.Call) and node.args:
-            first = node.args[0]
+        elif isinstance(node, ast.Call) and (
+            node.args or any(k.arg == "name" for k in node.keywords)
+        ):
+            first = (
+                node.args[0]
+                if node.args
+                else next(k.value for k in node.keywords if k.arg == "name")
+            )
             env = (
                 first.value
                 if isinstance(first, ast.Constant)
@@ -645,6 +713,28 @@ def test_the_voice_id_scan_flags_a_default_and_allows_none(tmp_path: Path) -> No
         encoding="utf-8",
     )
     assert _voice_id_defaults(source) == ["2 parameter voice_id", "4 field fish_voice_id"]
+
+
+def test_the_voice_id_scan_sees_default_factories_keyword_reads_and_named_constants(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "from typing import Final\n"
+        "from dataclasses import field\n"
+        "VAR: Final = 'FISH_VOICE_ID'\n"
+        "class C:\n"
+        "    voice_id: str = field(default_factory=lambda: 'abc')\n"
+        "a = read_text(name='FISH_VOICE_ID', default='abc')\n"
+        "b = read_text(VAR, 'abc')\n"
+        "c = read_text(VAR)\n",
+        encoding="utf-8",
+    )
+    assert _voice_id_defaults(source) == [
+        "5 field voice_id",
+        "6 FISH_VOICE_ID read with a default",
+        "7 FISH_VOICE_ID read with a default",
+    ]
 
 
 _CANCEL_NAMES = frozenset({"BaseException", "CancelledError", "KeyboardInterrupt"})
@@ -725,12 +815,17 @@ def _own_level(statements: list[ast.stmt]) -> list[ast.AST]:
     return found
 
 
+# The one wrapper a handler may return the caught exception in: tts/turn.py's _guarded.
+_HANDOFF_WRAPPER = "_Escaped"
+
+
 def _passes_the_cancel_on(handler: ast.ExceptHandler) -> bool:
     """Say whether a handler re-raises, or hands the caught exception back to its caller.
 
     A bare ``raise`` or ``raise <the caught name>`` counts, also under an ``if``. A new
     exception does not, and neither does a raise in a nested function. A handler that
-    ends in ``return Wrapper(<the caught name>)`` hands it on, as ``tts.turn._guarded`` does.
+    ends in ``return _Escaped(<the caught name>)`` hands it on, as ``tts.turn._guarded`` does;
+    no other wrapper counts.
     """
     nodes = _own_level(handler.body)
     for node in nodes:
@@ -743,6 +838,7 @@ def _passes_the_cancel_on(handler: ast.ExceptHandler) -> bool:
         handler.name
         and isinstance(last, ast.Return)
         and isinstance(last.value, ast.Call)
+        and _called_name(last.value) == _HANDOFF_WRAPPER
         and any(isinstance(a, ast.Name) and a.id == handler.name for a in last.value.args)
     )
 
@@ -770,8 +866,14 @@ def _swallowed_cancellations(path: Path) -> list[str]:
                     aliases[target.id] = hit
 
     def caught(node: ast.AST | None) -> list[str]:
+        # Follow tuple -> alias -> CancelledError to the end, however long the chain.
         names = _names_in(node)
-        names |= {n for name in names for n in aliases.get(name, ())}
+        pending = list(names)
+        while pending:
+            for n in aliases.get(pending.pop(), ()):
+                if n not in names:
+                    names.add(n)
+                    pending.append(n)
         return sorted(_CANCEL_NAMES & names)
 
     found: list[str] = []
@@ -833,7 +935,9 @@ def test_the_cancellation_scan_flags_suppress_and_a_handler_that_does_not_rerais
         "import contextlib\n"
         "from asyncio import CancelledError as CE\n"
         "import asyncio as aio\n"
-        "_STOP = (OSError, aio.CancelledError)\n"
+        "_BASE = aio.CancelledError\n"
+        "_INNER = (OSError, _BASE)\n"
+        "_STOP = (ValueError, _INNER)\n"
         "async def a(t):\n"
         "    with contextlib.suppress(BaseException):\n"
         "        await t\n"
@@ -890,17 +994,23 @@ def test_the_cancellation_scan_flags_suppress_and_a_handler_that_does_not_rerais
         "    try:\n"
         "        await t\n"
         "    except KeyboardInterrupt as exc:\n"
-        "        return Escaped(exc)\n",
+        "        return _Escaped(exc)\n"
+        "async def wrong_wrapper(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except KeyboardInterrupt as exc:\n"
+        "        return log(exc)\n",
         encoding="utf-8",
     )
     assert _swallowed_cancellations(source) == [
-        "6 suppress(BaseException) in a",
-        "11 except CancelledError without a raise in b",
-        "25 except: without a raise in bare",
-        "30 except CancelledError without a raise in aliased",
-        "33 suppress(CancelledError) in starred",
-        "38 except BaseException without a raise in new_error",
-        "43 except BaseException without a raise in nested_raise",
+        "8 suppress(BaseException) in a",
+        "13 except CancelledError without a raise in b",
+        "27 except: without a raise in bare",
+        "32 except CancelledError without a raise in aliased",
+        "35 suppress(CancelledError) in starred",
+        "40 except BaseException without a raise in new_error",
+        "45 except BaseException without a raise in nested_raise",
+        "67 except KeyboardInterrupt without a raise in wrong_wrapper",
     ]
 
 
@@ -914,57 +1024,108 @@ def _squash(text: str) -> str:
     return " ".join(text.split())
 
 
-def _regex_patterns(path: Path) -> set[str]:
-    patterns: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if (
+def _is_verbose(call: ast.Call, pattern: str) -> bool:
+    # Whitespace is insignificant only under re.VERBOSE / re.X or an inline (?x).
+    flags = [*call.args[1:], *(k.value for k in call.keywords if k.arg == "flags")]
+    named = {
+        n.attr if isinstance(n, ast.Attribute) else getattr(n, "id", "")
+        for f in flags
+        for n in ast.walk(f)
+    }
+    return bool(named & {"VERBOSE", "X"}) or re.match(r"\(\?[a-wyzA-Z]*x", pattern) is not None
+
+
+def _regex_patterns(path: Path) -> tuple[set[str], set[str]]:
+    """Return ``(exact, verbose)``: patterns to compare as written, and whitespace-folded ones.
+
+    A pattern held in a module-level string constant and passed to ``re.*`` by name counts.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    constants = {
+        t.id: stmt.value.value
+        for stmt in tree.body
+        if isinstance(stmt, ast.Assign | ast.AnnAssign)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+        for t in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])
+        if isinstance(t, ast.Name)
+    }
+    exact: set[str] = set()
+    verbose: set[str] = set()
+    for node in ast.walk(tree):
+        if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
             and node.func.value.id == "re"
             and node.func.attr in _RE_FUNCTIONS
             and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
         ):
-            pattern = _squash(node.args[0].value)
-            if len(pattern) >= _MIN_PATTERN:
-                patterns.add(pattern)
-    return patterns
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            pattern = first.value
+        elif isinstance(first, ast.Name) and first.id in constants:
+            pattern = constants[first.id]
+        else:
+            continue
+        if _is_verbose(node, pattern):
+            if len(squashed := _squash(pattern)) >= _MIN_PATTERN:
+                verbose.add(squashed)
+        elif len(pattern) >= _MIN_PATTERN:
+            exact.add(pattern)
+    return exact, verbose
 
 
 def _string_literals(path: Path) -> dict[str, int]:
     return {
-        _squash(node.value): node.lineno
+        node.value: node.lineno
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
 
 
+def _copied(literal: str, exact: set[str], verbose: set[str]) -> bool:
+    return literal in exact or _squash(literal) in verbose
+
+
 def test_no_kit_regex_is_copied() -> None:
     """Text, cue, scrub and error logic lives in kit; proxy and voice import it, never copy it."""
-    kit = {p for path in _source_modules("kit") for p in _regex_patterns(path)}
+    kit_exact: set[str] = set()
+    kit_verbose: set[str] = set()
+    for path in _source_modules("kit"):
+        exact, verbose = _regex_patterns(path)
+        kit_exact |= exact
+        kit_verbose |= verbose
     offenders = [
         f"{path.relative_to(ROOT)}:{line} copies a kit regex: {literal}"
         for path in _source_modules("proxy", "voice")
         for literal, line in _string_literals(path).items()
-        if literal in kit
+        if _copied(literal, kit_exact, kit_verbose)
     ]
     assert not offenders, "import the kit function instead of copying its pattern:\n" + "\n".join(
         offenders
     )
 
 
-def test_the_regex_copy_scan_normalises_whitespace_and_skips_short_patterns(
+def test_the_regex_copy_scan_folds_whitespace_only_for_verbose_and_follows_constants(
     tmp_path: Path,
 ) -> None:
     kit = tmp_path / "kit.py"
     kit.write_text(
-        "import re\nA = re.compile(r'(?:foo|bar)\\s+\\d+  baz')\nB = re.compile('ab')\n",
+        "import re\n"
+        "A = re.compile(r'(?:foo|bar)\\s+\\d+  baz')\n"
+        "B = re.compile('ab')\n"
+        "V = re.compile(r'one  two   three', re.I | re.VERBOSE)\n"
+        "NAMED = r'(?:left|right)\\s+edge'\n"
+        "C = re.compile(NAMED)\n",
         encoding="utf-8",
     )
-    copy = tmp_path / "copy.py"
-    copy.write_text("X = r'(?:foo|bar)\\s+\\d+ baz'\nY = 'ab'\n", encoding="utf-8")
-    patterns = _regex_patterns(kit)
-    assert patterns == {r"(?:foo|bar)\s+\d+ baz"}
-    assert [lit for lit in _string_literals(copy) if lit in patterns] == [r"(?:foo|bar)\s+\d+ baz"]
+    exact, verbose = _regex_patterns(kit)
+    assert exact == {r"(?:foo|bar)\s+\d+  baz", r"(?:left|right)\s+edge"}
+    assert verbose == {"one two three"}
+    assert not _copied(r"(?:foo|bar)\s+\d+ baz", exact, verbose)
+    assert _copied(r"(?:foo|bar)\s+\d+  baz", exact, verbose)
+    assert _copied("one   two three", exact, verbose)
+    assert _copied(r"(?:left|right)\s+edge", exact, verbose)
+    assert not _copied("ab", exact, verbose)
