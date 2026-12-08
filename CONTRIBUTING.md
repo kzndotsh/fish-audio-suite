@@ -133,7 +133,8 @@ the same change, and release the three packages together.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
 `scripts/check_commits.py` is the list of types and scopes; CI runs it on every commit and
-on the pull request title. The scope names the part of the repository the commit changes,
+on the pull request title. It also refuses a subject over 100 characters, one ending in a
+period, and one opening with a capitalised word (an acronym such as `README` is fine). The scope names the part of the repository the commit changes,
 and the changelog prints it before the subject:
 
 | Scope | Covers |

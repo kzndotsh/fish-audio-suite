@@ -34,11 +34,11 @@ Every doc in this repository, what is in it, and who it is for. Start with the r
 | [packages/voice/README.md](../packages/voice/README.md) | The library and `fish-voice`: LLM providers, characters, streaming, echo and barge-in, the full-screen app, Fish realtime, the extras, the voice detectors, and every setting |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, the checks, env-var names, the public API, versioning, releases and commits |
 | [SECURITY.md](../SECURITY.md) | Supported versions and how to report a vulnerability privately |
-| [AGENTS.md](../AGENTS.md) | The short list of rules for coding agents that no check enforces |
+| [AGENTS.md](../AGENTS.md) | The short list of rules for coding agents, mostly ones no check enforces |
 | [examples/README.md](../examples/README.md) | Short runnable scripts: cleaning LLM text, captions, Fish errors, speaking to a file or a custom sink, streaming a reply, and the OpenAI SDK against the proxy |
 | [scripts/README.md](../scripts/README.md) | The developer tools in `scripts/`: comparing chat models and Fish voices, measuring a mic, and comparing voice detectors on a recording |
 | [.env.example](../.env.example) | Every setting, with its default |
 
 ## Keeping the docs true
 
-The settings tables, the repo rules and the import boundaries are checked by `tests/test_docs_env.py`, `tests/test_repo_rules.py` and `just layers`. Everything else is reviewed by hand: when a module moves or an invariant changes, update [ARCHITECTURE.md](ARCHITECTURE.md); when a log line or an error message changes, update [TROUBLESHOOTING.md](TROUBLESHOOTING.md), which quotes them.
+The settings tables and their quoted defaults, the repo rules and the import boundaries are checked by `tests/test_docs_env.py`, `tests/test_repo_rules.py` and `just layers`; links, repo paths and module names by `tests/test_doc_links.py`; quoted log lines by `tests/test_doc_quotes.py`. The rest is reviewed by hand: when a module moves or an invariant changes, update [ARCHITECTURE.md](ARCHITECTURE.md); when a log line's wording or an error message changes, update the doc that quotes it.
