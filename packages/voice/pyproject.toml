@@ -1,6 +1,6 @@
 [project]
 name = "fish-audio-suite-voice"
-version = "0.1.0"
+version = "0.2.0"
 description = "Importable Fish live TTS websocket, playback sinks, and a duplex CLI recipe"
 readme = "README.md"
 authors = [{ name = "Logan Honeycutt", email = "admin@kzn.sh" }]
@@ -28,7 +28,7 @@ dependencies = [
     # speech-to-text sockets. The asyncio client starts at 14.
     "websockets>=14",
     "numpy>=2.0",
-    "fish-audio-suite-kit>=0.1,<0.2",
+    "fish-audio-suite-kit>=0.2,<0.3",
     "loguru>=0.7.3",
     # The realtime speech-to-text socket speaks MessagePack. The Fish SDK needs it too.
     "ormsgpack>=1.13.1",

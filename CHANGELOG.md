@@ -5,6 +5,50 @@ What changed in each release, newest first. GitHub's generated notes on each
 this file says what matters to users. Add a section in the commit that changes the version.
 The `.deb` installer ships a copy, as every Debian package must.
 
+
+## 0.2.0 (pre-release)
+
+### Changed
+
+- `fish-voice` now asks Fish for `FISH_LATENCY=balanced` by default. On s3-pro, `normal`
+  held back all audio until the first chunk was spoken.
+- A call now sounds like a VoIP call on the speaker, with a light call character
+  (`FISH_VOICE_CALL_CHARACTER`, `auto` by default). Set it to `off` to hear the voice
+  unchanged.
+- Barge-in no longer lowers the reply's volume by default. Set
+  `FISH_VOICE_BARGE_DUCK_DB` (try 6) to get the dip back. It now fades instead of jumping.
+
+### Added
+
+- `FISH_VOICE_HEAR_TONE=1`, experimental: the model is told how you sounded, such as
+  laughing or sighing, on the realtime recogniser as well as the batch one.
+- `FISH_VOICE_ROOM_TONE=1`: a quiet bed of room sound under the whole call, so the line
+  never goes dead between replies.
+- `FISH_VOICE_EAGER_TTS=1`: with `FISH_VOICE_EAGER_EOT_THRESHOLD` set, the early reply is
+  also spoken, held until the turn is confirmed. `FISH_VOICE_EAGER_PLAY=1`, experimental,
+  plays it at once and cuts it if you carry on.
+- With `--debug`, the log now says why speech it heard was not answered.
+- `FISH_VOICE_LOG_DIR` also writes a JSON log of each run, with per-turn timings, stalls
+  and resource use. `scripts/turn_report.py` compares turn handoff across runs.
+- A watchdog writes every stack to a file when the app hangs for 10 seconds.
+- drama-3 replies use short two-to-four-word directions, such as `[soft, casual]`.
+- Nix users get a dev shell (`nix develop`).
+
+### Fixed
+
+- Short answers from a loud voice ("yeah", "like what") are heard instead of being taken
+  for a knock on the desk.
+- The installers are named like the binaries.
+
+### Faster
+
+- The OpenRouter model check runs in the background, so the session starts at once.
+
+### Removed
+
+- The Nix flake no longer builds for Intel macOS, which nixpkgs no longer supports. The
+  Intel macOS download is unchanged.
+
 ## 0.1.0 (pre-release)
 
 - First pre-release of `fish-voice`. Versions before 1.0.0 are pre-releases, and any of

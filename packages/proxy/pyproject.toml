@@ -1,6 +1,6 @@
 [project]
 name = "fish-audio-suite-proxy"
-version = "0.1.0"
+version = "0.2.0"
 description = "OpenAI-compatible Fish Audio TTS/ASR HTTP proxy"
 readme = "README.md"
 authors = [{ name = "Logan Honeycutt", email = "admin@kzn.sh" }]
@@ -32,7 +32,7 @@ dependencies = [
     "httpx>=0.28",
     "ormsgpack>=1.13.1",
     "python-multipart>=0.0.18",
-    "fish-audio-suite-kit>=0.1,<0.2",
+    "fish-audio-suite-kit>=0.2,<0.3",
 ]
 
 [project.scripts]
