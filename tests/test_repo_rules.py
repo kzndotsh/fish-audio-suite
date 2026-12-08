@@ -10,6 +10,7 @@ import importlib.util
 import re
 import sys
 import tomllib
+from collections import Counter
 from functools import cache
 from pathlib import Path
 
@@ -659,40 +660,134 @@ def _names_in(node: ast.AST | None) -> set[str]:
     }
 
 
-# Where a handler or suppress() may end a cancellation, each with why it is safe: it is the
-# process boundary (Ctrl+C becomes the exit line), it reaps a task this code itself cancelled,
-# or it turns the code's own cancel into a quiet result. Anything else must re-raise.
-# Keyed by (file under voice/src, enclosing function); a new entry needs a reason here.
-_CANCEL_ALLOWED: dict[tuple[str, str], str] = {
-    ("cli/main.py", "main"): "process boundary: Ctrl+C prints the quit line",
-    ("cli/main.py", "_record_room_tone"): "process boundary: Ctrl+C prints the quit line",
-    ("cli/main.py", "_run_session"): "process boundary: Ctrl+C or a stray cancel ends the run",
-    ("llm/client.py", "_Backend.aclose"): "reaps the warm-up tasks aclose itself just cancelled",
-    ("llm/speculate.py", "Speculation._fill"): "a thrown-away or flag-stopped stream just ends",
-    ("llm/speculate.py", "Speculation.replay"): "reaps a waiter replay itself just cancelled",
-    ("tts/live_socket.py", "FishLink.aclose"): "reaps the warm-up task aclose itself cancelled",
-    ("tts/live_socket.py", "_stop"): "reaps the task _stop itself cancelled",
-    ("tts/speaker.py", "FishSpeaker._run_on_thread"): "a cancelled turn is a quiet result",
-    ("tts/turn.py", "_guarded"): "Ctrl+C inside a task is handed back, or the loop would hang",
+# Where a handler or suppress() may end a cancellation, each with how many such sites the
+# function holds and why it is safe: the process boundary (Ctrl+C becomes the exit line), a
+# reap of a task this code itself cancelled, or the code's own cancel turned into a quiet
+# result. Anything else must re-raise. Keyed by (package/file, function); a second site in
+# an allowlisted function fails, and a new entry needs a reason here.
+_CANCEL_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
+    ("voice/cli/main.py", "main"): (1, "process boundary: Ctrl+C prints the quit line"),
+    ("voice/cli/main.py", "_record_room_tone"): (
+        1,
+        "process boundary: Ctrl+C prints the quit line",
+    ),
+    ("voice/cli/main.py", "_run_session"): (
+        2,
+        "process boundary: Ctrl+C or a stray cancel ends the run",
+    ),
+    ("voice/llm/client.py", "_Backend.aclose"): (
+        2,
+        "reaps the warm-up tasks aclose itself just cancelled",
+    ),
+    ("voice/llm/speculate.py", "Speculation._fill"): (
+        1,
+        "a thrown-away or flag-stopped stream just ends",
+    ),
+    ("voice/llm/speculate.py", "Speculation.replay"): (
+        1,
+        "reaps a waiter replay itself just cancelled",
+    ),
+    ("voice/tts/live_socket.py", "FishLink.aclose"): (
+        1,
+        "KNOWN HAZARD, fix separately: suppress(BaseException) also swallows the awaiting "
+        "caller's own cancel and KeyboardInterrupt, not only the warm-up task's",
+    ),
+    ("voice/tts/live_socket.py", "_stop"): (
+        1,
+        "KNOWN HAZARD, fix separately: suppress(BaseException) also swallows the awaiting "
+        "caller's own cancel and KeyboardInterrupt, not only the task's",
+    ),
+    ("voice/tts/speaker.py", "FishSpeaker._run_on_thread"): (
+        1,
+        "a cancelled turn is a quiet result",
+    ),
 }
 
 
+def _package_path(path: Path) -> str:
+    package = path.relative_to(ROOT / "packages").parts[0]
+    return f"{package}/{path.relative_to(next(p for p in path.parents if p.parent.name == 'src')).as_posix()}"
+
+
+def _own_level(statements: list[ast.stmt]) -> list[ast.AST]:
+    """Return the nodes of a block, not entering a nested function, lambda or class."""
+    found: list[ast.AST] = []
+
+    def visit(node: ast.AST) -> None:
+        found.append(node)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for statement in statements:
+        visit(statement)
+    return found
+
+
+def _passes_the_cancel_on(handler: ast.ExceptHandler) -> bool:
+    """Say whether a handler re-raises, or hands the caught exception back to its caller.
+
+    A bare ``raise`` or ``raise <the caught name>`` counts, also under an ``if``. A new
+    exception does not, and neither does a raise in a nested function. A handler that
+    ends in ``return Wrapper(<the caught name>)`` hands it on, as ``tts.turn._guarded`` does.
+    """
+    nodes = _own_level(handler.body)
+    for node in nodes:
+        if isinstance(node, ast.Raise) and (
+            node.exc is None or (isinstance(node.exc, ast.Name) and node.exc.id == handler.name)
+        ):
+            return True
+    last = handler.body[-1]
+    return bool(
+        handler.name
+        and isinstance(last, ast.Return)
+        and isinstance(last.value, ast.Call)
+        and any(isinstance(a, ast.Name) and a.id == handler.name for a in last.value.args)
+    )
+
+
 def _swallowed_cancellations(path: Path) -> list[str]:
-    """Return ``line in function`` for each place that can swallow a cancellation whole."""
+    """Return ``line what in function`` for each place that can swallow a cancellation whole.
+
+    Follows ``from asyncio import CancelledError as CE`` and a module-level tuple of
+    exception names, and flags a bare ``except:``.
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    aliases: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.asname and alias.name in _CANCEL_NAMES:
+                    aliases[alias.asname] = {alias.name}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and isinstance(
+            stmt.value, ast.Tuple | ast.Name | ast.Attribute
+        ):
+            hit = _names_in(stmt.value)
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    aliases[target.id] = hit
+
+    def caught(node: ast.AST | None) -> list[str]:
+        names = _names_in(node)
+        names |= {n for name in names for n in aliases.get(name, ())}
+        return sorted(_CANCEL_NAMES & names)
+
     found: list[str] = []
 
     def walk(node: ast.AST, scope: str) -> None:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             scope = f"{scope}.{node.name}" if scope else node.name
         if isinstance(node, ast.Call) and _called_name(node) == "suppress":
-            hit = sorted(_CANCEL_NAMES & {n for a in node.args for n in _names_in(a)})
+            hit = sorted({n for a in node.args for n in caught(a)})
             if hit:
                 found.append(f"{node.lineno} suppress({', '.join(hit)}) in {scope}")
-        if isinstance(node, ast.ExceptHandler):
-            hit = sorted(_CANCEL_NAMES & _names_in(node.type))
-            if hit and not any(isinstance(n, ast.Raise) for s in node.body for n in ast.walk(s)):
-                found.append(f"{node.lineno} except {', '.join(hit)} without a raise in {scope}")
+        if isinstance(node, ast.ExceptHandler) and not _passes_the_cancel_on(node):
+            hit = caught(node.type) if node.type is not None else ["bare except"]
+            if hit:
+                what = "except:" if node.type is None else f"except {', '.join(hit)}"
+                found.append(f"{node.lineno} {what} without a raise in {scope}")
         for child in ast.iter_child_nodes(node):
             walk(child, scope)
 
@@ -700,29 +795,33 @@ def _swallowed_cancellations(path: Path) -> list[str]:
     return found
 
 
+def _all_swallows() -> Counter[tuple[str, str]]:
+    sites: Counter[tuple[str, str]] = Counter()
+    for path in _source_modules():
+        for where in _swallowed_cancellations(path):
+            sites[(_package_path(path), where.rsplit(" in ", 1)[1])] += 1
+    return sites
+
+
 def test_cancellation_is_never_swallowed_wholesale() -> None:
     """Catching ``BaseException`` or ``CancelledError`` must re-raise, or be in the allowlist."""
-    offenders: list[str] = []
-    for path in _modules(VOICE_SRC):
-        for where in _swallowed_cancellations(path):
-            scope = where.rsplit(" in ", 1)[1]
-            if (_in_voice(path), scope) not in _CANCEL_ALLOWED:
-                offenders.append(f"{path.relative_to(ROOT)}:{where}")
+    sites = _all_swallows()
+    offenders = [
+        f"{where[0]} in {where[1]}: {count} site(s), allowed {_CANCEL_ALLOWED.get(where, (0,))[0]}"
+        for where, count in sorted(sites.items())
+        if count != _CANCEL_ALLOWED.get(where, (0,))[0]
+    ]
     assert not offenders, (
         "re-raise a cancellation, or reap only a task you cancelled yourself; if this is a "
-        "process boundary, add it to _CANCEL_ALLOWED in tests/test_repo_rules.py with a reason:\n"
-        + "\n".join(offenders)
+        "process boundary, add it to _CANCEL_ALLOWED in tests/test_repo_rules.py with a count "
+        "and a reason:\n" + "\n".join(offenders)
     )
 
 
 def test_every_cancellation_allowlist_entry_is_still_needed() -> None:
-    live = {
-        (_in_voice(path), where.rsplit(" in ", 1)[1])
-        for path in _modules(VOICE_SRC)
-        for where in _swallowed_cancellations(path)
-    }
-    assert set(_CANCEL_ALLOWED) <= live, (
-        f"remove from _CANCEL_ALLOWED: {sorted(set(_CANCEL_ALLOWED) - live)}"
+    sites = _all_swallows()
+    assert set(_CANCEL_ALLOWED) <= set(sites), (
+        f"remove from _CANCEL_ALLOWED: {sorted(set(_CANCEL_ALLOWED) - set(sites))}"
     )
 
 
@@ -732,6 +831,9 @@ def test_the_cancellation_scan_flags_suppress_and_a_handler_that_does_not_rerais
     source = tmp_path / "mod.py"
     source.write_text(
         "import contextlib\n"
+        "from asyncio import CancelledError as CE\n"
+        "import asyncio as aio\n"
+        "_STOP = (OSError, aio.CancelledError)\n"
         "async def a(t):\n"
         "    with contextlib.suppress(BaseException):\n"
         "        await t\n"
@@ -748,12 +850,57 @@ def test_the_cancellation_scan_flags_suppress_and_a_handler_that_does_not_rerais
         "        raise\n"
         "async def d(t):\n"
         "    with contextlib.suppress(Exception):\n"
-        "        await t\n",
+        "        await t\n"
+        "async def bare(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except:\n"
+        "        pass\n"
+        "async def aliased(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except CE:\n"
+        "        pass\n"
+        "async def starred(t):\n"
+        "    with contextlib.suppress(*_STOP):\n"
+        "        await t\n"
+        "async def new_error(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except BaseException:\n"
+        "        raise RuntimeError('x')\n"
+        "async def nested_raise(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except BaseException:\n"
+        "        def later():\n"
+        "            raise\n"
+        "async def gated(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except BaseException as exc:\n"
+        "        if not own(exc):\n"
+        "            raise\n"
+        "async def named(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except BaseException as exc:\n"
+        "        raise exc\n"
+        "async def handed_back(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except KeyboardInterrupt as exc:\n"
+        "        return Escaped(exc)\n",
         encoding="utf-8",
     )
     assert _swallowed_cancellations(source) == [
-        "3 suppress(BaseException) in a",
-        "8 except CancelledError without a raise in b",
+        "6 suppress(BaseException) in a",
+        "11 except CancelledError without a raise in b",
+        "25 except: without a raise in bare",
+        "30 except CancelledError without a raise in aliased",
+        "33 suppress(CancelledError) in starred",
+        "38 except BaseException without a raise in new_error",
+        "43 except BaseException without a raise in nested_raise",
     ]
 
 

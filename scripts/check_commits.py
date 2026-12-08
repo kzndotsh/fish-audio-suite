@@ -59,6 +59,14 @@ _PR_SUFFIX = re.compile(r" \(#\d+\)$")
 _FIRST = re.compile(r"^[^:]*: (?P<first>.)")
 
 
+def _lower_start(char: str, text: str) -> bool:
+    # Lower case, a digit or a backtick, or a first word that is an acronym (README, HTTP).
+    if char.islower() or char.isdigit() or char == "`":
+        return True
+    word = text.split(": ", 1)[1].split(" ", 1)[0]
+    return len(word) >= 2 and re.fullmatch(r"[A-Z0-9]+s?", word) is not None
+
+
 def subject_problem(subject: str) -> str | None:
     """Say what is wrong with a subject beyond its type and scope.
 
@@ -76,10 +84,8 @@ def subject_problem(subject: str) -> str | None:
     first = _FIRST.match(text)
     if len(text) > MAX_SUBJECT:
         return f"{len(text)} characters, over the {MAX_SUBJECT} limit"
-    if first and not (
-        first["first"].islower() or first["first"].isdigit() or first["first"] == "`"
-    ):
-        return "starts with a capital or a symbol: begin lower case, or with a `code` name"
+    if first and not _lower_start(first["first"], text):
+        return "starts with a capital: begin lower case, with an acronym such as HTTP, or a `code` name"
     if text.endswith("."):
         return "ends with a period"
     return None
@@ -157,7 +163,10 @@ def main() -> int:
             reason = subject_problem(subject) if COMMIT.match(subject) else None
             print(f"  {subject}" + (f"  <- {reason}" if reason else ""))
         print(f"Allowed types: {', '.join(TYPES)}.")
-        print(f"Subjects are at most {MAX_SUBJECT} characters, lower case, with no final period.")
+        print(
+            f"Subjects are at most {MAX_SUBJECT} characters, start lower case (or with an "
+            "acronym such as HTTP or a `code` name) and have no final period."
+        )
         print(f"Allowed scopes: {', '.join(SCOPES)}, or none. See CONTRIBUTING.md.")
         return 1
     return 0

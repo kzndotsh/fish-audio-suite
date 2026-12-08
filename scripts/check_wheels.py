@@ -33,7 +33,8 @@ def missing_files(dist: Path) -> list[str]:
     Returns
     -------
     list of str
-        One entry per absent file, or per distribution with no wheel at all.
+        One entry per absent file, per distribution with no wheel, and per distribution
+        with more than one (a stale ``dist/``).
     """
     problems: list[str] = []
     for name, files in REQUIRED.items():
@@ -41,9 +42,15 @@ def missing_files(dist: Path) -> list[str]:
         if not wheels:
             problems.append(f"{name}: no wheel in {dist}")
             continue
-        with zipfile.ZipFile(wheels[-1]) as wheel:
+        if len(wheels) > 1:
+            names = ", ".join(w.name for w in wheels)
+            problems.append(
+                f"{name}: more than one wheel in {dist} ({names}); clear the stale ones"
+            )
+            continue
+        with zipfile.ZipFile(wheels[0]) as wheel:
             have = set(wheel.namelist())
-        problems += [f"{wheels[-1].name}: {path}" for path in files if path not in have]
+        problems += [f"{wheels[0].name}: {path}" for path in files if path not in have]
     return problems
 
 

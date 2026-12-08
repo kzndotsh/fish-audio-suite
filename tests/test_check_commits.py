@@ -72,6 +72,10 @@ def test_a_capitalised_subject_is_refused() -> None:
     assert check.bad_subjects(["fix(voice): Keep the words"]) == ["fix(voice): Keep the words"]
     assert check.bad_subjects(["fix(voice): `Foo` keeps its case"]) == []
     assert check.bad_subjects(["fix(voice): 3 retries are enough"]) == []
+    assert check.bad_subjects(["docs: README covers the install"]) == []
+    assert check.bad_subjects(["fix(proxy): HTTP 429 carries Retry-After"]) == []
+    assert check.bad_subjects(["ci: Add a job"]) == ["ci: Add a job"]
+    assert check.bad_subjects(["ci: A job"]) == ["ci: A job"]
 
 
 def test_a_trailing_period_is_refused() -> None:

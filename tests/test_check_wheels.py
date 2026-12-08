@@ -36,3 +36,11 @@ def test_a_voice_wheel_without_the_tui_stylesheet_is_named(tmp_path: Path) -> No
 
 def test_a_missing_wheel_is_named(tmp_path: Path) -> None:
     assert len(check_wheels.missing_files(tmp_path)) == 3
+
+
+def test_a_stale_second_wheel_of_one_distribution_is_named(tmp_path: Path) -> None:
+    _wheels(tmp_path)
+    (tmp_path / "fish_audio_suite_kit-0.1.0-py3-none-any.whl").write_bytes(b"")
+    problems = check_wheels.missing_files(tmp_path)
+    assert len(problems) == 1
+    assert "more than one wheel" in problems[0]
