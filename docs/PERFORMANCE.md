@@ -240,7 +240,7 @@ Lines worth watching:
 
 | Line | Meaning |
 | --- | --- |
-| `tts underrun after N kB played (chunk_wait X ms, in_python Y ms, write Z ms)` | The speaker ran dry between chunks, heard as a click or gap. A large `chunk_wait` means the audio arrived late (Fish was slow to deliver it). A large `in_python` means the playback thread itself was stalled before the write. A `write` far above the length of a slice (about 30 ms) means the call itself waited, usually to get Python's lock back from a busy thread. Should not happen with current code |
+| `tts.underrun reason=... after N kB played (chunk_wait X ms, in_python Y ms, write Z ms)` | The speaker ran dry between chunks, heard as a click or gap. A large `chunk_wait` means the audio arrived late (Fish was slow to deliver it). A large `in_python` means the playback thread itself was stalled before the write. A `write` far above the length of a slice (about 30 ms) means the call itself waited, usually to get Python's lock back from a busy thread. Should not happen with current code |
 | `barge hit 3/10 ...` then `barge decay` (`--trace`) | Something loud nearly interrupted the bot. Frequent near-misses with no one talking mean echo is leaking |
 | `stt end trigger=model` | The recogniser ended the turn itself. `trigger=manual` means the silence limit ended it. `tone=` lists the sounds Fish marked in the turn (`laughs,sighs`), with `FISH_VOICE_HEAR_TONE`; `-` is none |
 | `stt empty ...` / `stt gave_up ...` / `stt noise ...` | A streamed turn with no words in it, dropped on purpose. The text says how much audio was sent, if any. `stt wait ... heard speech start` before it means the recogniser was given a second 1.2 s for its words |
@@ -252,7 +252,7 @@ Lines worth watching:
 | `llm speculate hit` / `miss` / `dropped` | With the early reply on: the reply written ahead of time was used, replaced because the words changed, or thrown away |
 | `listen reject too_little_voice` | A sound too short to be a turn. If real words show up here, lower `FISH_VOICE_MIN_VOICED_FRAMES` |
 | `listen speech_start` right after `listen waiting for you`, with no one talking | Echo after the reply. Raise `FISH_VOICE_COOLDOWN` |
-| `asr skip backchannel` / `hallucination` | A clip was dropped after transcription, on purpose |
+| `turn.dropped backchannel` / `hallucination` | A clip was dropped after transcription, on purpose |
 | `tts.socket opened` / `reused` / `the reused one had closed, opening another` | Whether the turn used the Fish socket kept from the last one. `opened` means none was kept or the kept one was already closed; on every turn it means sockets are not being kept (a barge-in or error closes one). The last line is a kept socket Fish closed after the turn took it, replaced before any audio |
 | `llm stream_end ... provider=X` | Which provider served the reply |
 | `listen cooldown frames=... speech_like=N start_needs=M` | What the mic heard during the cooldown after a reply. `speech_like` counts frames loud and voiced enough to start a turn. If it stays well under `start_needs` on every reply, the bot's echo never comes close, and a shorter `FISH_VOICE_COOLDOWN` is safe on this setup |

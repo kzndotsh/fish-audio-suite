@@ -53,6 +53,44 @@ COMMIT = re.compile(
 )
 
 
+MAX_SUBJECT = 100
+# GitHub appends the pull request number when it squashes, so it does not count.
+_PR_SUFFIX = re.compile(r" \(#\d+\)$")
+_FIRST = re.compile(r"^[^:]*: (?P<first>.)")
+
+
+def _lower_start(char: str, text: str) -> bool:
+    # Not a capital letter, or a first word that is an acronym (README, HTTP/2, CI:).
+    if not char.isupper():
+        return True
+    word = re.match(r"[A-Za-z0-9]+", text.split(": ", 1)[1])
+    return word is not None and re.fullmatch(r"[A-Z0-9]{2,}s?", word[0]) is not None
+
+
+def subject_problem(subject: str) -> str | None:
+    """Say what is wrong with a subject beyond its type and scope.
+
+    Parameters
+    ----------
+    subject : str
+        One commit subject that already parses as ``type(scope)!: subject``.
+
+    Returns
+    -------
+    str or None
+        The reason, or None when the subject is fine.
+    """
+    text = _PR_SUFFIX.sub("", subject)
+    first = _FIRST.match(text)
+    if len(text) > MAX_SUBJECT:
+        return f"{len(text)} characters, over the {MAX_SUBJECT} limit"
+    if first and not _lower_start(first["first"], text):
+        return "starts with a capital: begin lower case, with an acronym such as HTTP, or a `code` name"
+    if text.endswith("."):
+        return "ends with a period"
+    return None
+
+
 def bad_subjects(subjects: list[str]) -> list[str]:
     """Return the subjects that are not ``type(scope)!: subject`` with a known scope.
 
@@ -64,9 +102,14 @@ def bad_subjects(subjects: list[str]) -> list[str]:
     Returns
     -------
     list of str
-        The ones that do not parse, in the order given.
+        The ones that do not parse, or are over 100 characters, start with a capital
+        or end with a period, in the order given.
     """
-    return [subject for subject in subjects if not COMMIT.match(subject)]
+    return [
+        subject
+        for subject in subjects
+        if not COMMIT.match(subject) or subject_problem(subject) is not None
+    ]
 
 
 # Subjects git writes for a commit that is folded into another before the branch merges
@@ -116,8 +159,14 @@ def main() -> int:
     bad = bad_subjects(subjects)
     if bad:
         print("These are not Conventional Commits (type(scope): subject):")
-        print("\n".join(f"  {subject}" for subject in bad))
+        for subject in bad:
+            reason = subject_problem(subject) if COMMIT.match(subject) else None
+            print(f"  {subject}" + (f"  <- {reason}" if reason else ""))
         print(f"Allowed types: {', '.join(TYPES)}.")
+        print(
+            f"Subjects are at most {MAX_SUBJECT} characters, start lower case (or with an "
+            "acronym such as HTTP or a `code` name) and have no final period."
+        )
         print(f"Allowed scopes: {', '.join(SCOPES)}, or none. See CONTRIBUTING.md.")
         return 1
     return 0

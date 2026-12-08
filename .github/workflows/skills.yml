@@ -1,0 +1,55 @@
+name: Skills
+# The Fish Audio skills under .agents/skills are vendored from docs.fish.audio's well-known
+# feed and recorded in skills-lock.json. Once a week this updates them with the skills CLI
+# and, when anything changed, opens a pull request, so they do not drift from Fish's API.
+#
+# A pull request opened with the workflow token starts no workflows, so the job dispatches
+# CI on the new branch itself; its checks land on the same commit the pull request shows.
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: skills-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    name: Update the vendored skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # push the update branch
+      pull-requests: write  # open the pull request
+      actions: write  # dispatch CI on that branch
+    env:
+      BRANCH: chore/update-vendored-skills
+      SKILLS_CLI: skills@1.10.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the skills from skills-lock.json
+        run: npx --yes "$SKILLS_CLI" update --project --yes
+      - name: Open or refresh the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$(git status --porcelain -- .agents skills-lock.json)" ]; then
+            echo "The vendored skills match their source; nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -- .agents skills-lock.json
+          git commit -m "chore: update the vendored Fish Audio skills" \
+            -m "Synced from docs.fish.audio's well-known feed by the Skills workflow."
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
+          if [ -z "$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --repo "$REPO" --head "$BRANCH" --base main \
+              --title "chore: update the vendored Fish Audio skills" \
+              --body "Weekly sync of \`.agents/skills\` from docs.fish.audio's well-known feed (\`skills update\`). Read the diff for API changes that the code in this repo may need to follow."
+          fi
+          gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"

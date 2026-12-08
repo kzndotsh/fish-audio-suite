@@ -55,6 +55,49 @@ def test_anything_else_is_named(subject: str) -> None:
     assert _script("check_commits").bad_subjects([subject]) == [subject]
 
 
+def test_a_subject_over_100_characters_is_refused() -> None:
+    check = _script("check_commits")
+    ok = "feat(voice): " + "a" * (100 - len("feat(voice): "))
+    assert check.bad_subjects([ok]) == []
+    assert check.bad_subjects([ok + "a"]) == [ok + "a"]
+
+
+def test_the_pull_request_number_github_appends_does_not_count_toward_the_limit() -> None:
+    ok = "feat(voice): " + "a" * (100 - len("feat(voice): "))
+    assert _script("check_commits").bad_subjects([f"{ok} (#154)"]) == []
+
+
+def test_a_capitalised_subject_is_refused() -> None:
+    check = _script("check_commits")
+    assert check.bad_subjects(["fix(voice): Keep the words"]) == ["fix(voice): Keep the words"]
+    assert check.bad_subjects(["fix(voice): `Foo` keeps its case"]) == []
+    assert check.bad_subjects(["fix(voice): 3 retries are enough"]) == []
+    assert check.bad_subjects(["docs: README covers the install"]) == []
+    assert check.bad_subjects(["fix(proxy): HTTP 429 carries Retry-After"]) == []
+    assert check.bad_subjects(["ci: Add a job"]) == ["ci: Add a job"]
+    assert check.bad_subjects(["ci: A job"]) == ["ci: A job"]
+    assert check.bad_subjects(["ci: Fish, the job"]) == ["ci: Fish, the job"]
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "docs: CI: what the gate runs",
+        "docs: HTTP/2 is not supported",
+        "docs: README, then the install",
+        "fix(proxy): /health answers while warming up",
+        "fix(voice): (optional) keys no longer warn",
+    ],
+)
+def test_an_acronym_or_punctuation_first_word_passes(subject: str) -> None:
+    assert _script("check_commits").bad_subjects([subject]) == []
+
+
+def test_a_trailing_period_is_refused() -> None:
+    check = _script("check_commits")
+    assert check.bad_subjects(["fix(voice): keep the words."]) == ["fix(voice): keep the words."]
+
+
 def test_every_subject_that_passes_is_one_the_changelog_can_read() -> None:
     # A subject this check lets through must parse in release_prep, or it would vanish
     # from the drafted changelog after all.
