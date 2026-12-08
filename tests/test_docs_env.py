@@ -556,3 +556,64 @@ def test_the_documented_range_is_the_range_the_code_declares(name: str) -> None:
     comments = " ".join(comment for _, comment in env_example_lines().get(name, []))
     problems += _range_problems(".env.example", name, comments, complete=False)
     assert not problems, "\n".join(problems)
+
+
+# A backticked setting name straight before "(12 dB)", "(12)" or "(default 1.0)" in prose.
+PROSE_DEFAULT = re.compile(
+    rf"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)` \((?:default )?({NUMBER})(?:,? ?([A-Za-z]+))?(?=[\s,;)])(?!, or)"
+)
+# Units that state the setting's own value. Others (ms, MiB, "to" of a range) convert or bound it.
+SAME_UNIT = {"", "db", "dbfs", "s", "seconds", "by", "about"}
+# A setting counted in frames or bytes is shown in seconds or MiB for the reader, not as its default.
+CONVERTED_NAME = re.compile(r"_(FRAMES|BYTES)$")
+
+
+def prose_files() -> list[Path]:
+    return [*sorted((ROOT / "docs").glob("*.md")), ROOT_README, *README.values()]
+
+
+def stale_prose_defaults(label: str, text: str) -> list[str]:
+    """Each place ``text`` shows a setting's default in a parenthesis that the code contradicts."""
+    problems: list[str] = []
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        for match in PROSE_DEFAULT.finditer(line):
+            name, shown, unit = match[1], match[2], (match[3] or "").lower()
+            if unit not in SAME_UNIT or (unit == "s" and CONVERTED_NAME.search(name)):
+                continue
+            defaults = [
+                d
+                for (_, n), reads in declared().items()
+                if n == name
+                for d in {r.default for r in reads if isinstance(r.default, (int, float))}
+            ]
+            if not defaults or any(_same(shown, d) for d in defaults):
+                continue
+            problems.append(
+                f"{label}:{line_no} says `{name}` ({match[2]}"
+                f"{' ' + match[3] if match[3] else ''}) but the code's default is "
+                f"{defaults[0]!r}: edit that sentence in {label} to say {defaults[0]!r}"
+            )
+    return problems
+
+
+def test_prose_shows_the_default_the_code_declares() -> None:
+    """A default quoted in a sentence, not only in the table, is the code's.
+
+    Changing a default means searching the docs for the setting's name: the README table
+    and .env.example are checked above, and this checks `NAME` (12 dB) style asides.
+    """
+    problems: list[str] = []
+    for path in prose_files():
+        label = str(path.relative_to(ROOT))
+        problems += stale_prose_defaults(label, path.read_text(encoding="utf-8"))
+    assert not problems, "stale defaults in prose:\n  " + "\n  ".join(problems)
+
+
+def test_prose_default_check_fires_on_a_stale_number() -> None:
+    stale = "Turned down by `FISH_VOICE_BARGE_DUCK_DB` (12 dB) while Fish decides."
+    problems = stale_prose_defaults("docs/EXAMPLE.md", stale)
+    assert problems
+    assert "docs/EXAMPLE.md:1" in problems[0]
+    assert "FISH_VOICE_BARGE_DUCK_DB" in problems[0]
+    current = f"Turned down by `FISH_VOICE_BARGE_DUCK_DB` ({_defaults('voice', 'FISH_VOICE_BARGE_DUCK_DB')[0]:g} dB)."
+    assert not stale_prose_defaults("docs/EXAMPLE.md", current)

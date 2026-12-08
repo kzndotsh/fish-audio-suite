@@ -134,3 +134,25 @@ def test_the_kit_api_matches_the_golden_file() -> None:
         + "\nIf this is intended, bump the kit version and regenerate with "
         "UPDATE_GOLDEN=1 (see the docstring of this file)."
     )
+
+
+README = PACKAGES / "kit" / "README.md"
+
+
+def _unnamed_exports(readme: str, names: list[str]) -> list[str]:
+    return [n for n in names if f"`{n}`" not in readme and f"`{n}(" not in readme]
+
+
+def test_every_root_export_is_named_in_the_kit_readme() -> None:
+    names = [n for n in kit.__all__ if n != "__version__"]
+    missing = _unnamed_exports(README.read_text(encoding="utf-8"), names)
+    assert not missing, (
+        "packages/kit/README.md does not name these root exports: "
+        + ", ".join(missing)
+        + ". Add each one, in backticks, to the row of the API table that covers it."
+    )
+
+
+def test_the_readme_export_check_fires_on_an_unnamed_name() -> None:
+    readme = README.read_text(encoding="utf-8")
+    assert _unnamed_exports(readme, ["not_a_real_export"]) == ["not_a_real_export"]
