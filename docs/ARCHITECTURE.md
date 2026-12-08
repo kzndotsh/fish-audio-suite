@@ -29,14 +29,14 @@ fish-audio-suite/
 ├── flake.nix, flake.lock          # Nix packages, apps, checks
 ├── Dockerfile                     # proxy container image
 ├── .github/
-│   ├── workflows/                 # ci, package, release, audit, scorecard, dependency-submission, rerun-stuck
+│   ├── workflows/                 # ci, package, release, audit, scorecard, dependency-submission, rerun-stuck, skills
 │   ├── actions/gates/             # the shared lint, type and test steps
 │   ├── scripts/verifytypes.py     # public API type completeness
 │   └── verifytypes-floors.json    # its floors, one per package
 ├── pyproject.toml, uv.lock        # workspace, tool config, import contracts
 ├── justfile                       # just check, just layers, ...
 ├── .env.example                   # every setting, documented
-├── .agents/skills/finalize/       # agent skill: post-change checks and commit plan
+├── .agents/skills/               # finalize (ours); fish-audio-api, fish-audio-sdk (vendored, skills-lock.json)
 ├── AGENTS.md, CONTRIBUTING.md, SECURITY.md, README.md
 ```
 
@@ -281,6 +281,7 @@ Keys stay with their own host. Each named LLM provider reads only its own key va
   - It also tests the lowest supported dependency versions, lints the workflows with zizmor, builds the wheels (`twine check`), runs `nix flake check`, and builds the Docker image and checks `/health`.
   - Separately, CodeQL scans the code, and `scorecard.yml` runs the OpenSSF Scorecard. `audit.yml` runs pip-audit on the exported lock for pull requests that touch it, and weekly. `dependency-submission.yml` feeds GitHub's dependency graph on a push to `main` when `uv.lock` changes. Dependabot updates actions, uv, Docker and Nix with a 7-day cooldown.
   - `rerun-stuck.yml` reruns the failed jobs of a CI or Package run, at most twice, when its only failures are jobs GitHub cancelled without ever giving them a runner. Hosted macOS jobs hit this ([actions/runner#4833](https://github.com/actions/runner/issues/4833)).
+  - `skills.yml` updates the vendored Fish Audio skills from docs.fish.audio every Monday with the `skills` CLI and opens a pull request when they changed, dispatching CI on it, since a pull request the workflow token opens starts no workflows itself.
 - **Monitoring and logging:**
   - The proxy logs through Python logging (uvicorn access log plus two lines per speech request) and exposes `GET /health`. Request text is logged only with `FISH_PROXY_LOG_TEXT`.
   - `fish-voice` logs through loguru: `--debug` for events and `--trace` for mic heartbeats, websocket events and HTTP lines. `FISH_VOICE_LOG_DIR` (or `--log-dir`) also writes every line at the most detailed level, plus what was said, to a private file per run, whatever the screen shows: `logutil.debug.debug` and `logutil.debug.trace` write straight to it (`logutil.file`) when the screen is not showing them, and sinks for the screen skip records marked file-only. `logutil.setup.configure_voice_logging` chooses the sinks once at start-up; `logutil.format` lays out every line, on the terminal and in the file, the same way. `logutil.resources` writes `proc.*` lines while a session runs (every `FISH_VOICE_LOG_RESOURCES_S`, at each turn's end and at the session's end): CPU, memory, threads, event-loop lag and GC pauses, from the standard library. Every line also goes, as a JSON object, to a `.jsonl` beside the log (`logutil.jsonlog`): its event name, the run's session id, the turn number and trace id (`logutil.format.set_turn_trace`), and each `key=value` number as a field with its unit in the key. `logutil.boot` logs start-up phases once each until the first listen, `session.latency.LatencySnapshot.metrics_line` gives each turn `turn.metrics` under the names LiveKit and Pipecat use (`eou_delay`, `llm_ttft`, `tts_ttfb`, `e2e`), and `logutil.resources.watched_process` re-arms `faulthandler`'s watchdog from the loop, so a stuck loop dumps every thread's stack to `<log>.stacks.txt`.
