@@ -33,7 +33,7 @@ _COMMIT = re.compile(
 )
 # The commit types users see, in the order the section lists them. Everything else
 # (docs, tests, CI, chores, refactors, builds) stays out of the changelog.
-_GROUPS = {"feat": "Added", "fix": "Fixed", "perf": "Faster"}
+_GROUPS = {"feat": "Added", "fix": "Fixed", "perf": "Changed"}
 
 
 def parse_version(text: str) -> tuple[int, int, int]:

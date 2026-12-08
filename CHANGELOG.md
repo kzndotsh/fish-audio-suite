@@ -17,6 +17,7 @@ The `.deb` installer ships a copy, as every Debian package must.
   unchanged.
 - Barge-in no longer lowers the reply's volume by default. Set
   `FISH_VOICE_BARGE_DUCK_DB` (try 6) to get the dip back. It now fades instead of jumping.
+- The session starts at once: the OpenRouter model is checked in the background.
 
 ### Added
 
@@ -39,10 +40,6 @@ The `.deb` installer ships a copy, as every Debian package must.
 - Short answers from a loud voice ("yeah", "like what") are heard instead of being taken
   for a knock on the desk.
 - The installers are named like the binaries.
-
-### Faster
-
-- The OpenRouter model check runs in the background, so the session starts at once.
 
 ### Removed
 
