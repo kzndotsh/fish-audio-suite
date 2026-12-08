@@ -210,12 +210,15 @@ class FishLink:
     async def aclose(self) -> None:
         """Stop a socket still opening, and close the idle one, if any."""
         warming, self._warming = self._warming, None
-        if warming is not None and not warming.done():
-            warming.cancel()
-            await reap(warming)
-        idle, self._idle = self._idle, None
-        if idle is not None:
-            await _close(idle)
+        try:
+            if warming is not None and not warming.done():
+                warming.cancel()
+                await reap(warming)
+        finally:
+            # A cancelled caller still leaves no idle socket open behind it.
+            idle, self._idle = self._idle, None
+            if idle is not None:
+                await _close(idle)
 
 
 def socket_key(base_url: str, api_key: str, model: str) -> _Key | None:

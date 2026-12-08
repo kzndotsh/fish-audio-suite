@@ -211,8 +211,10 @@ def test_cancelling_the_reader_is_not_swallowed_while_it_reaps_its_waiters() -> 
         await asyncio.sleep(0.01)
         reader.cancel()
         try:
-            with pytest.raises(asyncio.CancelledError):
-                await reader
+            # A swallowed cancel leaves the reader waiting on the child: fail fast.
+            async with asyncio.timeout(2):
+                with pytest.raises(asyncio.CancelledError):
+                    await reader
         finally:
             release.set()
 

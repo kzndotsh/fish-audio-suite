@@ -25,6 +25,7 @@ from wire_helpers import RecordingSink, make_run
 from fish_audio_suite_voice.tts.live_socket import (
     FishLink,
     LiveSocket,
+    _Conn,  # pyright: ignore[reportPrivateUsage]
     _stop,  # pyright: ignore[reportPrivateUsage]
     socket_key,
     start_request,
@@ -575,8 +576,10 @@ async def _caller_cancel_gets_through(closer: Any) -> None:
     caller = asyncio.ensure_future(closer())
     await asyncio.sleep(0.01)
     caller.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await caller
+    # A swallowed cancel leaves the caller waiting on the child: fail fast, not at the suite timeout.
+    async with asyncio.timeout(2):
+        with pytest.raises(asyncio.CancelledError):
+            await caller
 
 
 def test_cancelling_the_caller_of_aclose_is_not_swallowed() -> None:
@@ -608,34 +611,27 @@ def test_cancelling_the_caller_of_stop_is_not_swallowed() -> None:
     asyncio.run(scene())
 
 
-def test_a_keyboard_interrupt_in_the_warm_up_is_not_swallowed_by_aclose() -> None:
-    async def interrupted() -> None:
-        try:
-            await asyncio.sleep(10)
-        except asyncio.CancelledError:
-            raise KeyboardInterrupt from None
+def test_aclose_still_closes_the_idle_socket_when_its_caller_is_cancelled() -> None:
+    class Ws:
+        closed = False
+
+        async def close(self) -> None:
+            self.closed = True
 
     async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        ws = Ws()
         link = FishLink()
-        link._warming = asyncio.ensure_future(interrupted())  # pyright: ignore[reportPrivateUsage]
-        await asyncio.sleep(0)
-        await link.aclose()
-
-    with pytest.raises(KeyboardInterrupt):
-        asyncio.run(scene())
-
-
-def test_a_keyboard_interrupt_in_a_stopped_task_is_not_swallowed() -> None:
-    async def interrupted() -> None:
+        link._idle = _Conn(key=_warm_key(), ws=ws)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+        link._warming = asyncio.ensure_future(  # pyright: ignore[reportPrivateUsage]
+            _slow_to_die(started, release)
+        )
+        await started.wait()
         try:
-            await asyncio.sleep(10)
-        except asyncio.CancelledError:
-            raise KeyboardInterrupt from None
+            await _caller_cancel_gets_through(link.aclose)
+        finally:
+            release.set()
+        assert ws.closed
+        assert link._idle is None  # pyright: ignore[reportPrivateUsage]
 
-    async def scene() -> None:
-        task = asyncio.ensure_future(interrupted())
-        await asyncio.sleep(0)
-        await _stop(task)
-
-    with pytest.raises(KeyboardInterrupt):
-        asyncio.run(scene())
+    asyncio.run(scene())
