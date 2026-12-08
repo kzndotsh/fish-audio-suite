@@ -115,7 +115,11 @@ def test_a_failed_relock_puts_every_file_back(
         raise subprocess.CalledProcessError(2, ["uv", "lock"])
 
     monkeypatch.setattr(script.subprocess, "run", failing_lock)
-    monkeypatch.setattr(sys, "argv", ["release_prep.py", "0.2.0"])
+    # One minor version past the repository's own, so the test holds after every release.
+    major, minor, _ = script.parse_version(
+        tomllib.loads(copies[0].read_text())["project"]["version"]
+    )
+    monkeypatch.setattr(sys, "argv", ["release_prep.py", f"{major}.{minor + 1}.0"])
     with pytest.raises(subprocess.CalledProcessError):
         script.main()
     assert {path: path.read_bytes() for path in copies} == originals

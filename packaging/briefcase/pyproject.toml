@@ -9,7 +9,7 @@
 project_name = "fish-voice"
 bundle = "io.github.kzndotsh"
 # Keep equal to packages/voice/pyproject.toml. tests/test_repo_rules.py checks.
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 # The root LICENSE, copied here before packaging, as CHANGELOG.md is.
 license-files = ["LICENSE"]
@@ -27,7 +27,7 @@ OpenAI-compatible LLM endpoint.
 """
 console_app = true
 sources = ["src/fish_voice"]
-requires = ["fish-audio-suite-voice[cli,tui]==0.1.0"]
+requires = ["fish-audio-suite-voice[cli,tui]==0.2.0"]
 # ./wheels holds this commit's kit and voice wheels. ./constraints.txt pins every other
 # dependency to uv.lock, so an installer never picks up a release newer than the lock:
 #   uv export --frozen --package fish-audio-suite-voice --extra cli --extra tui \
