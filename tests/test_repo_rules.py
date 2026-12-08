@@ -773,20 +773,6 @@ _CANCEL_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "a thrown-away or flag-stopped stream just ends",
     ),
-    ("voice/llm/speculate.py", "Speculation.replay"): (
-        1,
-        "reaps a waiter replay itself just cancelled",
-    ),
-    ("voice/tts/live_socket.py", "FishLink.aclose"): (
-        1,
-        "KNOWN HAZARD, fix separately: suppress(BaseException) also swallows the awaiting "
-        "caller's own cancel and KeyboardInterrupt, not only the warm-up task's",
-    ),
-    ("voice/tts/live_socket.py", "_stop"): (
-        1,
-        "KNOWN HAZARD, fix separately: suppress(BaseException) also swallows the awaiting "
-        "caller's own cancel and KeyboardInterrupt, not only the task's",
-    ),
     ("voice/tts/speaker.py", "FishSpeaker._run_on_thread"): (
         1,
         "a cancelled turn is a quiet result",

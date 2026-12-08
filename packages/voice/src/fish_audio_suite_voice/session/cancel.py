@@ -182,12 +182,12 @@ def is_own_cancel(flag: asyncio.Event | threading.Event | None) -> bool:
     return task is None or task.cancelling() == 0
 
 
-async def reap(task: asyncio.Task[Any], *, wait_s: float | None = None) -> None:
+async def reap(task: asyncio.Future[Any], *, wait_s: float | None = None) -> None:
     """Wait for a task that was just cancelled and drop its outcome.
 
     Parameters
     ----------
-    task : asyncio.Task
+    task : asyncio.Future
         A child task that ``task.cancel()`` was already called on.
     wait_s : float or None, optional
         Seconds to wait. None waits until the task finishes. A task that is
@@ -198,8 +198,17 @@ async def reap(task: asyncio.Task[Any], *, wait_s: float | None = None) -> None:
     Unlike ``suppress(BaseException)`` around ``await task``, this never
     swallows ``KeyboardInterrupt``, ``SystemExit`` or a cancellation of the
     caller. The child's own exception is read so asyncio does not report it
-    as never retrieved.
+    as never retrieved, also when the caller is cancelled before the child ends.
     """
-    done, _pending = await asyncio.wait({task}, timeout=wait_s)
-    if task in done and not task.cancelled():
+    try:
+        await asyncio.wait({task}, timeout=wait_s)
+    except asyncio.CancelledError:
+        task.add_done_callback(_drop_outcome)
+        raise
+    if task.done():
+        _drop_outcome(task)
+
+
+def _drop_outcome(task: asyncio.Future[Any]) -> None:
+    if not task.cancelled():
         task.exception()

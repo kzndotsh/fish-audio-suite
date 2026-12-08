@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import threading
 from collections.abc import AsyncIterator
 from typing import Any
@@ -98,6 +99,36 @@ def test_reap_does_not_swallow_a_cancel_of_the_caller() -> None:
             await waiter
         sleeper.cancel()
         await reap(sleeper)
+
+    asyncio.run(run())
+
+
+def test_reap_still_reads_a_late_child_error_when_the_caller_is_cancelled() -> None:
+    async def run() -> None:
+        release = asyncio.Event()
+
+        async def child() -> None:
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                await release.wait()
+                raise RuntimeError("late") from None
+
+        unread: list[object] = []
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, ctx: unread.append(ctx))
+        task = asyncio.create_task(child())
+        await asyncio.sleep(0)
+        task.cancel()
+        waiter = asyncio.create_task(reap(task))
+        await asyncio.sleep(0.01)
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        release.set()
+        await asyncio.sleep(0.01)
+        del task
+        gc.collect()
+        assert unread == []
 
     asyncio.run(run())
 

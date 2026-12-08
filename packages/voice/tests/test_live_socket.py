@@ -25,6 +25,8 @@ from wire_helpers import RecordingSink, make_run
 from fish_audio_suite_voice.tts.live_socket import (
     FishLink,
     LiveSocket,
+    _Conn,  # pyright: ignore[reportPrivateUsage]
+    _stop,  # pyright: ignore[reportPrivateUsage]
     socket_key,
     start_request,
 )
@@ -558,3 +560,78 @@ def _warm_key() -> Any:
     key = socket_key("http://fish.test", "k", "s2.1-pro")
     assert key is not None
     return key
+
+
+async def _slow_to_die(started: asyncio.Event, release: asyncio.Event) -> None:
+    """A child that takes a moment to wind down after it is cancelled."""
+    started.set()
+    try:
+        await asyncio.sleep(10)
+    except asyncio.CancelledError:
+        await release.wait()
+        raise
+
+
+async def _caller_cancel_gets_through(closer: Any) -> None:
+    caller = asyncio.ensure_future(closer())
+    await asyncio.sleep(0.01)
+    caller.cancel()
+    # A swallowed cancel leaves the caller waiting on the child: fail fast, not at the suite timeout.
+    async with asyncio.timeout(2):
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+
+
+def test_cancelling_the_caller_of_aclose_is_not_swallowed() -> None:
+    async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        link = FishLink()
+        link._warming = asyncio.ensure_future(  # pyright: ignore[reportPrivateUsage]
+            _slow_to_die(started, release)
+        )
+        await started.wait()
+        try:
+            await _caller_cancel_gets_through(link.aclose)
+        finally:
+            release.set()
+
+    asyncio.run(scene())
+
+
+def test_cancelling_the_caller_of_stop_is_not_swallowed() -> None:
+    async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        task = asyncio.ensure_future(_slow_to_die(started, release))
+        await started.wait()
+        try:
+            await _caller_cancel_gets_through(lambda: _stop(task))
+        finally:
+            release.set()
+
+    asyncio.run(scene())
+
+
+def test_aclose_still_closes_the_idle_socket_when_its_caller_is_cancelled() -> None:
+    class Ws:
+        closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    async def scene() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        ws = Ws()
+        link = FishLink()
+        link._idle = _Conn(key=_warm_key(), ws=ws)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+        link._warming = asyncio.ensure_future(  # pyright: ignore[reportPrivateUsage]
+            _slow_to_die(started, release)
+        )
+        await started.wait()
+        try:
+            await _caller_cancel_gets_through(link.aclose)
+        finally:
+            release.set()
+        assert ws.closed
+        assert link._idle is None  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(scene())
