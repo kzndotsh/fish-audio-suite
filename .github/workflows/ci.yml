@@ -263,6 +263,8 @@ jobs:
         run: uv build --all --out-dir dist
       - name: Check metadata
         run: uvx twine check --strict dist/*
+      - name: Check wheel contents
+        run: python3 scripts/check_wheels.py dist
   nix:
     name: Nix
     needs: changes

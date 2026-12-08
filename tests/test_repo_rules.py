@@ -6,6 +6,7 @@ Each test names the rule and the file to fix, so a failure explains itself.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import sys
 import tomllib
@@ -377,3 +378,446 @@ def test_every_module_sits_in_exactly_one_row_of_its_layers_contract(
     assert not gone, (
         f"{contract_id} lists {', '.join(gone)}, which is not a module of {package.name}"
     )
+
+
+PACKAGE_SOURCES = [ROOT / "packages" / name / "src" for name in ("kit", "proxy", "voice")]
+_READERS = frozenset({"env_bool", "env_int", "env_float", "read_flag", "read_word", "read_text"})
+
+
+def _source_modules(*names: str) -> list[Path]:
+    wanted = names or ("kit", "proxy", "voice")
+    return [path for name in wanted for path in _modules(ROOT / "packages" / name / "src")]
+
+
+def _import_time_nodes(node: ast.AST) -> list[ast.AST]:
+    """Return the nodes that run when a module loads, skipping function and lambda bodies.
+
+    A function's decorators and default values do run at import; its body and annotations
+    do not (``from __future__ import annotations`` is on everywhere).
+    """
+    found: list[ast.AST] = []
+
+    def visit(current: ast.AST) -> None:
+        found.append(current)
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
+            for expr in [
+                *current.decorator_list,
+                *current.args.defaults,
+                *(d for d in current.args.kw_defaults if d is not None),
+            ]:
+                visit(expr)
+            return
+        if isinstance(current, ast.Lambda):
+            return
+        for child in ast.iter_child_nodes(current):
+            visit(child)
+
+    visit(node)
+    return found
+
+
+def _reads_settings_at_import(path: Path) -> list[int]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    os_names: set[str] = set()
+    env_names: set[str] = set()
+    setting_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            os_names.update(a.asname or a.name for a in node.names if a.name == "os")
+        elif isinstance(node, ast.ImportFrom) and node.module == "os" and node.level == 0:
+            env_names.update(
+                a.asname or a.name
+                for a in node.names
+                if a.name in {"environ", "environb", "getenv", "getenvb"}
+            )
+    for stmt in tree.body:
+        if (
+            isinstance(stmt, ast.Assign | ast.AnnAssign)
+            and isinstance(stmt.value, ast.Call)
+            and _called_name(stmt.value).endswith("Setting")
+        ):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            setting_names.update(t.id for t in targets if isinstance(t, ast.Name))
+    lines: set[int] = set()
+    for node in _import_time_nodes(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in os_names and node.attr.startswith(("environ", "getenv")):
+                lines.add(node.lineno)
+            if node.value.id in setting_names and node.attr == "read":
+                lines.add(node.lineno)
+        elif (isinstance(node, ast.Name) and node.id in env_names) or (
+            isinstance(node, ast.Call) and _called_name(node) in _READERS
+        ):
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+def test_no_module_reads_the_environment_at_import() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line}"
+        for path in _source_modules()
+        for line in _reads_settings_at_import(path)
+    ]
+    assert not offenders, (
+        "read settings at startup (lifespan, CLI, from_env), never at import, so importing the "
+        "package needs no key and no environment:\n" + "\n".join(offenders)
+    )
+
+
+def test_the_import_time_environment_scan_sees_module_level_reads_and_skips_function_bodies(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "import os\n"
+        "from fish_audio_suite_voice.config.env import IntSetting, read_text\n"
+        "LIMIT = IntSetting('FISH_X', 1)\n"
+        "A = os.environ['FISH_A']\n"
+        "B = read_text('FISH_B')\n"
+        "C = LIMIT.read()\n"
+        "def fine(x=os.getenv('FISH_D')):\n"
+        "    return os.environ.get('FISH_E'), read_text('FISH_F'), LIMIT.read()\n"
+        "class K:\n"
+        "    value = os.getenv('FISH_G')\n",
+        encoding="utf-8",
+    )
+    assert _reads_settings_at_import(source) == [4, 5, 6, 7, 10]
+
+
+def _kit_version() -> str:
+    kit = tomllib.loads((ROOT / "packages" / "kit" / "pyproject.toml").read_text("utf-8"))
+    return kit["project"]["version"]
+
+
+def test_no_deprecation_shims_before_1_0() -> None:
+    """Before 1.0.0 a rename or removal is outright: no warning, alias or old name stays."""
+    if int(_kit_version().split(".")[0]) >= 1:
+        pytest.skip("the pre-1.0 no-shim rule ends at 1.0.0")
+    banned = {"DeprecationWarning", "PendingDeprecationWarning", "FutureWarning", "deprecated"}
+    offenders: list[str] = []
+    for path in _source_modules():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
+            if isinstance(node, ast.Name | ast.Attribute) and name in banned:
+                offenders.append(f"{path.relative_to(ROOT)}:{node.lineno} uses {name}")
+    assert not offenders, (
+        "before 1.0.0 rename or remove a public name outright; no deprecation shims "
+        "(AGENTS.md, Rules for agents):\n" + "\n".join(offenders)
+    )
+
+
+def _scripts(name: str) -> object:
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_proxy_and_voice_pin_the_current_kit_minor() -> None:
+    """Fix with ``just release-prep``: it moves the kit range with the version."""
+    expected = _scripts("release_prep").kit_range(_kit_version())  # type: ignore[attr-defined]
+    for name in ("proxy", "voice"):
+        path = ROOT / "packages" / name / "pyproject.toml"
+        deps = tomllib.loads(path.read_text(encoding="utf-8"))["project"]["dependencies"]
+        pins = [d.replace(" ", "") for d in deps if d.startswith("fish-audio-suite-kit")]
+        assert pins == [f"fish-audio-suite-kit{expected}"], (
+            f"{path.relative_to(ROOT)} must require fish-audio-suite-kit{expected}, found {pins}"
+        )
+
+
+def test_the_workspace_has_exactly_three_distributions() -> None:
+    """Never add a fourth distribution (AGENTS.md); and no package declares an OTel SDK."""
+    names: set[str] = set()
+    otel: list[str] = []
+    for path in sorted((ROOT / "packages").glob("*/pyproject.toml")):
+        project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
+        names.add(project["name"])
+        requirements = [
+            *project.get("dependencies", []),
+            *(r for extra in project.get("optional-dependencies", {}).values() for r in extra),
+        ]
+        otel += [
+            f"{path.relative_to(ROOT)}: {r}"
+            for r in requirements
+            if r.lower().startswith("opentelemetry")
+        ]
+    assert names == {"fish-audio-suite-kit", "fish-audio-suite-proxy", "fish-audio-suite-voice"}, (
+        f"the workspace ships exactly kit, proxy and voice; found {sorted(names)}"
+    )
+    assert not otel, "no package declares an OpenTelemetry dependency:\n" + "\n".join(otel)
+
+
+# One source module stays readable in one sitting; split by seam before it passes this.
+MAX_MODULE_LINES = 1600
+
+
+def test_no_source_module_is_over_1600_lines() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)} has {count} lines"
+        for path in _source_modules()
+        if (count := len(path.read_text(encoding="utf-8").splitlines())) > MAX_MODULE_LINES
+    ]
+    assert not offenders, f"split a module over {MAX_MODULE_LINES} lines along a seam:\n" + (
+        "\n".join(offenders)
+    )
+
+
+_VOICE_NAMES = frozenset({"voice_id", "reference_id", "fish_voice_id"})
+
+
+def _is_no_default(value: ast.expr | None) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, ast.Constant):
+        return value.value is None or value.value == ""
+    if isinstance(value, ast.Call) and _called_name(value) == "field":
+        return all(_is_no_default(k.value) for k in value.keywords if k.arg == "default")
+    return False
+
+
+def _voice_id_defaults(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    strings = {
+        t.id: stmt.value.value
+        for stmt in tree.body
+        if isinstance(stmt, ast.Assign)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+        for t in stmt.targets
+        if isinstance(t, ast.Name)
+    }
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            args = node.args
+            positional = [*args.posonlyargs, *args.args]
+            pairs = list(zip(reversed(positional), reversed(args.defaults), strict=False))
+            pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True)]
+            found += [
+                f"{node.lineno} parameter {a.arg}"
+                for a, d in pairs
+                if a.arg in _VOICE_NAMES and not _is_no_default(d)
+            ]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if node.target.id in _VOICE_NAMES and not _is_no_default(node.value):
+                found.append(f"{node.lineno} field {node.target.id}")
+        elif isinstance(node, ast.Call) and node.args:
+            first = node.args[0]
+            env = (
+                first.value
+                if isinstance(first, ast.Constant)
+                else strings.get(first.id if isinstance(first, ast.Name) else "")
+            )
+            if env == "FISH_VOICE_ID" and _called_name(node) in _READERS:
+                default = (
+                    node.args[1]
+                    if len(node.args) > 1
+                    else next((k.value for k in node.keywords if k.arg == "default"), None)
+                )
+                if not _is_no_default(default):
+                    found.append(f"{node.lineno} FISH_VOICE_ID read with a default")
+    return found
+
+
+def test_no_voice_id_has_a_default() -> None:
+    offenders = [
+        f"{path.relative_to(ROOT)}:{where}"
+        for path in _source_modules()
+        for where in _voice_id_defaults(path)
+    ]
+    assert not offenders, (
+        "a voice id has no default (None or empty means none; the user must choose one):\n"
+        + "\n".join(offenders)
+    )
+
+
+def test_the_voice_id_scan_flags_a_default_and_allows_none(tmp_path: Path) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "def ok(voice_id=None, *, reference_id: str | None = None): ...\n"
+        "def bad(voice_id='abc'): ...\n"
+        "class C:\n"
+        "    fish_voice_id: str = 'abc'\n"
+        "    other: str = 'x'\n",
+        encoding="utf-8",
+    )
+    assert _voice_id_defaults(source) == ["2 parameter voice_id", "4 field fish_voice_id"]
+
+
+_CANCEL_NAMES = frozenset({"BaseException", "CancelledError", "KeyboardInterrupt"})
+
+
+def _names_in(node: ast.AST | None) -> set[str]:
+    if node is None:
+        return set()
+    return {
+        n.id if isinstance(n, ast.Name) else n.attr
+        for n in ast.walk(node)
+        if isinstance(n, ast.Name | ast.Attribute)
+    }
+
+
+# Where a handler or suppress() may end a cancellation, each with why it is safe: it is the
+# process boundary (Ctrl+C becomes the exit line), it reaps a task this code itself cancelled,
+# or it turns the code's own cancel into a quiet result. Anything else must re-raise.
+# Keyed by (file under voice/src, enclosing function); a new entry needs a reason here.
+_CANCEL_ALLOWED: dict[tuple[str, str], str] = {
+    ("cli/main.py", "main"): "process boundary: Ctrl+C prints the quit line",
+    ("cli/main.py", "_record_room_tone"): "process boundary: Ctrl+C prints the quit line",
+    ("cli/main.py", "_run_session"): "process boundary: Ctrl+C or a stray cancel ends the run",
+    ("llm/client.py", "_Backend.aclose"): "reaps the warm-up tasks aclose itself just cancelled",
+    ("llm/speculate.py", "Speculation._fill"): "a thrown-away or flag-stopped stream just ends",
+    ("llm/speculate.py", "Speculation.replay"): "reaps a waiter replay itself just cancelled",
+    ("tts/live_socket.py", "FishLink.aclose"): "reaps the warm-up task aclose itself cancelled",
+    ("tts/live_socket.py", "_stop"): "reaps the task _stop itself cancelled",
+    ("tts/speaker.py", "FishSpeaker._run_on_thread"): "a cancelled turn is a quiet result",
+    ("tts/turn.py", "_guarded"): "Ctrl+C inside a task is handed back, or the loop would hang",
+}
+
+
+def _swallowed_cancellations(path: Path) -> list[str]:
+    """Return ``line in function`` for each place that can swallow a cancellation whole."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: list[str] = []
+
+    def walk(node: ast.AST, scope: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            scope = f"{scope}.{node.name}" if scope else node.name
+        if isinstance(node, ast.Call) and _called_name(node) == "suppress":
+            hit = sorted(_CANCEL_NAMES & {n for a in node.args for n in _names_in(a)})
+            if hit:
+                found.append(f"{node.lineno} suppress({', '.join(hit)}) in {scope}")
+        if isinstance(node, ast.ExceptHandler):
+            hit = sorted(_CANCEL_NAMES & _names_in(node.type))
+            if hit and not any(isinstance(n, ast.Raise) for s in node.body for n in ast.walk(s)):
+                found.append(f"{node.lineno} except {', '.join(hit)} without a raise in {scope}")
+        for child in ast.iter_child_nodes(node):
+            walk(child, scope)
+
+    walk(tree, "")
+    return found
+
+
+def test_cancellation_is_never_swallowed_wholesale() -> None:
+    """Catching ``BaseException`` or ``CancelledError`` must re-raise, or be in the allowlist."""
+    offenders: list[str] = []
+    for path in _modules(VOICE_SRC):
+        for where in _swallowed_cancellations(path):
+            scope = where.rsplit(" in ", 1)[1]
+            if (_in_voice(path), scope) not in _CANCEL_ALLOWED:
+                offenders.append(f"{path.relative_to(ROOT)}:{where}")
+    assert not offenders, (
+        "re-raise a cancellation, or reap only a task you cancelled yourself; if this is a "
+        "process boundary, add it to _CANCEL_ALLOWED in tests/test_repo_rules.py with a reason:\n"
+        + "\n".join(offenders)
+    )
+
+
+def test_every_cancellation_allowlist_entry_is_still_needed() -> None:
+    live = {
+        (_in_voice(path), where.rsplit(" in ", 1)[1])
+        for path in _modules(VOICE_SRC)
+        for where in _swallowed_cancellations(path)
+    }
+    assert set(_CANCEL_ALLOWED) <= live, (
+        f"remove from _CANCEL_ALLOWED: {sorted(set(_CANCEL_ALLOWED) - live)}"
+    )
+
+
+def test_the_cancellation_scan_flags_suppress_and_a_handler_that_does_not_reraise(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "mod.py"
+    source.write_text(
+        "import contextlib\n"
+        "async def a(t):\n"
+        "    with contextlib.suppress(BaseException):\n"
+        "        await t\n"
+        "async def b(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except asyncio.CancelledError:\n"
+        "        pass\n"
+        "async def c(t):\n"
+        "    try:\n"
+        "        await t\n"
+        "    except BaseException:\n"
+        "        cleanup()\n"
+        "        raise\n"
+        "async def d(t):\n"
+        "    with contextlib.suppress(Exception):\n"
+        "        await t\n",
+        encoding="utf-8",
+    )
+    assert _swallowed_cancellations(source) == [
+        "3 suppress(BaseException) in a",
+        "8 except CancelledError without a raise in b",
+    ]
+
+
+_RE_FUNCTIONS = frozenset(
+    {"compile", "sub", "subn", "search", "match", "fullmatch", "findall", "finditer", "split"}
+)
+_MIN_PATTERN = 8
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _regex_patterns(path: Path) -> set[str]:
+    patterns: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "re"
+            and node.func.attr in _RE_FUNCTIONS
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            pattern = _squash(node.args[0].value)
+            if len(pattern) >= _MIN_PATTERN:
+                patterns.add(pattern)
+    return patterns
+
+
+def _string_literals(path: Path) -> dict[str, int]:
+    return {
+        _squash(node.value): node.lineno
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+
+
+def test_no_kit_regex_is_copied() -> None:
+    """Text, cue, scrub and error logic lives in kit; proxy and voice import it, never copy it."""
+    kit = {p for path in _source_modules("kit") for p in _regex_patterns(path)}
+    offenders = [
+        f"{path.relative_to(ROOT)}:{line} copies a kit regex: {literal}"
+        for path in _source_modules("proxy", "voice")
+        for literal, line in _string_literals(path).items()
+        if literal in kit
+    ]
+    assert not offenders, "import the kit function instead of copying its pattern:\n" + "\n".join(
+        offenders
+    )
+
+
+def test_the_regex_copy_scan_normalises_whitespace_and_skips_short_patterns(
+    tmp_path: Path,
+) -> None:
+    kit = tmp_path / "kit.py"
+    kit.write_text(
+        "import re\nA = re.compile(r'(?:foo|bar)\\s+\\d+  baz')\nB = re.compile('ab')\n",
+        encoding="utf-8",
+    )
+    copy = tmp_path / "copy.py"
+    copy.write_text("X = r'(?:foo|bar)\\s+\\d+ baz'\nY = 'ab'\n", encoding="utf-8")
+    patterns = _regex_patterns(kit)
+    assert patterns == {r"(?:foo|bar)\s+\d+ baz"}
+    assert [lit for lit in _string_literals(copy) if lit in patterns] == [r"(?:foo|bar)\s+\d+ baz"]

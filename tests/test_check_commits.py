@@ -55,6 +55,30 @@ def test_anything_else_is_named(subject: str) -> None:
     assert _script("check_commits").bad_subjects([subject]) == [subject]
 
 
+def test_a_subject_over_100_characters_is_refused() -> None:
+    check = _script("check_commits")
+    ok = "feat(voice): " + "a" * (100 - len("feat(voice): "))
+    assert check.bad_subjects([ok]) == []
+    assert check.bad_subjects([ok + "a"]) == [ok + "a"]
+
+
+def test_the_pull_request_number_github_appends_does_not_count_toward_the_limit() -> None:
+    ok = "feat(voice): " + "a" * (100 - len("feat(voice): "))
+    assert _script("check_commits").bad_subjects([f"{ok} (#154)"]) == []
+
+
+def test_a_capitalised_subject_is_refused() -> None:
+    check = _script("check_commits")
+    assert check.bad_subjects(["fix(voice): Keep the words"]) == ["fix(voice): Keep the words"]
+    assert check.bad_subjects(["fix(voice): `Foo` keeps its case"]) == []
+    assert check.bad_subjects(["fix(voice): 3 retries are enough"]) == []
+
+
+def test_a_trailing_period_is_refused() -> None:
+    check = _script("check_commits")
+    assert check.bad_subjects(["fix(voice): keep the words."]) == ["fix(voice): keep the words."]
+
+
 def test_every_subject_that_passes_is_one_the_changelog_can_read() -> None:
     # A subject this check lets through must parse in release_prep, or it would vanish
     # from the drafted changelog after all.

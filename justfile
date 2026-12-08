@@ -63,10 +63,11 @@ audit:
     uv export --frozen --all-packages --no-emit-workspace --extra cli --group dev --group test --output-file "${TMPDIR:-/tmp}/fish-audit-requirements.txt"
     uvx pip-audit==2.10.1 --requirement "${TMPDIR:-/tmp}/fish-audit-requirements.txt" --disable-pip --progress-spinner off
 
-# Build the three wheels and check their metadata.
+# Build the three wheels and check their metadata and the data files they ship.
 build:
     uv build --all --out-dir dist
     uvx twine check --strict dist/*
+    python3 scripts/check_wheels.py dist
 
 # Set a new version everywhere and draft its CHANGELOG.md section, e.g. `just release-prep 0.2.0`.
 release-prep version:
