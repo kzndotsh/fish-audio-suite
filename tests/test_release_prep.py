@@ -79,7 +79,7 @@ def test_the_changelog_keeps_what_users_see_and_calls_out_breaking_changes() -> 
     assert "### Breaking changes\n\n- voice: rename FISH_VOICE_X to FISH_VOICE_Y" in section
     assert "### Added\n\n- voice: duck a reply while Fish judges speech over it" in section
     assert "### Fixed\n\n- read a Windows prompt file with plain newlines" in section
-    assert "### Faster\n\n- llm: keep the connection warm" in section
+    assert "### Changed\n\n- llm: keep the connection warm" in section
     for left_out in ("drafts skip CI", "in parallel", "Merge pull request"):
         assert left_out not in section
 

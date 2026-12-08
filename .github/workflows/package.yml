@@ -340,6 +340,7 @@ jobs:
           python3 - <<'PY'
           import os
           import pathlib
+          import re
           import sys
           import tomllib
 
@@ -363,7 +364,9 @@ jobs:
               sys.exit(f"Tag {tag} does not match: {'; '.join(bad)}.")
           start = heads[0] + 1
           end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-          notes = "\n".join(lines[start:end]).strip()
+          # A release page shows every line break, so a bullet wrapped onto indented
+          # lines in the changelog is joined back into one line.
+          notes = re.sub(r"\n +(?=\S)", " ", "\n".join(lines[start:end]).strip())
           pathlib.Path(os.environ["NOTES"]).write_text(notes + "\n")
           print(notes)
           PY
