@@ -32,7 +32,7 @@ Every doc in this repository, what is in it, and who it is for. Start with the r
 | [packages/kit/README.md](../packages/kit/README.md) | The text helpers: every function group and its settings |
 | [packages/proxy/README.md](../packages/proxy/README.md) | The OpenAI-compatible server: the request field map, text options, retries and every setting |
 | [packages/voice/README.md](../packages/voice/README.md) | The library and `fish-voice`: LLM providers, characters, streaming, echo and barge-in, the full-screen app, Fish realtime, the extras, the voice detectors, and every setting |
-| [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, the checks, docstrings, the public API, env-var names, versioning, releases and commits |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, the checks, env-var names, the public API, versioning, releases and commits |
 | [SECURITY.md](../SECURITY.md) | Supported versions and how to report a vulnerability privately |
 | [AGENTS.md](../AGENTS.md) | The short list of rules for coding agents, with pointers to the docs above |
 | [examples/README.md](../examples/README.md) | Short runnable scripts: cleaning LLM text, captions, Fish errors, speaking to a file or a custom sink, streaming a reply, and the OpenAI SDK against the proxy |
@@ -41,7 +41,4 @@ Every doc in this repository, what is in it, and who it is for. Start with the r
 
 ## Keeping the docs true
 
-- **The settings tables are checked.** `tests/test_docs_env.py` fails when a variable the code reads is missing from the READMEs or `.env.example`, or the other way round, and when a documented default differs from the code.
-- **The repo rules are checked.** `tests/test_repo_rules.py` covers the coverage floors, kit's purity, kit imports, where the voice package reads the environment, that the voice session never writes to the terminal, the NixOS module's drain time and the extras' version bounds.
-- **The import boundaries are checked.** `just layers` (`lint-imports`) enforces the contracts in `pyproject.toml`: the proxy and voice never import each other, kit imports neither, kit's and voice's modules import only their own layer and the layers below it (`kit-layers`, `voice-direction`), and the proxy's settings never import its HTTP layer (`proxy-settings-are-plain`).
-- **Everything else is reviewed by hand.** When a module moves or an invariant changes, update [ARCHITECTURE.md](ARCHITECTURE.md). When a log line or an error message changes, update [TROUBLESHOOTING.md](TROUBLESHOOTING.md), which quotes them.
+The settings tables, the repo rules and the import boundaries are checked by `tests/test_docs_env.py`, `tests/test_repo_rules.py` and `just layers`. Everything else is reviewed by hand: when a module moves or an invariant changes, update [ARCHITECTURE.md](ARCHITECTURE.md); when a log line or an error message changes, update [TROUBLESHOOTING.md](TROUBLESHOOTING.md), which quotes them.
