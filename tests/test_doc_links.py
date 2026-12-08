@@ -21,6 +21,7 @@ def _docs() -> list[Path]:
     found = {
         *ROOT.glob("*.md"),
         *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob(".agents/**/*.md"),
         *ROOT.glob("packages/*/README.md"),
         ROOT / "scripts" / "README.md",
         ROOT / "examples" / "README.md",

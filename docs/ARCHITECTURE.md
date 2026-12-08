@@ -36,6 +36,7 @@ fish-audio-suite/
 ├── pyproject.toml, uv.lock        # workspace, tool config, import contracts
 ├── justfile                       # just check, just layers, ...
 ├── .env.example                   # every setting, documented
+├── .agents/skills/finalize/       # agent skill: post-change checks and commit plan
 ├── AGENTS.md, CONTRIBUTING.md, SECURITY.md, README.md
 ```
 

@@ -10,3 +10,4 @@ server), `voice` (live voice library and `fish-voice`).
 - Logic both apps need is written once, in kit, and exported from its root.
 - Before 1.0.0, rename or remove outright: no shims, aliases or old env-var fallbacks.
 - When a user-visible behavior, default or log line changes, update the README or doc that states it.
+- When a chunk of work is done, load the finalize skill by name (`/finalize`).
