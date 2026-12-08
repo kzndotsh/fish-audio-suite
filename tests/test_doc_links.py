@@ -7,6 +7,7 @@ document and the line, so the fix is one edit there.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -15,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 VOICE = ROOT / "packages" / "voice" / "src" / "fish_audio_suite_voice"
 # CHANGELOG.md is history: it names files and modules that no longer exist, on purpose.
 _HISTORY = {"CHANGELOG.md"}
+
+
+def _vendored() -> set[Path]:
+    """Skills synced from upstream by the Skills workflow: their text is upstream's to fix."""
+    lock = ROOT / "skills-lock.json"
+    if not lock.is_file():
+        return set()
+    names: dict[str, object] = json.loads(lock.read_text(encoding="utf-8"))["skills"]
+    return {p for name in names for p in (ROOT / ".agents" / "skills" / name).rglob("*.md")}
 
 
 def _docs() -> list[Path]:
@@ -26,7 +36,8 @@ def _docs() -> list[Path]:
         ROOT / "scripts" / "README.md",
         ROOT / "examples" / "README.md",
     }
-    return sorted(p for p in found if p.is_file() and p not in {ROOT / n for n in _HISTORY})
+    skipped = {ROOT / n for n in _HISTORY} | _vendored()
+    return sorted(p for p in found if p.is_file() and p not in skipped)
 
 
 def _prose(path: Path) -> list[tuple[int, str]]:
@@ -204,3 +215,10 @@ def test_the_module_check_finds_a_missing_module_and_a_missing_name() -> None:
     assert _voice_module_problem("tts.no_such_module") is not None
     assert _voice_module_problem("session.cancel.no_such_name") is not None
     assert _voice_module_problem("not_a_package.thing") is None
+
+
+def test_vendored_skills_are_left_to_their_upstream() -> None:
+    vendored = _vendored()
+    assert ROOT / ".agents" / "skills" / "fish-audio-sdk" / "SKILL.md" in vendored
+    assert ROOT / ".agents" / "skills" / "finalize" / "SKILL.md" in _docs()
+    assert not vendored & set(_docs())
