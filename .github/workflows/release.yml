@@ -80,6 +80,8 @@ jobs:
         run: uv build --all --out-dir dist
       - name: Check metadata
         run: uvx twine check --strict dist/*
+      - name: Check wheel contents
+        run: python3 scripts/check_wheels.py dist
       - name: Generate the SBOM
         # A runtime-only CycloneDX SBOM: the three packages, their dependencies and
         # the voice extras, without the dev and test tools. It stays out of dist/

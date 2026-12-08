@@ -44,3 +44,11 @@ def test_a_stale_second_wheel_of_one_distribution_is_named(tmp_path: Path) -> No
     problems = check_wheels.missing_files(tmp_path)
     assert len(problems) == 1
     assert "more than one wheel" in problems[0]
+
+
+def test_only_the_named_distributions_are_checked(tmp_path: Path) -> None:
+    _wheels(tmp_path)
+    (tmp_path / "fish_audio_suite_proxy-0.2.0-py3-none-any.whl").unlink()
+    only = ("fish_audio_suite_kit", "fish_audio_suite_voice")
+    assert check_wheels.missing_files(tmp_path, only) == []
+    assert len(check_wheels.missing_files(tmp_path)) == 1

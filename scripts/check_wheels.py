@@ -22,13 +22,15 @@ REQUIRED = {
 }
 
 
-def missing_files(dist: Path) -> list[str]:
+def missing_files(dist: Path, only: tuple[str, ...] = ()) -> list[str]:
     """Return the required files each wheel in ``dist`` lacks, as ``wheel: path``.
 
     Parameters
     ----------
     dist : Path
         The directory ``uv build`` wrote the wheels to.
+    only : tuple of str, optional
+        Check just these distributions (import names); all three when empty.
 
     Returns
     -------
@@ -38,6 +40,8 @@ def missing_files(dist: Path) -> list[str]:
     """
     problems: list[str] = []
     for name, files in REQUIRED.items():
+        if only and name not in only:
+            continue
         wheels = sorted(dist.glob(f"{name}-*.whl"))
         if not wheels:
             problems.append(f"{name}: no wheel in {dist}")
@@ -55,17 +59,17 @@ def missing_files(dist: Path) -> list[str]:
 
 
 def main() -> int:
-    """Check the wheels in the directory named on the command line.
+    """Check the wheels in the directory named on the command line, all three or only those named after it.
 
     Returns
     -------
     int
         0 when every wheel holds its files, 1 otherwise, 2 on misuse.
     """
-    if len(sys.argv) != 2:
-        print("usage: check_wheels.py DIST_DIR")
+    if len(sys.argv) < 2 or not set(sys.argv[2:]) <= set(REQUIRED):
+        print("usage: check_wheels.py DIST_DIR [DISTRIBUTION ...]")
         return 2
-    problems = missing_files(Path(sys.argv[1]))
+    problems = missing_files(Path(sys.argv[1]), tuple(sys.argv[2:]))
     if problems:
         print("A wheel is missing a file it needs once installed:")
         print("\n".join(f"  {problem}" for problem in problems))

@@ -65,7 +65,7 @@ audit:
 
 # Build the three wheels and check their metadata and the data files they ship.
 build:
-    uv build --all --out-dir dist
+    uv build --all --clear --out-dir dist
     uvx twine check --strict dist/*
     python3 scripts/check_wheels.py dist
 
