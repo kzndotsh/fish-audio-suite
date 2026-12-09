@@ -188,10 +188,7 @@
         }
       );
 
-      nixosModules = {
-        proxy = import ./nix/module.nix self;
-        default = self.nixosModules.proxy;
-      };
+      nixosModules.proxy = import ./nix/module.nix self;
 
       checks = forAllSystems (system: {
         inherit (self.packages.${system})

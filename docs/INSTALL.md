@@ -71,13 +71,14 @@ To keep it installed, add it to your profile:
 nix profile install github:kzndotsh/fish-audio-suite#fish-audio-suite-voice
 ```
 
-Or add it to a NixOS configuration, after adding the flake as an input (see [NixOS](#nixos)):
+Or add it to a NixOS configuration through the flake's overlay, in the `modules` list of a configuration that has the flake as an input (see [NixOS](#nixos)):
 
 ```nix
-environment.systemPackages = [ fish-audio-suite.packages.${pkgs.stdenv.hostPlatform.system}.fish-audio-suite-voice ];
+({ pkgs, ... }: {
+  nixpkgs.overlays = [ fish-audio-suite.overlays.default ];
+  environment.systemPackages = [ pkgs.fish-audio-suite-voice ];  # the proxy is pkgs.fish-audio-suite-proxy
+})
 ```
-
-With `nixpkgs.overlays = [ fish-audio-suite.overlays.default ];` it is `pkgs.fish-audio-suite-voice`, and the proxy is `pkgs.fish-audio-suite-proxy`.
 
 ### Prebuilt binaries and installers
 
@@ -294,7 +295,7 @@ Add the flake and enable the module:
 }
 ```
 
-This runs the proxy as a hardened systemd service on `127.0.0.1:8849`. `nixosModules.default` is the same module. The voice app is not a service: install it as a package, as in [With Nix](#with-nix).
+This runs the proxy as a hardened systemd service on `127.0.0.1:8849`. The voice app is not a service: install it as a package, as in [With Nix](#with-nix).
 
 > [!WARNING]
 > Keep the key in `environmentFiles` (a sops-nix or agenix secret, or a root-only file), never in `environment`, because that ends up in the world-readable Nix store.
