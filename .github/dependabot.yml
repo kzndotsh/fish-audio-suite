@@ -47,6 +47,11 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore(deps)
+    # The image's Python matches .python-version and the binaries, so it moves with them
+    # in one deliberate PR. Patch updates of the same Python still come through.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       docker:
         patterns: ["*"]
