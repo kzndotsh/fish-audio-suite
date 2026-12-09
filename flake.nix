@@ -112,16 +112,35 @@
         }
       );
 
-      apps = forAllSystems (system: {
-        default = {
-          type = "app";
-          program = "${self.packages.${system}.fish-audio-suite-proxy}/bin/fish-audio-suite-proxy";
-        };
-        fish-audio-suite-voice = {
-          type = "app";
-          program = "${self.packages.${system}.fish-audio-suite-voice}/bin/fish-voice";
-        };
-      });
+      # A bare `nix run` starts the proxy, the one piece meant to run unattended.
+      apps = forAllSystems (
+        system:
+        let
+          proxy = {
+            type = "app";
+            program = "${self.packages.${system}.fish-audio-suite-proxy}/bin/fish-audio-suite-proxy";
+            meta.description = "OpenAI-compatible proxy for Fish Audio speech";
+          };
+        in
+        {
+          default = proxy;
+          fish-audio-suite-proxy = proxy;
+          fish-audio-suite-voice = {
+            type = "app";
+            program = "${self.packages.${system}.fish-audio-suite-voice}/bin/fish-voice";
+            meta.description = "Talk to an LLM out loud with fish-voice";
+          };
+        }
+      );
+
+      # `pkgs.fish-audio-suite-proxy` and `pkgs.fish-audio-suite-voice` in a user's own
+      # nixpkgs. They are this flake's builds, pinned by its own lock.
+      overlays.default = final: _prev: {
+        inherit (self.packages.${final.stdenv.hostPlatform.system})
+          fish-audio-suite-proxy
+          fish-audio-suite-voice
+          ;
+      };
 
       # `nix develop`: the tools to work on the repo. uv still manages the virtualenv from
       # uv.lock, on the Nix Python, so `just sync` and `just check` work as anywhere else.
@@ -164,7 +183,10 @@
         }
       );
 
-      nixosModules.default = import ./nix/module.nix self;
+      nixosModules = {
+        proxy = import ./nix/module.nix self;
+        default = self.nixosModules.proxy;
+      };
 
       checks = forAllSystems (system: {
         inherit (self.packages.${system})
