@@ -14,7 +14,7 @@ set -euo pipefail
 
 NAME="${1:?usage: packaging/build-binary.sh <name, such as linux-x86_64>}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.12}"
-PYINSTALLER_VERSION="6.16.0"
+PYINSTALLER_VERSION="6.22.3"
 # The voice extras to bundle. pysilero-vad (silero) has no wheel for Intel macOS, so that
 # build passes EXTRAS="cli tui" and uses the default WebRTC VAD only.
 EXTRAS="${EXTRAS:-cli tui silero}"
