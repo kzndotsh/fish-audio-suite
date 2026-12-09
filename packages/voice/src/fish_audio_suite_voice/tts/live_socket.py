@@ -45,7 +45,8 @@ _OPEN_TIMEOUT_S: Final = 10.0
 _CLOSE_TIMEOUT_S: Final = 1.0
 # One audio message of a long sentence is larger than websockets' 1 MiB default.
 _MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
-# How the SDK words each failure (fish-audio-sdk 1.9.0). ``turn_failure`` reads the first.
+# The first two are worded as the SDK words them (fish-audio-sdk 1.9.0 to 1.13.0), and
+# ``turn_failure`` reads the first. The SDK words a dropped socket differently.
 _ERROR_EVENT: Final = "WebSocket stream failed: {}"
 _FINISH_ERROR: Final = "WebSocket stream ended with error"
 _DROPPED: Final = "WebSocket disconnected unexpectedly"

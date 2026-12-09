@@ -49,7 +49,7 @@ from fish_audio_suite_voice.tts.websocket import (
 )
 
 # How Fish's standalone ``error`` event is worded, by ``LiveSocket`` as by the SDK
-# (fish-audio-sdk 1.9.0). Fish sends it for an error in the request itself, such as an
+# (fish-audio-sdk 1.9.0 to 1.13.0). Fish sends it for an error in the request itself, such as an
 # unknown voice, which a retry repeats. Only a concurrency refusal can pass on a later attempt.
 _FISH_ERROR_EVENT: Final = "WebSocket stream failed:"
 
