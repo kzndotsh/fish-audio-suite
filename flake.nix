@@ -61,7 +61,8 @@
       );
 
       # One version for the wrapper, read from the voice package metadata.
-      voiceVersion = (builtins.fromTOML (builtins.readFile ./packages/voice/pyproject.toml)).project.version;
+      voiceVersion =
+        (builtins.fromTOML (builtins.readFile ./packages/voice/pyproject.toml)).project.version;
 
       # sounddevice dlopens PortAudio. Linux also needs PulseAudio for it.
       wrapVoice =
@@ -69,8 +70,11 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           libs = [ pkgs.portaudio ] ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.libpulseaudio;
-          libVar = if pkgs.stdenv.hostPlatform.isLinux then "LD_LIBRARY_PATH" else "DYLD_FALLBACK_LIBRARY_PATH";
-          wrap = bin: "makeWrapper ${env}/bin/${bin} $out/bin/${bin} --prefix ${libVar} : ${lib.makeLibraryPath libs}";
+          libVar =
+            if pkgs.stdenv.hostPlatform.isLinux then "LD_LIBRARY_PATH" else "DYLD_FALLBACK_LIBRARY_PATH";
+          wrap =
+            bin:
+            "makeWrapper ${env}/bin/${bin} $out/bin/${bin} --prefix ${libVar} : ${lib.makeLibraryPath libs}";
         in
         pkgs.stdenv.mkDerivation {
           pname = "fish-audio-suite-voice";
@@ -112,16 +116,35 @@
         }
       );
 
-      apps = forAllSystems (system: {
-        default = {
-          type = "app";
-          program = "${self.packages.${system}.fish-audio-suite-proxy}/bin/fish-audio-suite-proxy";
-        };
-        fish-audio-suite-voice = {
-          type = "app";
-          program = "${self.packages.${system}.fish-audio-suite-voice}/bin/fish-voice";
-        };
-      });
+      # A bare `nix run` starts the proxy, the one piece meant to run unattended.
+      apps = forAllSystems (
+        system:
+        let
+          proxy = {
+            type = "app";
+            program = "${self.packages.${system}.fish-audio-suite-proxy}/bin/fish-audio-suite-proxy";
+            meta.description = "OpenAI-compatible proxy for Fish Audio speech";
+          };
+        in
+        {
+          default = proxy;
+          fish-audio-suite-proxy = proxy;
+          fish-audio-suite-voice = {
+            type = "app";
+            program = "${self.packages.${system}.fish-audio-suite-voice}/bin/fish-voice";
+            meta.description = "Talk to an LLM out loud with fish-voice";
+          };
+        }
+      );
+
+      # `pkgs.fish-audio-suite-proxy` and `pkgs.fish-audio-suite-voice` in a user's own
+      # nixpkgs. They are this flake's builds, pinned by its own lock.
+      overlays.default = final: _prev: {
+        inherit (self.packages.${final.stdenv.hostPlatform.system})
+          fish-audio-suite-proxy
+          fish-audio-suite-voice
+          ;
+      };
 
       # `nix develop`: the tools to work on the repo. uv still manages the virtualenv from
       # uv.lock, on the Nix Python, so `just sync` and `just check` work as anywhere else.
@@ -135,9 +158,10 @@
           linux = pkgs.stdenv.hostPlatform.isLinux;
           # PyPI wheels expect the libraries of a usual Linux (libstdc++, zlib, ...), and
           # sounddevice loads PortAudio, so the shell puts them on the loader path.
-          libs =
-            [ pkgs.portaudio ]
-            ++ lib.optionals linux (pkgs.pythonManylinuxPackages.manylinux1 ++ [ pkgs.libpulseaudio ]);
+          libs = [
+            pkgs.portaudio
+          ]
+          ++ lib.optionals linux (pkgs.pythonManylinuxPackages.manylinux1 ++ [ pkgs.libpulseaudio ]);
         in
         {
           default = pkgs.mkShell {
@@ -164,7 +188,7 @@
         }
       );
 
-      nixosModules.default = import ./nix/module.nix self;
+      nixosModules.proxy = import ./nix/module.nix self;
 
       checks = forAllSystems (system: {
         inherit (self.packages.${system})

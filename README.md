@@ -199,7 +199,7 @@ The ones you touch first. Every package lists its full table.
 > };
 > ```
 >
-> The module runs a hardened systemd service on `127.0.0.1:8849`. Options for `host`, `port`, `autoStart`, `openFirewall`, `gracefulShutdownSeconds` and an `oci` backend are in [`nix/module.nix`](nix/module.nix). `nix run .#fish-audio-suite-voice` runs the voice CLI with PortAudio on the library path.
+> The module runs a hardened systemd service on `127.0.0.1:8849`. Options for `host`, `port`, `autoStart`, `openFirewall`, `gracefulShutdownSeconds` and an `oci` backend are in [`nix/module.nix`](nix/module.nix). The voice app is a package, not a service: `nix run github:kzndotsh/fish-audio-suite#fish-audio-suite-voice`, or install it with `nix profile install`, `environment.systemPackages` or the flake's overlay ([Install](docs/INSTALL.md#with-nix)).
 
 <a href="docs/INSTALL.md"><img src="https://img.shields.io/badge/Compose,_Reverse_Proxies,_Updating-%E2%86%92-22D3EE?style=flat-square&labelColor=2b2b2b" alt="Compose, Reverse Proxies, Updating"></a>
 

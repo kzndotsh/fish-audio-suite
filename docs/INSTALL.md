@@ -65,6 +65,21 @@ nix run github:kzndotsh/fish-audio-suite#fish-audio-suite-voice -- --env-file ./
 
 The Nix build bundles PortAudio (and PulseAudio on Linux), so nothing else is needed.
 
+To keep it installed, add it to your profile:
+
+```bash
+nix profile install github:kzndotsh/fish-audio-suite#fish-audio-suite-voice
+```
+
+Or add it to a NixOS configuration through the flake's overlay, in the `modules` list of a configuration that has the flake as an input (see [NixOS](#nixos)):
+
+```nix
+({ pkgs, ... }: {
+  nixpkgs.overlays = [ fish-audio-suite.overlays.default ];
+  environment.systemPackages = [ pkgs.fish-audio-suite-voice ];  # the proxy is pkgs.fish-audio-suite-proxy
+})
+```
+
 ### Prebuilt binaries and installers
 
 Each release attaches builds for every platform to its [GitHub release](https://github.com/kzndotsh/fish-audio-suite/releases), with a `SHA256SUMS` file and build attestations. Python, PortAudio and every audio library the app loads are inside. On Linux the one exception is ALSA (`libasound.so.2`, the `libasound2` or `alsa-lib` package), which every desktop has and which stays the system's own so PipeWire and PulseAudio keep working; a minimal server or container may need it installed. The installers differ: the `.deb` (Ubuntu 24.04, x86_64) runs on the system's own Python 3.12 and pulls in PortAudio and ALSA as package dependencies, while the `.pkg` (Apple silicon) and `.msi` carry their own Python like the archives.
@@ -215,8 +230,10 @@ FISH_API_KEY=... fish-audio-suite-proxy
 Or with Nix:
 
 ```bash
-FISH_API_KEY=... nix run github:kzndotsh/fish-audio-suite
+FISH_API_KEY=... nix run github:kzndotsh/fish-audio-suite#fish-audio-suite-proxy
 ```
+
+A bare `nix run github:kzndotsh/fish-audio-suite` starts the proxy too.
 
 It listens on `127.0.0.1:8849`.
 
@@ -265,7 +282,7 @@ Add the flake and enable the module:
   outputs = { nixpkgs, fish-audio-suite, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
       modules = [
-        fish-audio-suite.nixosModules.default
+        fish-audio-suite.nixosModules.proxy
         {
           services.fish-audio-suite-proxy = {
             enable = true;
@@ -278,7 +295,7 @@ Add the flake and enable the module:
 }
 ```
 
-This runs the proxy as a hardened systemd service on `127.0.0.1:8849`.
+This runs the proxy as a hardened systemd service on `127.0.0.1:8849`. The voice app is not a service: install it as a package, as in [With Nix](#with-nix).
 
 > [!WARNING]
 > Keep the key in `environmentFiles` (a sops-nix or agenix secret, or a root-only file), never in `environment`, because that ends up in the world-readable Nix store.
