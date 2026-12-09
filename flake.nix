@@ -61,7 +61,8 @@
       );
 
       # One version for the wrapper, read from the voice package metadata.
-      voiceVersion = (builtins.fromTOML (builtins.readFile ./packages/voice/pyproject.toml)).project.version;
+      voiceVersion =
+        (builtins.fromTOML (builtins.readFile ./packages/voice/pyproject.toml)).project.version;
 
       # sounddevice dlopens PortAudio. Linux also needs PulseAudio for it.
       wrapVoice =
@@ -69,8 +70,11 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           libs = [ pkgs.portaudio ] ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.libpulseaudio;
-          libVar = if pkgs.stdenv.hostPlatform.isLinux then "LD_LIBRARY_PATH" else "DYLD_FALLBACK_LIBRARY_PATH";
-          wrap = bin: "makeWrapper ${env}/bin/${bin} $out/bin/${bin} --prefix ${libVar} : ${lib.makeLibraryPath libs}";
+          libVar =
+            if pkgs.stdenv.hostPlatform.isLinux then "LD_LIBRARY_PATH" else "DYLD_FALLBACK_LIBRARY_PATH";
+          wrap =
+            bin:
+            "makeWrapper ${env}/bin/${bin} $out/bin/${bin} --prefix ${libVar} : ${lib.makeLibraryPath libs}";
         in
         pkgs.stdenv.mkDerivation {
           pname = "fish-audio-suite-voice";
@@ -154,9 +158,10 @@
           linux = pkgs.stdenv.hostPlatform.isLinux;
           # PyPI wheels expect the libraries of a usual Linux (libstdc++, zlib, ...), and
           # sounddevice loads PortAudio, so the shell puts them on the loader path.
-          libs =
-            [ pkgs.portaudio ]
-            ++ lib.optionals linux (pkgs.pythonManylinuxPackages.manylinux1 ++ [ pkgs.libpulseaudio ]);
+          libs = [
+            pkgs.portaudio
+          ]
+          ++ lib.optionals linux (pkgs.pythonManylinuxPackages.manylinux1 ++ [ pkgs.libpulseaudio ]);
         in
         {
           default = pkgs.mkShell {
