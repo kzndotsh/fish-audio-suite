@@ -15,6 +15,7 @@ from openrouter.errors import OpenRouterError
 from fish_audio_suite_voice.llm.client import llm_token_stream
 from fish_audio_suite_voice.llm.transports import (
     ChatChunk,
+    ChatEmptyReplyError,
     ChatHttpError,
     ChatUnusableError,
     check_openrouter_model,
@@ -1473,41 +1474,93 @@ def test_the_tier_that_served_the_reply_is_logged(
     assert any("stream_end" in line and "tier=priority" in line for line in lines)
 
 
-@pytest.mark.parametrize(
-    ("finish", "says"),
-    [
-        (
-            "length",
-            "[llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
-            "Set FISH_LLM_REASONING_EFFORT=none, or low]",
-        ),
-        ("stop", "[llm said nothing]"),
-    ],
-)
-def test_an_empty_reply_is_shown_in_the_transcript(
-    monkeypatch: pytest.MonkeyPatch, finish: str, says: str
-) -> None:
+def _ending(monkeypatch: pytest.MonkeyPatch, *rounds: list[ChatChunk] | Exception) -> None:
+    """Make each request stream one of ``rounds``: its chunks, or an error it raises."""
+    calls = iter(rounds)
+
     def events(call: Any) -> Any:
+        round_ = next(calls)
+
         async def gen() -> Any:
-            yield ChatChunk(finish=finish)
+            if isinstance(round_, Exception):
+                raise round_
+            for chunk in round_:
+                yield chunk
 
         return gen()
 
     monkeypatch.setattr("fish_audio_suite_voice.llm.client.chat_events", events)
-    seen: list[Event] = []
-    unsubscribe = EVENTS.subscribe(seen.append)
+
+
+def _read_all(cancel: asyncio.Event | None = None, *, continuation: bool = False) -> list[str]:
+    tune = LlmTune(
+        base="https://api.example.com/v1", api_key="sk-test", model="m", continuation=continuation
+    )
 
     async def collect() -> list[str]:
-        return [
-            tok
-            async for tok in llm_token_stream(
-                [{"role": "user", "content": "hi"}],
-                tune=LlmTune(base="https://api.example.com/v1", api_key="sk-test", model="m"),
-            )
-        ]
+        messages: list[Any] = [{"role": "user", "content": "hi"}]
+        return [tok async for tok in llm_token_stream(messages, tune=tune, cancel=cancel)]
 
-    try:
-        assert asyncio.run(collect()) == []
-    finally:
-        unsubscribe()
-    assert seen == [Notice(says)]
+    return asyncio.run(collect())
+
+
+_THINKING = {"completion_tokens": 1200, "completion_tokens_details": {"reasoning_tokens": 1198}}
+
+
+@pytest.mark.parametrize(
+    ("chunks", "says"),
+    [
+        (
+            [ChatChunk(finish="length", usage=_THINKING)],
+            "[llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
+            "Set FISH_LLM_REASONING_EFFORT=none, or low]",
+        ),
+        (
+            [ChatChunk(finish="length")],
+            "[llm said nothing: it hit FISH_LLM_MAX_TOKENS before writing. "
+            "A thinking model may have spent them thinking: see FISH_LLM_REASONING_EFFORT]",
+        ),
+        ([ChatChunk(finish="stop")], "[llm said nothing]"),
+        ([ChatChunk(text="  \n"), ChatChunk(finish="stop")], "[llm said nothing]"),
+    ],
+)
+def test_a_reply_that_ends_with_no_words_says_why(
+    monkeypatch: pytest.MonkeyPatch, chunks: list[ChatChunk], says: str
+) -> None:
+    _ending(monkeypatch, chunks)
+    with pytest.raises(ChatEmptyReplyError) as raised:
+        _read_all()
+    assert str(raised.value) == says
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        [ChatChunk(error="provider down")],
+        RuntimeError("connection reset"),
+        [],  # the stream ended with no finish reason: not a finished reply
+    ],
+)
+def test_a_failed_request_is_not_called_an_empty_reply(
+    monkeypatch: pytest.MonkeyPatch, outcome: list[ChatChunk] | Exception
+) -> None:
+    _ending(monkeypatch, outcome)
+    assert _read_all() == []
+
+
+def test_a_cancelled_request_is_not_called_an_empty_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    _ending(monkeypatch, [ChatChunk(finish="stop")])
+    cancel = asyncio.Event()
+    cancel.set()
+    assert _read_all(cancel) == []
+
+
+def test_an_empty_continuation_keeps_the_words_already_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ending(
+        monkeypatch,
+        [ChatChunk(text="You can"), ChatChunk(finish="stop")],
+        [ChatChunk(finish="stop")],
+    )
+    assert "".join(_read_all(continuation=True)) == "You can"

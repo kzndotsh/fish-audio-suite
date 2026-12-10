@@ -24,7 +24,7 @@ from fish_audio_suite_voice.config.playback_kind import PlaybackKind, parse_play
 from fish_audio_suite_voice.llm.eager_voice import EagerVoice, PlayNow
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.llm.token_pipe import TokenPipe
-from fish_audio_suite_voice.llm.transports import ChatUnusableError
+from fish_audio_suite_voice.llm.transports import ChatEmptyReplyError, ChatUnusableError
 from fish_audio_suite_voice.logutil.debug import debug, warn
 from fish_audio_suite_voice.session.cancel import is_cancel_noise, is_own_cancel, reap
 from fish_audio_suite_voice.session.events import (
@@ -252,6 +252,9 @@ async def collect_reply(
         # (asyncio.timeout, a task group, an outer cancel) must propagate.
         if not is_own_cancel(llm_cancel):
             raise
+    except ChatEmptyReplyError as empty:
+        # Only here, for the reply this turn uses: an early guess thrown away stays quiet.
+        notice(f"  {empty}")
     except (BaseExceptionGroup, RuntimeError) as e:
         if not is_cancel_noise(e, cancelled=llm_cancel.is_set()):
             warn(f"[llm] {e}")

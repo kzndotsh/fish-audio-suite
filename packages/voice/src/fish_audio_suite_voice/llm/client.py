@@ -36,6 +36,7 @@ from fish_audio_suite_voice.cli.wording import short_model
 from fish_audio_suite_voice.llm.transports import (
     ChatCall,
     ChatChunk,
+    ChatEmptyReplyError,
     ChatHttpError,
     chat_events,
     check_openrouter_model,
@@ -210,14 +211,31 @@ def _finish_llm(stats: _ChatStats, route_model: str) -> None:
     )
     if stats.yielded == 0:
         warn(f"[llm] empty reply (model={route_model} finish={stats.last_finish!r})")
-        # The log pane is easy to miss, and a silent turn otherwise looks like a hang.
-        if stats.last_finish == "length":
-            notice(
-                "  [llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
-                "Set FISH_LLM_REASONING_EFFORT=none, or low]"
-            )
-        else:
-            notice("  [llm said nothing]")
+
+
+def _empty_reply(stats: _ChatStats, cancel: asyncio.Event | None) -> ChatEmptyReplyError | None:
+    """Return the error for a reply that ended normally with no text, else None."""
+    if stats.aborted or stats.refused is not None or stats.last_finish is None:
+        return None
+    if cancel is not None and cancel.is_set():
+        return None
+    if stats.last_finish != "length":
+        return ChatEmptyReplyError("[llm said nothing]")
+    if _reasoning_tokens(stats.last_usage):
+        return ChatEmptyReplyError(
+            "[llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
+            "Set FISH_LLM_REASONING_EFFORT=none, or low]"
+        )
+    return ChatEmptyReplyError(
+        "[llm said nothing: it hit FISH_LLM_MAX_TOKENS before writing. "
+        "A thinking model may have spent them thinking: see FISH_LLM_REASONING_EFFORT]"
+    )
+
+
+def _reasoning_tokens(usage: dict[str, Any] | None) -> int | None:
+    details = (usage or {}).get("completion_tokens_details") or {}
+    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    return reasoning if isinstance(reasoning, int) else None
 
 
 def _stream_time(stats: _ChatStats, started: float) -> str:
@@ -234,13 +252,10 @@ def _stream_time(stats: _ChatStats, started: float) -> str:
 
 def _rate(usage: dict[str, Any] | None, writing_s: float) -> str:
     """Return the tokens per second of the text, leaving out reasoning written before it."""
-    usage = usage or {}
-    out = usage.get("completion_tokens")
-    details = usage.get("completion_tokens_details") or {}
-    reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    out = (usage or {}).get("completion_tokens")
     if not isinstance(out, int):
         return ""
-    if isinstance(reasoning, int):
+    if (reasoning := _reasoning_tokens(usage)) is not None:
         out -= reasoning
     if out <= 1 or writing_s <= 0:
         return ""
@@ -288,7 +303,8 @@ class ChatBackend(Protocol):
         Returns
         -------
         AsyncIterator
-            Text deltas. Empty deltas are omitted.
+            Text deltas. Empty deltas are omitted. Raises ``ChatEmptyReplyError`` when it
+            is read to the end of a reply that finished with no text.
         """
         ...
 
@@ -646,6 +662,8 @@ async def llm_token_stream(
                 yield suffix
             return
         text = "".join(spoken)
+        if not text.strip() and (empty := _empty_reply(held.stats, cancel)) is not None:
+            raise empty
         if not _cut_off(text, held.stats, cancel):
             return
         batch = [*messages, {"role": "assistant", "content": text}]
@@ -745,11 +763,13 @@ async def _stream_generation(
                     held.stopped = "cancel"
                     return
                 warn(f"[llm] {_group_text(exc)}")
+                stats.aborted = True
             except Exception as e:  # noqa: BLE001 - stream boundary: reported by warn, then retry or finish
                 if is_cancel_noise(e, cancelled=cancel is not None and cancel.is_set()):
                     held.stopped = "cancel"
                     return
                 warn(f"[llm] {e}")
+                stats.aborted = True
             if attempt == 1 and await _maybe_retry_429(stats, cancel):
                 continue
             _finish_llm(stats, route_model)

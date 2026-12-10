@@ -33,6 +33,7 @@ from fish_audio_suite_voice.session.events import notice
 __all__ = [
     "ChatCall",
     "ChatChunk",
+    "ChatEmptyReplyError",
     "ChatHttpError",
     "ChatUnusableError",
     "chat_completions_url",
@@ -112,6 +113,15 @@ class ChatHttpError(Exception):
         self.status = status
         self.retry_after_s = retry_after_s
         self.quota_exhausted = quota_exhausted
+
+
+class ChatEmptyReplyError(Exception):
+    """The model finished its reply without writing any text.
+
+    Raised only for a reply that ended normally: not for a failed, refused or cancelled one.
+    The message is the line to show in the transcript, and says why when the reply hit the
+    token cap.
+    """
 
 
 class ChatUnusableError(Exception):
