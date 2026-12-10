@@ -121,7 +121,7 @@ Transcription uses `FISH_PROXY_ASR_TIMEOUT` (900 seconds) as both its read timeo
 Fish now serves OpenAI-compatible, OpenRouter-compatible and ElevenLabs-compatible endpoints under `https://api.fish.audio/compat`, which also cover subtitles, chat-modality audio and a realtime socket. This proxy is still the way to keep the Fish key off clients and to get this suite's cue scrubbing and phrase-style captions. Differences to know if you point a client at Fish directly:
 
 - `response_format` defaults to `pcm`, not `mp3`; `instructions` and preset voice names (`nova`, `echo`) are a 400; `voice` is a Fish voice id.
-- `whisper-1`, `gpt-4o-transcribe` and the like map to `transcribe-1`, not `transcribe-1-pro`, and a transcription's `language` field only echoes what you sent.
+- `whisper-1`, `gpt-4o-transcribe` and the like map to `transcribe-1`, not `transcribe-1-pro`, until Fish retires it on December 31, 2026 and serves them as `transcribe-2-pro`. A transcription's `language` field only echoes what you sent.
 - WAV responses carry a placeholder header with a wrong length. Trust the byte count, or ask for MP3 or Opus.
 - Synthesis defaults to `latency: "low"`; send `X-Fish-Latency: normal` for the best quality.
 
