@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
@@ -37,7 +38,7 @@ from typing import Any, Final
 
 import ormsgpack
 
-from fish_audio_suite_kit import MS_PER_S, asr_language_hint
+from fish_audio_suite_kit import MS_PER_S
 from fish_audio_suite_voice.asr.turn_stream import (
     BargeJudge,
     BargeVerdict,
@@ -105,6 +106,9 @@ _HINT_CODES: Final = frozenset(
         "tr", "uk", "ur", "uz", "vi", "yue", "zh",
     }
 )  # fmt: skip
+# Splits a language tag (``en-US``, ``zh_CN``) from its region. The primary subtag is checked
+# against the codes above, not kit's two-letter ``asr_language_hint``, so ``yue`` gets through.
+_SUBTAG_RE: Final = re.compile(r"[-_]")
 # Fish closes a session after 30 s without a message from the client.
 _KEEPALIVE_S: Final = 10.0
 # Fish ends a session at 3600 s. One older than this is replaced before a turn, not during it.
@@ -200,7 +204,7 @@ def realtime_config(
             "primary_speaker": True,
         },
     }
-    if (hint := asr_language_hint(language)) in _HINT_CODES:
+    if (hint := _SUBTAG_RE.split(language.strip().lower(), maxsplit=1)[0]) in _HINT_CODES:
         config["language_hints"] = [hint]
     context: dict[str, object] = {}
     if history:

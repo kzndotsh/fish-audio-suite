@@ -95,6 +95,8 @@ def test_the_settings_ask_fish_to_end_turns_and_send_drafts_of_plain_text() -> N
 def test_the_asr_language_goes_as_a_hint_only_when_fish_takes_it() -> None:
     assert realtime_config(sample_rate=16000, language="ja")["language_hints"] == ["ja"]
     assert realtime_config(sample_rate=16000, language=" en-US ")["language_hints"] == ["en"]
+    # A three-letter code Fish takes is kept, though batch ASR takes only two letters.
+    assert realtime_config(sample_rate=16000, language="yue-HK")["language_hints"] == ["yue"]
     # Fish closes the session on a code it does not take, so it is left to detect the language.
     for unknown in ("", "English", "fi", "fil-PH"):
         assert "language_hints" not in realtime_config(sample_rate=16000, language=unknown)
