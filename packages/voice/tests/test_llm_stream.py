@@ -1471,3 +1471,43 @@ def test_the_tier_that_served_the_reply_is_logged(
     finally:
         configure_voice_logging(debug=False)
     assert any("stream_end" in line and "tier=priority" in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("finish", "says"),
+    [
+        (
+            "length",
+            "[llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
+            "Set FISH_LLM_REASONING_EFFORT=none, or low]",
+        ),
+        ("stop", "[llm said nothing]"),
+    ],
+)
+def test_an_empty_reply_is_shown_in_the_transcript(
+    monkeypatch: pytest.MonkeyPatch, finish: str, says: str
+) -> None:
+    def events(call: Any) -> Any:
+        async def gen() -> Any:
+            yield ChatChunk(finish=finish)
+
+        return gen()
+
+    monkeypatch.setattr("fish_audio_suite_voice.llm.client.chat_events", events)
+    seen: list[Event] = []
+    unsubscribe = EVENTS.subscribe(seen.append)
+
+    async def collect() -> list[str]:
+        return [
+            tok
+            async for tok in llm_token_stream(
+                [{"role": "user", "content": "hi"}],
+                tune=LlmTune(base="https://api.example.com/v1", api_key="sk-test", model="m"),
+            )
+        ]
+
+    try:
+        assert asyncio.run(collect()) == []
+    finally:
+        unsubscribe()
+    assert seen == [Notice(says)]

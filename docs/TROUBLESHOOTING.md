@@ -281,7 +281,7 @@ To tell them apart, send the same fields with a plain prompt, or the default pro
 
 ### `llm empty reply (model=... finish=...)`
 
-The model returned no text.
+The model returned no text. The transcript shows `[llm said nothing]`, or with `finish='length'`, a line that names `FISH_LLM_REASONING_EFFORT`.
 
 - **`finish='length'`:** a thinking model may have spent the whole `FISH_LLM_MAX_TOKENS` budget thinking. A provider's usage page shows it as nearly all reasoning tokens (for example `1,500 · 1,492 reasoning`) and an "incomplete" status. Set `FISH_LLM_REASONING_EFFORT=low`, or `none` where the route accepts it. Raising `FISH_LLM_MAX_TOKENS` alone rarely helps, and a long roleplay prompt can still draw heavy reasoning at `low`, so a model without hidden reasoning is the reliable fix.
 - **Local models:** some community builds ship an empty chat template and answer nothing. Use another build.

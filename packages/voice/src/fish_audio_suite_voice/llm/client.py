@@ -210,6 +210,14 @@ def _finish_llm(stats: _ChatStats, route_model: str) -> None:
     )
     if stats.yielded == 0:
         warn(f"[llm] empty reply (model={route_model} finish={stats.last_finish!r})")
+        # The log pane is easy to miss, and a silent turn otherwise looks like a hang.
+        if stats.last_finish == "length":
+            notice(
+                "  [llm said nothing: it spent FISH_LLM_MAX_TOKENS thinking. "
+                "Set FISH_LLM_REASONING_EFFORT=none, or low]"
+            )
+        else:
+            notice("  [llm said nothing]")
 
 
 def _stream_time(stats: _ChatStats, started: float) -> str:
