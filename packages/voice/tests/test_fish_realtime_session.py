@@ -95,6 +95,7 @@ def _session(
     *,
     idle_s: int = 120,
     terms: tuple[str, ...] = (),
+    language: str = "",
     clock: Callable[[], float] = lambda: 0.0,
 ) -> FishRealtimeSession:
     return FishRealtimeSession(
@@ -104,6 +105,7 @@ def _session(
         sample_rate=16000,
         terms=terms,
         idle_s=idle_s,
+        language=language,
         connect=fish.connect,
         clock=clock,
     )
@@ -152,6 +154,18 @@ def test_a_turn_reuses_the_connection_and_fish_is_told_only_what_it_lacks() -> N
     assert {"type": "context_add", "items": [{"role": "assistant", "text": "Hello!"}]} in sent
     assert fish.last.kinds()[-1] == "audio_done"
     assert fish.last.closed
+
+
+def test_a_shared_connection_is_told_the_asr_language() -> None:
+    fish = _Fish()
+
+    async def run() -> None:
+        session = _session(fish, list, language="de")
+        await _committed_turn(session, fish, 0, "hallo")
+        await session.close()
+
+    asyncio.run(run())
+    assert fish.last.sent[0]["language_hints"] == ["de"]
 
 
 def test_a_turn_heard_with_a_sound_tag_still_reuses_the_connection() -> None:

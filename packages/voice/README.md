@@ -103,7 +103,7 @@ On a turn of its own, a lone "yeah", "yep" or "uh-huh" is an answer and gets a r
 
 ### Cues in replies
 
-How Fish's S2 models read cues, from Fish's guides: a cue is square brackets around plain language, so `[warm and happy]` and `[laughing nervously]` work as well as the official names. Layered cues work (`[sad][whispering]`, at most three per sentence is advised), a sentence's emotion cue works best at its start, and sound cues can go anywhere. Follow a sound with the words of it (`[laughing] Ha ha`), use cues sparingly, and do not stack conflicting emotions. The kit keeps stacks whole, rewrites the older S1 `(parenthesis)` and alias spellings (`[laugh]` becomes `[laughing]`), and never speaks a cue. The S1 model uses parentheses and a fixed list, and the app does not write them back for it, so `FISH_TTS_MODEL=s1` is not supported for cues.
+How Fish's S2 models read cues, from Fish's guides: a cue is square brackets around plain language, so `[warm and happy]` and `[laughing nervously]` work as well as the official names. Layered cues work (`[sad][whispering]`, at most three per sentence is advised), a sentence's emotion cue works best at its start, and sound cues can go anywhere. Follow a sound with the words of it (`[laughing] Ha ha`), use cues sparingly, and do not stack conflicting emotions. The kit keeps stacks whole, rewrites the older S1 `(parenthesis)` and alias spellings (`[laugh]` becomes `[laughing]`), and never speaks a cue. The S1 model uses parentheses and a fixed list, and the app does not write them back for it, so `FISH_TTS_MODEL=s1` is not supported for cues. Fish retires `s1` on December 31, 2026 and serves it as `s3-pro` from then on.
 
 `drama-3` is directed differently: plain-language directions (`[tight, forcing a smile]`), sounds where they occur (`[shaky breath]`), and paired tags around words (`<emphasis>`, `<soft>`, `<fast>`, `<slow>`, `<stress>`, `<forceful>`, `<whisper>`). With `FISH_TTS_MODEL=drama-3` the app sends all of that as written: `FISH_TTS_CUES` is ignored, the paired tags are kept, and no mood is carried from one sentence to the next. The default prompt follows the model. With `drama-3` its cue rules ask for a plain-language direction of two to four words at the start of every sentence, worded fresh each time, a sound named in a direction and then written out in words (a direction alone is silent), never more than two directions in a row without words, and the paired tags used rarely, in place of the S models' fixed list of mood words. A character file gets the same rules after it. `FISH_TTS_MOOD_LEAD` does nothing with `drama-3`, and a mood word written without brackets stays a word. Its experimental language tags (`<french>`) are removed like any other markup. This follows Fish's guide and has not been tuned by ear here. The proxy does the same when a request resolves to `drama-3`. With any model, Fish is sent at most two cues or directions in a row with no words between them, and a reply that writes six in a row with no words is ended there, since a model can fall into writing nothing but silent cues until its token limit.
 
@@ -367,6 +367,9 @@ What happens, and what leaves your machine:
   and each reply you heard is added as it goes, so it hears names and follow-ups better. After
   an edit, a delete or a chat switch, the next turn opens a new connection told the
   conversation again. `FISH_VOICE_STT_TERMS` adds words to listen out for, such as names.
+- `FISH_ASR_LANGUAGE` tells Fish which language to expect, so accented speech is heard in
+  that language. Fish takes 52 codes for this (`en`, `ja`, `yue` and others), and a tag such as
+  `en-US` is sent as its code. Any other value is left out, and Fish detects the language.
 - Fish bills an open connection by the second, silence included ($0.12 an hour through
   December 31, 2026, then $0.26), and each
   counts toward your account's concurrency limit. The app closes it after
@@ -564,7 +567,7 @@ Speech:
 | `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's `TTSConfig` refuses more than 300. `s3-pro` chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50`. 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` |
-| `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language |
+| `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language. A code such as `en`, or a tag such as `en-US`, which is sent as its code (`en`). With `FISH_VOICE_STT=fish-realtime` that code is sent only when it is one of the 52 Fish takes there (such as `en`, `ja` or `yue`); any other leaves Fish to detect the language |
 | `FISH_ASR_MODEL` | `transcribe-2-pro`, or `transcribe-1-pro`. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on. Any other id uses the default |
 | `FISH_VOICE_PLAYBACK` | `sounddevice`, or `file`, `stdout`, `mpv`. Duplex exits 2 on `file`, an unknown name, or `mpv` when it is not on `PATH` |
 | `FISH_VOICE_DEVICE` | host default. A PortAudio index or name, used for both the mic and the speaker |

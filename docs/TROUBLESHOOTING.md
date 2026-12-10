@@ -57,7 +57,7 @@ Something required is missing. The line names it: `FISH_API_KEY`, `FISH_VOICE_ID
 
 ### Exit code 2 after `asr 401`, `402` or `403`, or `tts 401`, `402` or `403`
 
-Fish refused the key. 401 means a wrong key, 402 an empty balance and 403 a key without access. Check `FISH_API_KEY` and your Fish account.
+Fish refused the key. 401 means a wrong key, 402 an empty balance or a key at its own spend limit, and 403 a key without access. A scoped Fish key needs `tts:write` for speech and `stt:write` for transcription, including `FISH_VOICE_STT=fish-realtime`. Check `FISH_API_KEY` and the key's scopes and spend limit in your Fish account.
 
 > [!NOTE]
 > These stop the program on purpose, because no later turn can succeed.

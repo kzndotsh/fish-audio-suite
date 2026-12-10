@@ -181,6 +181,7 @@ def _recogniser_settings(ctx: DuplexContext) -> RecogniserSettings:
         fish_key=ctx.config.fish_api_key,
         fish_base=ctx.config.fish_base,
         sound_tags=ctx.config.hear_tone,
+        language=ctx.config.fish_asr_language,
     )
 
 

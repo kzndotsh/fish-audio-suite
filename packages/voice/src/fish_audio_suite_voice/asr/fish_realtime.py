@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
@@ -95,6 +96,19 @@ _TRIGGERS: Final = {"finalize": "manual", "audio_done": "manual", "silence_timeo
 # ``context_add``), and characters a line.
 _CONTEXT_LINES: Final = 32
 _CONTEXT_CHARS: Final = 2000
+# The language codes transcribe-stream-2 takes as a hint. Fish closes the session on any other,
+# so a hint outside them is left out and Fish detects the language.
+_HINT_CODES: Final = frozenset(
+    {
+        "ar", "as", "az", "bn", "bs", "cs", "da", "de", "el", "en", "es", "fa", "fr", "gu", "he",
+        "hi", "hr", "hy", "id", "it", "ja", "jv", "kk", "kn", "ko", "lv", "ml", "mr", "ms", "ne",
+        "nl", "or", "pa", "pl", "ps", "pt", "ro", "ru", "sk", "sr", "sw", "ta", "te", "th", "tl",
+        "tr", "uk", "ur", "uz", "vi", "yue", "zh",
+    }
+)  # fmt: skip
+# Splits a language tag (``en-US``, ``zh_CN``) from its region. The primary subtag is checked
+# against the codes above, not kit's two-letter ``asr_language_hint``, so ``yue`` gets through.
+_SUBTAG_RE: Final = re.compile(r"[-_]")
 # Fish closes a session after 30 s without a message from the client.
 _KEEPALIVE_S: Final = 10.0
 # Fish ends a session at 3600 s. One older than this is replaced before a turn, not during it.
@@ -145,6 +159,7 @@ def realtime_config(
     history: Sequence[ContextLine] = (),
     terms: Sequence[str] = (),
     sound_tags: bool = False,
+    language: str = "",
 ) -> dict[str, object]:
     """Build the first message of a session, for 16-bit mono PCM.
 
@@ -162,6 +177,10 @@ def realtime_config(
     sound_tags : bool, optional
         Have Fish mark sounds in the text (``[laughter]``, ``[sighs]``), for
         ``FISH_VOICE_HEAR_TONE``. Off, Fish leaves them out.
+    language : str, optional
+        The language to expect (``FISH_ASR_LANGUAGE``), such as ``en`` or ``en-US``. Sent as
+        ``language_hints`` when Fish takes it, so accented speech is heard in that language.
+        Empty, or one Fish does not take, leaves Fish to detect the language.
 
     Returns
     -------
@@ -170,8 +189,9 @@ def realtime_config(
         out speaker labels and sound tags, which one person talking to the app does not need.
         It transcribes only that person (``primary_speaker``), leaving out a TV or another
         voice in the room. ``transcribe-stream-1`` refuses that field.
-        ``context`` is there only when there is history or terms. Fish closes the session on
-        any field it does not know, so nothing else is sent.
+        ``language_hints`` is there only for a language Fish takes, and ``context`` only when
+        there is history or terms. Fish closes the session on any field it does not know, so
+        nothing else is sent.
     """
     config: dict[str, object] = {
         "type": "config",
@@ -184,6 +204,8 @@ def realtime_config(
             "primary_speaker": True,
         },
     }
+    if (hint := _SUBTAG_RE.split(language.strip().lower(), maxsplit=1)[0]) in _HINT_CODES:
+        config["language_hints"] = [hint]
     context: dict[str, object] = {}
     if history:
         context["history"] = _context_items(history[-_CONTEXT_LINES:])
@@ -415,6 +437,8 @@ class FishRealtimeStream(SocketStream):
         Ask for the early end of turn.
     sound_tags : bool, optional
         Have Fish mark sounds in the text (``[laughter]``).
+    language : str, optional
+        The language to expect, as ``realtime_config`` takes it.
     connect : Callable, optional
         Opens the connection, given ``(url, key=...)``. A fake in tests.
 
@@ -431,6 +455,7 @@ class FishRealtimeStream(SocketStream):
         sample_rate: int,
         eager: bool = False,
         sound_tags: bool = False,
+        language: str = "",
         connect: Callable[..., Awaitable[Any]] | None = None,
     ) -> None:
         stitch = _Stitch()  # a session carries one turn here
@@ -441,7 +466,9 @@ class FishRealtimeStream(SocketStream):
             parse=lambda raw: None if (message := _unpack(raw)) is None else stitch.take(message),
             goodbye=ormsgpack.packb({"type": "audio_done"}),
         )
-        self._config = realtime_config(sample_rate=sample_rate, eager=eager, sound_tags=sound_tags)
+        self._config = realtime_config(
+            sample_rate=sample_rate, eager=eager, sound_tags=sound_tags, language=language
+        )
 
     async def _send(self, message: dict[str, object]) -> None:
         if self._socket is not None:
@@ -498,6 +525,8 @@ class FishRealtimeSession:
         turn ends.
     sound_tags : bool, optional
         Have Fish mark sounds in the text (``[laughter]``).
+    language : str, optional
+        The language to expect, as ``realtime_config`` takes it.
     connect : Callable, optional
         Opens the connection, given ``(url, key=...)``. A fake in tests.
     clock : Callable, optional
@@ -521,12 +550,14 @@ class FishRealtimeSession:
         terms: Sequence[str] = (),
         idle_s: int = 0,
         sound_tags: bool = False,
+        language: str = "",
         connect: Callable[..., Awaitable[Any]] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._url = url
         self._key = key
         self._sound_tags = sound_tags
+        self._language = language
         self._context = context
         self._sample_rate = sample_rate
         self._eager = eager
@@ -700,6 +731,7 @@ class FishRealtimeSession:
                 history=lines,
                 terms=self._terms,
                 sound_tags=self._sound_tags,
+                language=self._language,
             )
         )
         self._tasks = [
@@ -1154,7 +1186,12 @@ class _SessionTurn:
 
 def _stream(url: str, key: str, settings: RecogniserSettings) -> FishRealtimeStream:
     return FishRealtimeStream(
-        url, key, sample_rate=SAMPLE_RATE, eager=settings.stt.eager, sound_tags=settings.sound_tags
+        url,
+        key,
+        sample_rate=SAMPLE_RATE,
+        eager=settings.stt.eager,
+        sound_tags=settings.sound_tags,
+        language=settings.language,
     )
 
 
@@ -1170,6 +1207,7 @@ def _shared(
         terms=settings.stt.terms,
         idle_s=settings.stt.idle_s,
         sound_tags=settings.sound_tags,
+        language=settings.language,
     )
 
 
