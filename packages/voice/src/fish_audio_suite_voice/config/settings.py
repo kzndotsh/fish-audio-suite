@@ -137,7 +137,7 @@ class VoiceCliConfig:
         ``"official"`` keeps only Fish's own cues and maps or removes the rest (a voice may act
         out ``[smiling]`` as a hum). ``"free"`` sends every cue the model writes as written.
     stream_tts : bool
-        Speak the reply while the model is still writing it. Off by default.
+        Speak the reply while the model is still writing it. On by default.
     drop_narration : bool
         Drop stage-direction lines such as ``She smiles.`` before TTS.
     output_latency : {"auto", "low", "high"}
@@ -189,7 +189,7 @@ class VoiceCliConfig:
     mood_lead: bool = False
     tts_cues: TtsCues = "official"
     drop_narration: bool = False
-    stream_tts: bool = False
+    stream_tts: bool = True
     chat_dir: Path | None = None
     save_chats: bool = True
     resource_log_s: float = DEFAULT_RESOURCE_LOG_S
@@ -386,7 +386,7 @@ def load_config() -> VoiceCliConfig:
         mood_lead=read_flag("FISH_TTS_MOOD_LEAD", default=False),
         tts_cues=read_choice("FISH_TTS_CUES", "official", TTS_CUE_MODES, warning=_USE_ONE_OF),
         drop_narration=read_flag("FISH_TTS_DROP_NARRATION", default=False),
-        stream_tts=read_flag("FISH_VOICE_STREAM_TTS", default=False),
+        stream_tts=read_flag("FISH_VOICE_STREAM_TTS", default=True),
         chat_dir=_chat_dir(),
         save_chats=read_flag("FISH_VOICE_SAVE_CHATS", default=True),
         resource_log_s=_RESOURCE_LOG.read(),

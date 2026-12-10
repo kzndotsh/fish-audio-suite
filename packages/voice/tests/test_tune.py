@@ -33,10 +33,12 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
-def test_the_defaults_keep_fish_asr() -> None:
+def test_the_defaults_stream_the_speech() -> None:
     tune = SttTune.from_env()
     assert tune == SttTune()
-    assert tune.provider == "fish"  # the batch path stays the default
+    assert tune.provider == "fish-realtime"
+    assert tune.eager_eot_threshold == 0.5
+    assert tune.eager_tts
     assert set(STREAMING_STT_PROVIDERS) == set(STT_PROVIDERS) - {"fish"}
 
 
@@ -53,9 +55,9 @@ def test_fish_realtime_is_chosen_by_name_and_needs_no_key_of_its_own(
 @pytest.mark.parametrize(
     ("name", "value", "field", "fallback"),
     [
-        ("FISH_VOICE_STT", "whisper", "provider", "fish"),
-        ("FISH_VOICE_EAGER_EOT_THRESHOLD", "1.4", "eager_eot_threshold", 0.0),
-        ("FISH_VOICE_EAGER_EOT_THRESHOLD", "soon", "eager_eot_threshold", 0.0),
+        ("FISH_VOICE_STT", "whisper", "provider", "fish-realtime"),
+        ("FISH_VOICE_EAGER_EOT_THRESHOLD", "1.4", "eager_eot_threshold", 0.5),
+        ("FISH_VOICE_EAGER_EOT_THRESHOLD", "soon", "eager_eot_threshold", 0.5),
     ],
 )
 def test_an_unusable_value_is_ignored_with_a_warning_and_the_default_is_used(
@@ -74,15 +76,17 @@ def test_an_unusable_value_is_ignored_with_a_warning_and_the_default_is_used(
 
 def test_a_blank_provider_means_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FISH_VOICE_STT", "   ")
-    assert SttTune.from_env().provider == "fish"
+    assert SttTune.from_env().provider == "fish-realtime"
 
 
-def test_the_early_end_of_turn_is_off_unless_set_and_is_kept_within_its_range(
+def test_the_early_end_of_turn_is_on_by_default_and_is_kept_within_its_range(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("FISH_VOICE_STT", "fish-realtime")
-    assert SttTune.from_env().eager_eot_threshold == 0.0  # off: it costs extra model calls
+    assert SttTune.from_env().eager_eot_threshold == 0.5
+    monkeypatch.setenv("FISH_VOICE_EAGER_EOT_THRESHOLD", "0")
+    assert not SttTune.from_env().eager
     monkeypatch.setenv("FISH_VOICE_EAGER_EOT_THRESHOLD", "0.85")
     tune = SttTune.from_env()
     assert tune.eager_eot_threshold == 0.85
