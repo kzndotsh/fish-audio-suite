@@ -12,6 +12,8 @@ from session_fakes import FakeBackend, make_ctx
 from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.llm.reply import collect_reply, start_speculation
 from fish_audio_suite_voice.llm.speculate import Speculation
+from fish_audio_suite_voice.llm.transports import ChatEmptyReplyError
+from fish_audio_suite_voice.session.events import EVENTS, Event, Notice
 from fish_audio_suite_voice.session.state import DuplexContext
 
 ASKED: list[ChatMessage] = [{"role": "user", "content": "hello there"}]
@@ -219,3 +221,39 @@ def test_cancelling_the_reader_is_not_swallowed_while_it_reaps_its_waiters() -> 
             release.set()
 
     asyncio.run(run())
+
+
+async def _says_nothing(*_a: object, **_k: object) -> AsyncIterator[str]:
+    raise ChatEmptyReplyError("[llm said nothing]")
+    yield ""  # pragma: no cover - makes this an async generator
+
+
+def _notices(run: Any) -> list[Event]:
+    seen: list[Event] = []
+    unsubscribe = EVENTS.subscribe(seen.append)
+    try:
+        asyncio.run(run())
+    finally:
+        unsubscribe()
+    return [event for event in seen if isinstance(event, Notice)]
+
+
+def test_an_empty_reply_the_turn_uses_is_shown() -> None:
+    async def run() -> None:
+        ctx = make_ctx(_says_nothing)
+        reply, _ = await collect_reply(
+            ctx.chat, llm_cancel=asyncio.Event(), trace_id=None, started=0.0
+        )
+        assert reply == ""
+
+    assert _notices(run) == [Notice("[llm said nothing]")]
+
+
+def test_an_empty_early_guess_that_is_thrown_away_shows_nothing() -> None:
+    async def run() -> None:
+        spec = Speculation(FakeBackend(_says_nothing), ASKED, "hello there")
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)  # the guess has ended empty
+        spec.cancel()
+
+    assert _notices(run) == []
