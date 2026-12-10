@@ -742,6 +742,18 @@ def test_fish_realtime_connects_to_the_fish_base_with_the_fish_key_and_the_eager
         }
 
 
+def test_fish_realtime_is_told_the_asr_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fish_audio_suite_voice.asr.fish_realtime import FISH_REALTIME
+
+    settings = RecogniserSettings(
+        SttTune(provider="fish-realtime"), fish_key="k", fish_base="https://f", language="es-MX"
+    )
+    stream = FISH_REALTIME.stream(
+        FISH_REALTIME.url(settings), FISH_REALTIME.key(settings), settings
+    )
+    assert _first_message_sent(monkeypatch, stream)["language_hints"] == ["es"]
+
+
 def test_a_turn_the_recogniser_drops_is_noise_even_after_words_arrived() -> None:
     fake = _FakeStream(
         on_audio=lambda sent: (

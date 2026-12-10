@@ -312,12 +312,16 @@ class RecogniserSettings:
     sound_tags : bool
         Ask the recogniser to mark sounds in the text (``[laughter]``), so the tone of the
         voice can reach the model (``FISH_VOICE_HEAR_TONE``).
+    language : str
+        The language to expect (``FISH_ASR_LANGUAGE``), for a recogniser that takes a hint.
+        Empty lets it detect the language.
     """
 
     stt: SttTune
     fish_key: str = field(default="", repr=False)
     fish_base: str = SuiteDefaults().fish_base
     sound_tags: bool = False
+    language: str = ""
 
 
 @dataclass(frozen=True, slots=True)
