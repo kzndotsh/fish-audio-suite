@@ -334,6 +334,10 @@ What happens, and what leaves your machine:
   batch path asks for (`FISH_VOICE_MIN_VOICED_FRAMES`), so a knock or a cough never leaves your
   machine. Only then is audio sent, beginning with the held pre-roll so the first word is not
   clipped. A barge-in sends its saved clip first. The audio goes to `FISH_BASE`.
+- Fish is also sent the visible conversation as context, so it hears names and replies
+  right: up to the last 32 lines, your words and the words of each reply, without cues.
+  Fish already transcribed those words and voiced those replies. `FISH_VOICE_STT=fish`
+  sends only the audio of each turn.
 - Fish ends the turn from what you said and how you said it. There is no threshold to set, and
   any `FISH_VOICE_EAGER_EOT_THRESHOLD` above 0 turns Fish's early end of turn on.
 - Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it

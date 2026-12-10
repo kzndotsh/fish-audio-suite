@@ -33,7 +33,9 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
-def test_the_defaults_stream_the_speech() -> None:
+def test_the_defaults_stream_the_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("FISH_VOICE_STT", "FISH_VOICE_EAGER_EOT_THRESHOLD", "FISH_VOICE_EAGER_TTS"):
+        monkeypatch.delenv(name, raising=False)
     tune = SttTune.from_env()
     assert tune == SttTune()
     assert tune.provider == "fish-realtime"
@@ -84,6 +86,7 @@ def test_the_early_end_of_turn_is_on_by_default_and_is_kept_within_its_range(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("FISH_VOICE_STT", "fish-realtime")
+    monkeypatch.delenv("FISH_VOICE_EAGER_EOT_THRESHOLD", raising=False)
     assert SttTune.from_env().eager_eot_threshold == 0.5
     monkeypatch.setenv("FISH_VOICE_EAGER_EOT_THRESHOLD", "0")
     assert not SttTune.from_env().eager

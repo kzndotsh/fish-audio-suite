@@ -133,7 +133,7 @@ flowchart LR
 
 #### <img height="14" src="https://octicons-col.vercel.app/zap/22D3EE">&nbsp;&nbsp;Streamed Replies
 
-> With `FISH_VOICE_STREAM_TTS=1` the first sentence goes to Fish as soon as it is complete, so you hear it while the model is still writing. The flush waits for the end of the sentence, because a flush earlier makes Fish speak half a sentence as if it were finished. Without that setting the reply is spoken after the model finishes.
+> By default (`FISH_VOICE_STREAM_TTS=1`) the first sentence goes to Fish as soon as it is complete, so you hear it while the model is still writing. The flush waits for the end of the sentence, because a flush earlier makes Fish speak half a sentence as if it were finished. `FISH_VOICE_STREAM_TTS=0` waits for the model to finish before speaking.
 
 #### <img height="14" src="https://octicons-col.vercel.app/unmute/22D3EE">&nbsp;&nbsp;Barge-In
 
