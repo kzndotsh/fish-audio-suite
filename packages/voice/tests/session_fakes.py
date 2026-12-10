@@ -26,7 +26,7 @@ from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.result import BargeIn
 from fish_audio_suite_voice.cli.console_sink import ConsoleSink
 from fish_audio_suite_voice.config.settings import VoiceCliConfig
-from fish_audio_suite_voice.config.tune import DEFAULT_BARGE_RMS
+from fish_audio_suite_voice.config.tune import DEFAULT_BARGE_RMS, SttTune
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.session.cancel import StopFlag
 from fish_audio_suite_voice.session.commands import ChatCommand
@@ -45,6 +45,8 @@ from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.tune import TtsTune
 from fish_audio_suite_voice.tts.websocket import TtsResult
 
+BATCH_STT: Final = SttTune(provider="fish", eager_eot_threshold=0.0, eager_tts=False)
+
 
 def make_config() -> VoiceCliConfig:
     return VoiceCliConfig(
@@ -58,6 +60,9 @@ def make_config() -> VoiceCliConfig:
         prompt="be brief",
         device=None,
         llm=LlmTune(base="https://example.test/v1", api_key="lk", model="m"),
+        # The scripted mic is the clip path, so pin it over the streaming defaults.
+        stt=BATCH_STT,
+        stream_tts=False,
     )
 
 

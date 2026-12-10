@@ -448,11 +448,11 @@ def test_repeat_window_env_is_read_and_clamped(monkeypatch: pytest.MonkeyPatch) 
     assert load_config().repeat_window_s == 1.5
 
 
-def test_stream_tts_is_off_unless_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stream_tts_is_on_unless_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FISH_VOICE_STREAM_TTS", raising=False)
-    assert load_config().stream_tts is False
-    monkeypatch.setenv("FISH_VOICE_STREAM_TTS", "1")
     assert load_config().stream_tts is True
+    monkeypatch.setenv("FISH_VOICE_STREAM_TTS", "0")
+    assert load_config().stream_tts is False
 
 
 def test_a_blank_llm_key_does_not_hide_the_provider_key(monkeypatch: pytest.MonkeyPatch) -> None:

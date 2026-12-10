@@ -14,7 +14,7 @@ A turn starts when you stop talking and ends when you hear the first word of the
 | First sentence written | about 0.2 s | The model's tokens per second |
 | Fish text-to-speech first audio | about 0.3 s on a kept socket, about 0.5 s on its first reply | `FISH_LATENCY` |
 
-With `FISH_VOICE_STREAM_TTS=1` the Fish websocket opens while the LLM is still thinking, so its connect time (about 0.3 s) is hidden. Either way a socket is opened in the background before each turn when none is kept (`FishSpeaker.warm`), so a whole reply, and the first reply after a barge-in, do not wait for the connect. Fish's own setup on a socket's first reply is not hidden: see [the kept TTS socket](#speaking). The LLM is usually the step that varies most from one turn to the next.
+With streamed speech (`FISH_VOICE_STREAM_TTS=1`, the default) the Fish websocket opens while the LLM is still thinking, so its connect time (about 0.3 s) is hidden. Either way a socket is opened in the background before each turn when none is kept (`FishSpeaker.warm`), so a whole reply, and the first reply after a barge-in, do not wait for the connect. Fish's own setup on a socket's first reply is not hidden: see [the kept TTS socket](#speaking). The LLM is usually the step that varies most from one turn to the next.
 
 With `FISH_VOICE_STT=fish-realtime` the first two rows change. Your speech is recognised while you talk, so there is no clip to upload, and Fish decides when you have finished. If Fish has not ended the turn by the silence limit, the app asks it to. `FISH_VOICE_EAGER_EOT_THRESHOLD` goes further and starts the model on Fish's early guess, for about 50 to 70 percent more model calls.
 
@@ -34,23 +34,18 @@ Five live sessions on 2026-12-07, one setting changed per session, everything el
 - Fish's realtime recogniser has no threshold to tune. Any value above 0 turns the early guess on, so "a few thresholds" is on against off.
 - Three to twelve turns a setup is a small sample. Read the gaps between rows (about 0.3 s and 0.9 s), not the second decimal.
 
-The realtime rows include sessions with `FISH_VOICE_COOLDOWN` at 0.3 and 0.8 s and `FISH_VOICE_AEC_BLEED_DELAY` at 0.15 and 0.3 s. Neither changed the turn gap, which is measured after you stop talking. With the bleed delay at 0.15 s, none of the five barge-in trips in this sample came within 3 s of the gate opening, so it showed no speaker echo getting through, but four replies are too few to change the default. Both defaults stay as they are.
+The realtime rows include sessions with `FISH_VOICE_COOLDOWN` at 0.3 and 0.8 s and `FISH_VOICE_AEC_BLEED_DELAY` at 0.15 and 0.3 s. Neither changed the turn gap, which is measured after you stop talking. With the bleed delay at 0.15 s, none of the five barge-in trips in this sample came within 3 s of the gate opening, so it showed no speaker echo getting through, but four replies are too few to change that default. The cooldown is now 0.3 s by default: it leaves the turn gap alone, and hears a quick answer sooner.
 
 ## Recommended settings for low latency
 
 > [!TIP]
-> Put these in `.env`. Each one is a trade-off, described in the sections below.
+> The streaming recogniser, the early reply, streamed speech and the 0.3 s cooldown are the defaults. Add the rest to `.env`. Each one is a trade-off, described in the sections below.
 
 ```bash
-FISH_VOICE_STT=fish-realtime     # recognise while you talk (needs the fish-realtime extra)
-FISH_VOICE_EAGER_EOT_THRESHOLD=0.5  # start the reply on Fish's early guess; measured 0.9 s faster than without
-FISH_VOICE_EAGER_TTS=1           # also start Fish speaking it early, held until confirmed; bills the characters of replies thrown away
-FISH_VOICE_STREAM_TTS=1          # speak while the model is still writing
 FISH_LATENCY=balanced            # Fish's recommended mode for voice agents (the voice default)
 # Only with FISH_VOICE_STT=fish, where a silence ends your turn instead of Fish:
 # FISH_VOICE_SILENCE_FRAMES=25   # end your turn after 0.75 s of silence (default 1.2 s)
 # FISH_VOICE_TURN_CHECK=1        # or let the words decide
-FISH_VOICE_COOLDOWN=0.3          # reopen the mic 0.3 s after a reply (default 0.8 s)
 FISH_VOICE_MIN_VOICED_FRAMES=7   # let a one-word "yes" through (default needs 360 ms)
 FISH_LLM_PROVIDER_SORT=latency   # the default: route to the provider with the fastest first token
 ```
@@ -63,7 +58,7 @@ You get these without changing any settings.
 
 ### Speaking
 
-- **Streamed replies.** With `FISH_VOICE_STREAM_TTS=1`, tokens go to Fish as they arrive. The first sentence is flushed as soon as it ends, so you hear it while the model is still writing the rest. The flush waits for a real sentence end ("Dr." is not one), because an earlier flush makes Fish say half a sentence as if it were finished.
+- **Streamed replies.** By default (`FISH_VOICE_STREAM_TTS=1`), tokens go to Fish as they arrive. The first sentence is flushed as soon as it ends, so you hear it while the model is still writing the rest. The flush waits for a real sentence end ("Dr." is not one), because an earlier flush makes Fish say half a sentence as if it were finished.
 - **The TTS socket stays open between turns.** Fish keeps a socket open after a reply finishes, and its next reply starts sooner: Fish does some setup on the first reply of each socket, not when it connects. Measured on `drama-3` (2026-12-03, eight runs), with the text sent 700 ms after the turn began, as from an LLM: first audio a median 1204 ms after the text on a new socket, 890 ms on a kept one. With the text ready at once, a new socket took 1309 ms including the 300 ms connect, a kept one 735 ms. A socket left idle for 45 s was still fast and still open. Sending an empty session to warm a socket does not help. Opening one early saves only the connect: on `s3-pro` at `low` with the text ready at once (2026-12-03, five runs each), first audio came a median 473 ms after the turn began on a new socket, 188 ms on one opened 1.5 s earlier, and 129 ms on a kept one. So the app opens a socket in the background before each turn when none is kept. When the reply streams, the connect already hides behind the model's first token, and the early socket gains little. A barge-in or an error closes the socket, so the reply after one pays Fish's setup again, and a kept socket Fish closed meanwhile is replaced before any audio, with the text sent again.
 - **Playback runs on its own thread.** Writing audio to the speaker blocks for as long as the chunk plays. It runs on a worker thread, so the TTS loop keeps sending text to Fish and receiving audio during playback. Before this change, each chunk arrived only 20 to 40 ms before the previous one ran out, which could be heard as a click at sentence ends.
 - **One chunk of read-ahead.** The audio reader stays one chunk ahead of the speaker and no further, so a long reply does not pile up in memory, and a barge-in stops quickly.
@@ -130,12 +125,12 @@ As Fish documents them in October 2026; check Fish's pricing page for today's nu
 | --- | --- | --- | --- |
 | `FISH_VOICE_SILENCE_FRAMES` | `40` (1.2 s) | `25` (0.75 s) | The single biggest fixed cost per turn. Production voice agents use 0.4 to 0.5 s, but they pair it with a turn-detection model. With silence alone, a pause mid-sentence longer than this ends your turn. `30` (0.9 s) is a middle ground |
 | `FISH_VOICE_TURN_CHECK` | off | `1` | Ends the first clip after `FISH_VOICE_TURN_SILENCE_FRAMES` (12, about 0.36 s) instead of 1.2 s, and the words decide whether you were done. A turn that ends on a full stop or a question mark is answered about 0.8 s sooner. One that stops on "and", a comma or the like waits for a continuation, at most as long in all as the ordinary silence, and the mic stays open meanwhile so nothing you say is lost. Fish ASR only, English words. The check runs one extra listen per turn while the clip is transcribed, and no extra requests unless you do continue |
-| `FISH_VOICE_COOLDOWN` | `0.8` | `0.3` | How long the mic stays shut after a reply. Anything said in this gap is lost, so a quick "yes" can vanish. Too short, and echo from loud speakers in an echoey room can open a junk turn |
+| `FISH_VOICE_COOLDOWN` | `0.3` | | How long the mic stays shut after a reply. Anything said in this gap is lost, so a quick "yes" can vanish. Too short, and echo from loud speakers in an echoey room can open a junk turn: raise it to `0.5` or `0.8` then |
 | `FISH_VOICE_MIN_VOICED_FRAMES` | `12` (360 ms) | `7` (210 ms) | A one-word answer is about 200 to 250 ms of voice. Lower lets "yes" and "no" through, but some coughs and desk taps reach speech-to-text too, where they usually come back empty |
 | `FISH_VOICE_SPEECH_FRAMES` | `4` (120 ms) | | How long a sound must last before it starts a turn |
-| `FISH_VOICE_STT` | `fish` | `fish-realtime` | Streams your speech to Fish's `transcribe-stream-2` while you talk, on the Fish key, which ends the turn by the model's own judgment instead of a fixed silence. Needs the `fish-realtime` extra. The turn ended 0.8 to 1.1 s after a finished sentence and about 2.2 s after one that trailed off (ten runs, 2026-12-02), against 1.3 to 1.4 s for a finished sentence on `transcribe-stream-1`. Speech at a very low level was judged not to be the user's and dropped, so keep `FISH_VOICE_AGC` on. The connection stays open between turns, so only the first turn after a start, an idle close (`FISH_VOICE_STT_IDLE`) or a chat edit pays for connecting |
-| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | `0.5` | Starts the reply on Fish's early guess, held back until it is confirmed. Faster, and costs 50 to 70 percent more model calls |
-| `FISH_VOICE_EAGER_TTS` | off | `1` | With the early guess on, Fish speaks the early reply as well, held until the turn is confirmed. Takes Fish's time to first audio (about 0.3 s) off every turn the guess got right, and bills the characters of the ones it got wrong |
+| `FISH_VOICE_STT` | `fish-realtime` | | Streams your speech to Fish's `transcribe-stream-2` while you talk, on the Fish key, which ends the turn by the model's own judgment instead of a fixed silence. Needs the `fish-realtime` extra. The turn ended 0.8 to 1.1 s after a finished sentence and about 2.2 s after one that trailed off (ten runs, 2026-12-02), against 1.3 to 1.4 s for a finished sentence on `transcribe-stream-1`. Speech at a very low level was judged not to be the user's and dropped, so keep `FISH_VOICE_AGC` on. The connection stays open between turns, so only the first turn after a start, an idle close (`FISH_VOICE_STT_IDLE`) or a chat edit pays for connecting |
+| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0.5` | | Starts the reply on Fish's early guess, held back until it is confirmed. Faster, and costs 50 to 70 percent more model calls. `0` turns it off |
+| `FISH_VOICE_EAGER_TTS` | on | | With the early guess on, Fish speaks the early reply as well, held until the turn is confirmed. Takes Fish's time to first audio (about 0.3 s) off every turn the guess got right, and bills the characters of the ones it got wrong. `0` turns it off |
 | `FISH_VOICE_EAGER_PLAY` | off | `1` | An experiment. With `FISH_VOICE_EAGER_TTS`, the early reply plays at once instead of being held, which can cut up to the 0.4 to 0.5 s between the guess and the confirmation, but only when the reply's first audio is ready before Fish confirms. In two live sessions it never was, so it saved nothing. When you carry on, or the confirmed words differ from the guess, it is cut mid-word, so you hear the start of a reply to words you had not finished |
 
 ### Barge-in

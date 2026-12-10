@@ -151,9 +151,9 @@ def test_barge_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
     gate = BargeGate(mic=ScriptedMic(), tune=BargeTune.from_env())
     assert gate.tune.bleed_delay_s == DEFAULT_BLEED_DELAY_S
     assert gate.tune.hit_frames == DEFAULT_BARGE_HIT_FRAMES
-    assert BargeTune.from_env().cooldown_s == 0.8
-    monkeypatch.setenv("FISH_VOICE_COOLDOWN", "0.3")
     assert BargeTune.from_env().cooldown_s == 0.3
+    monkeypatch.setenv("FISH_VOICE_COOLDOWN", "0.8")
+    assert BargeTune.from_env().cooldown_s == 0.8
     monkeypatch.setenv("FISH_VOICE_COOLDOWN", "0")
     assert BargeTune.from_env().cooldown_s == 0.0
     monkeypatch.setenv("FISH_VOICE_COOLDOWN", "-1")

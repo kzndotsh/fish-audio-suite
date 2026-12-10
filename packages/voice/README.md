@@ -195,8 +195,8 @@ to the model, and `FISH_LLM_REFERER`, `FISH_LLM_TITLE`, `FISH_LLM_CATEGORIES` se
 
 ### Streaming the reply
 
-By default the reply is spoken after the model finishes. Set `FISH_VOICE_STREAM_TTS=1` to speak
-while the model is still writing. The Fish turn starts with the request and the first
+By default the reply is spoken while the model is still writing (`FISH_VOICE_STREAM_TTS=0` waits
+for the whole reply). The Fish turn starts with the request and the first
 sentence is flushed at once, so audio starts about when that sentence is done instead of when
 the whole reply is. The socket then gets one more flush at the end.
 
@@ -313,21 +313,16 @@ While it runs, the app asks the sound card for a bigger playback buffer (`FISH_V
 
 ### Streaming speech recognition (Fish realtime)
 
-By default `fish-voice` waits for a pause, then sends the whole utterance to Fish ASR. With
-`FISH_VOICE_STT=fish-realtime` it streams your speech to Fish's own realtime speech to text
-(`transcribe-stream-2`) while you talk instead, on your Fish key. Fish says for itself when you
+By default (`FISH_VOICE_STT=fish-realtime`) `fish-voice` streams your speech to Fish's own realtime
+speech to text (`transcribe-stream-2`) while you talk, on your Fish key. `FISH_VOICE_STT=fish`
+waits for a pause instead, then sends the whole utterance to Fish ASR. Fish says for itself when you
 have finished, so there is no upload and transcribe step afterwards. The words also appear in
 the full-screen app as you say them.
 
-```bash
-uv sync --extra fish-realtime     # or pip install 'fish-audio-suite-voice[fish-realtime]'
-FISH_VOICE_STT=fish-realtime fish-voice
-```
-
-For the lowest latency, use it with the early end of turn on
-(`FISH_VOICE_EAGER_EOT_THRESHOLD=0.5`, and `FISH_VOICE_EAGER_TTS=1`). In live sessions with
+The early end of turn is on by default as well (`FISH_VOICE_EAGER_EOT_THRESHOLD=0.5`, and
+`FISH_VOICE_EAGER_TTS=1`). In live sessions with
 both on and `drama-3`, that answered in a median 1.42 s from your last word, against 1.68 s
-for the default recogniser with a 0.75 s silence and the turn check on, and 2.30 s for realtime without the early guess. The early speech bills
+for the clip recogniser (`fish`) with a 0.75 s silence and the turn check on, and 2.30 s for realtime without the early guess. The early speech bills
 the characters of replies thrown away. Those are 3 to
 12 turns a setup, so read the order and the rough gaps, not the exact figures
 ([measurements](../../docs/PERFORMANCE.md#measured-which-recogniser-hands-the-turn-over-fastest)).
@@ -339,6 +334,10 @@ What happens, and what leaves your machine:
   batch path asks for (`FISH_VOICE_MIN_VOICED_FRAMES`), so a knock or a cough never leaves your
   machine. Only then is audio sent, beginning with the held pre-roll so the first word is not
   clipped. A barge-in sends its saved clip first. The audio goes to `FISH_BASE`.
+- Fish is also sent the visible conversation as context, so it hears names and replies
+  right: up to the last 32 lines, your words and the words of each reply, without cues.
+  Fish already transcribed those words and voiced those replies. `FISH_VOICE_STT=fish`
+  sends only the audio of each turn.
 - Fish ends the turn from what you said and how you said it. There is no threshold to set, and
   any `FISH_VOICE_EAGER_EOT_THRESHOLD` above 0 turns Fish's early end of turn on.
 - Fish transcribes only you, leaving out a TV or another voice in the room, and a turn it
@@ -592,7 +591,7 @@ LLM:
 | `FISH_VOICE_SYSTEM_PROMPT_FILE` | none | A character file. The voice rules follow it, or go where `{{default_prompt}}` is in the file. Beats `FISH_VOICE_SYSTEM_PROMPT`. See characters above |
 | `FISH_VOICE_HISTORY_TURNS` | `20` | User and assistant pairs kept, at least 1. Over it, the oldest quarter goes at once, so the start of the prompt stays the same for several turns and a provider's prompt cache keeps working |
 | `FISH_VOICE_HISTORY_CUE_TURNS` | unset | How many of the latest replies the model is sent with their cues. Older ones are sent without them, because the model copies the cues it sees. `0` sends none. Unset keeps the cues in every reply. Apart from this setting, when the last two replies opened with the same exclamation or sound set off by a comma or other mark ("Well," but not "I think"), the next request carries a note on your line asking for another opening |
-| `FISH_VOICE_STREAM_TTS` | off | Speak the reply while the model is still writing it. See streaming above |
+| `FISH_VOICE_STREAM_TTS` | on | Speak the reply while the model is still writing it. See streaming above |
 | `FISH_VOICE_REPEAT_WINDOW` | `1.5` | Seconds. A line equal to the previous one is dropped only if it ends this soon after the mic opens. 0 never drops a repeat |
 | `FISH_TTS_MOOD_LEAD`, `FISH_TTS_DROP_NARRATION` | off | See roleplay helpers |
 | `FISH_TTS_CUES` | `official` | `official` keeps only Fish's own cues and maps the rest to the nearest one (`[smiling]` becomes `[happy]`) or drops them. `free` sends every cue as written. Ignored with `drama-3`, which always gets them as written. See cues in replies |
@@ -601,9 +600,9 @@ Speech recognition. See [Streaming speech recognition](#streaming-speech-recogni
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `FISH_VOICE_STT` | `fish` | `fish` sends a clip to Fish ASR when you stop. `fish-realtime` streams your speech to Fish's realtime speech to text |
-| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0` (off) | 0.3 to 0.9; any value turns it on. Fish says when a turn is probably over a little before it is sure, and the reply starts being written then, held back until Fish confirms it. Starts the reply sooner, and costs 50 to 70 percent more model calls. See the streaming section |
-| `FISH_VOICE_EAGER_TTS` | off | With the early end of turn on, Fish speaks the early reply too and its audio is held until the turn is confirmed, so the voice starts about 0.3 s sooner. Audio for a turn you carried on is thrown away, and its characters are still billed |
+| `FISH_VOICE_STT` | `fish-realtime` | `fish` sends a clip to Fish ASR when you stop. `fish-realtime` streams your speech to Fish's realtime speech to text |
+| `FISH_VOICE_EAGER_EOT_THRESHOLD` | `0.5` | 0 is off; 0.3 to 0.9 turns it on. Fish says when a turn is probably over a little before it is sure, and the reply starts being written then, held back until Fish confirms it. Starts the reply sooner, and costs 50 to 70 percent more model calls. See the streaming section |
+| `FISH_VOICE_EAGER_TTS` | on | With the early end of turn on, Fish speaks the early reply too and its audio is held until the turn is confirmed, so the voice starts about 0.3 s sooner. Audio for a turn you carried on is thrown away, and its characters are still billed |
 | `FISH_VOICE_EAGER_PLAY` | off | An experiment. With `FISH_VOICE_EAGER_TTS`, the early reply plays at once instead of being held. It only starts sooner when its first audio is ready before Fish confirms the turn, which two live sessions never saw. When you carry on or the confirmed words differ, it is cut mid-word |
 | `FISH_VOICE_STT_TERMS` | unset | `fish-realtime` only. Comma-separated words to listen out for, such as names. At most 100, each at most 32 characters; others are dropped with a warning |
 | `FISH_VOICE_STT_IDLE` | `120` | `fish-realtime` only. Seconds without a turn before the connection kept open between turns is closed, since Fish bills it while open. `0` closes it after every turn. 0 to 3000 |
@@ -639,7 +638,7 @@ Listen and interrupt. Times are approximate at 30 ms frames.
 | `FISH_VOICE_SILENCE_FRAMES` | `40` | About 1.2 s of quiet ends the turn. At least 1 |
 | `FISH_VOICE_VAD` | `1` | Voice detector strictness, 0 to 3. Higher is pickier. Listening and barge-in both use it |
 | `FISH_VOICE_VAD_ENGINE` | `webrtc` | The voice detector: `webrtc`, `silero` (the `silero` extra) or a plugin as `package.module:factory`. See [Voice detectors](#voice-detectors) |
-| `FISH_VOICE_COOLDOWN` | `0.8` | Seconds after a reply before the next listen starts. A barge-in skips it |
+| `FISH_VOICE_COOLDOWN` | `0.3` | Seconds after a reply before the next listen starts. A barge-in skips it |
 | `FISH_VOICE_FADE_MS` | `4` | Milliseconds of fade at each sentence start and end (a sound next to silence), so it does not click. 0 to 50, and 0 turns it off |
 | `FISH_VOICE_BLEED_DELAY` | `0.9` | Seconds the mic is ignored after a reply starts, when AEC is off or missing |
 | `FISH_VOICE_AEC` | on | `0` turns off echo cancellation. Gain and noise suppression stay |

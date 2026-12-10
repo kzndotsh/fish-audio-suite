@@ -67,15 +67,18 @@ __all__ = [
 # Which speech recognition hears the user: Fish's, on a clip sent when they stop, or a
 # streaming one, while they speak.
 SttProvider = Literal["fish", "fish-realtime"]
-DEFAULT_STT: Final[SttProvider] = "fish"
+DEFAULT_STT: Final[SttProvider] = "fish-realtime"
 # The recognisers that hear a turn as it is spoken and end it themselves. Each is an adapter
 # listed in ``asr.backends.RECOGNISERS``, which a test keeps this in step with.
 STREAMING_STT_PROVIDERS: Final[tuple[SttProvider, ...]] = ("fish-realtime",)
-STT_PROVIDERS: Final[tuple[SttProvider, ...]] = (DEFAULT_STT, *STREAMING_STT_PROVIDERS)
+STT_PROVIDERS: Final[tuple[SttProvider, ...]] = ("fish", *STREAMING_STT_PROVIDERS)
 # The early end of turn: 0 is off, else this range.
 _EAGER_EOT_OFF: Final = 0.0
 _EAGER_EOT_LO: Final = 0.3
 _EAGER_EOT_HI: Final = 0.9
+DEFAULT_EAGER_EOT_THRESHOLD: Final = 0.5
+# FISH_VOICE_EAGER_TTS: the reply written early is spoken early too, held until confirmed.
+DEFAULT_EAGER_TTS: Final = True
 # A recogniser that keeps its connection open between turns closes it after this many seconds
 # with no turn, since an open connection is billed. 0 closes it after every turn.
 DEFAULT_STT_IDLE_S: Final = 120
@@ -127,7 +130,7 @@ DEFAULT_BARGE_PLAYING_GAIN: Final = 2.2
 _PLAYING_GAIN_LO: Final = 1.0
 DEFAULT_BLEED_DELAY_S: Final = 0.9
 DEFAULT_AEC_BLEED_DELAY_S: Final = 0.3
-DEFAULT_POST_SPEAK_COOLDOWN_S: Final = 0.8
+DEFAULT_POST_SPEAK_COOLDOWN_S: Final = 0.3
 # Who decides that speech over a reply interrupts it: the gate alone, or Fish's realtime
 # recogniser, which tells an "mm-hmm" from a real interruption, after the gate trips.
 BargeJudgeKind = Literal["local", "fish"]
@@ -519,7 +522,7 @@ def _eager_threshold() -> float:
     """Read ``FISH_VOICE_EAGER_EOT_THRESHOLD``: 0 for off, else 0.3 to 0.9."""
     name = "FISH_VOICE_EAGER_EOT_THRESHOLD"
     # Anything from 0 up reads, so a value just under the range is raised to it, not dropped.
-    value = read_float(name, _EAGER_EOT_OFF, lo=_EAGER_EOT_OFF, hi=_EAGER_EOT_HI)
+    value = read_float(name, DEFAULT_EAGER_EOT_THRESHOLD, lo=_EAGER_EOT_OFF, hi=_EAGER_EOT_HI)
     if value == _EAGER_EOT_OFF:
         return _EAGER_EOT_OFF
     if value < _EAGER_EOT_LO:
@@ -535,17 +538,17 @@ class SttTune:
     Attributes
     ----------
     provider : {"fish", "fish-realtime"}
-        ``"fish"`` sends one clip to Fish ASR when the user stops speaking.
+        ``"fish-realtime"`` by default. ``"fish"`` sends one clip to Fish ASR when the user stops speaking.
         ``"fish-realtime"`` streams the speech to Fish's realtime speech to text
         (``transcribe-stream-2``) while the user talks, which decides for itself when the
         turn is over.
     eager_eot_threshold : float
-        0 (the default) is off. From 0.3 to 0.9 it asks the streaming recogniser to say when
+        0 is off. From 0.3 to 0.9 (0.5 by default) it asks the streaming recogniser to say when
         a turn is probably over, a little before it is sure, so the reply can start being
         written early. Costs 50 to 70 percent more model calls. Fish's realtime recogniser
         has no threshold of its own: any value above 0 turns its early end of turn on.
     eager_tts : bool
-        Off by default. With the early end of turn on, Fish starts speaking the reply
+        On by default. With the early end of turn on, Fish starts speaking the reply
         written early as well, and its audio is held until the turn is confirmed, so the
         voice starts the moment it is. When the user carries on, the held audio is thrown
         away, and the characters Fish spoke for it are still billed.
@@ -572,8 +575,8 @@ class SttTune:
     """
 
     provider: SttProvider = DEFAULT_STT
-    eager_eot_threshold: float = _EAGER_EOT_OFF
-    eager_tts: bool = False
+    eager_eot_threshold: float = DEFAULT_EAGER_EOT_THRESHOLD
+    eager_tts: bool = DEFAULT_EAGER_TTS
     save_dir: str = ""
     terms: tuple[str, ...] = ()
     idle_s: int = DEFAULT_STT_IDLE_S
@@ -621,7 +624,7 @@ class SttTune:
         return cls(
             provider=_STT.read(),
             eager_eot_threshold=_eager_threshold(),
-            eager_tts=read_flag("FISH_VOICE_EAGER_TTS", default=False),
+            eager_tts=read_flag("FISH_VOICE_EAGER_TTS", default=DEFAULT_EAGER_TTS),
             eager_play=read_flag("FISH_VOICE_EAGER_PLAY", default=DEFAULT_EAGER_PLAY),
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),

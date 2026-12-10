@@ -32,7 +32,7 @@ _CASES: list[EnvCase] = [
     EnvCase("FISH_VOICE_HISTORY_TURNS", "7", 7, attrgetter("history_turns")),
     EnvCase("FISH_VOICE_HISTORY_CUE_TURNS", "3", 3, attrgetter("history_cue_turns")),
     EnvCase("FISH_VOICE_SYSTEM_PROMPT", "a prompt", "a prompt", attrgetter("prompt")),
-    EnvCase("FISH_VOICE_STREAM_TTS", "1", True, attrgetter("stream_tts")),
+    EnvCase("FISH_VOICE_STREAM_TTS", "0", False, attrgetter("stream_tts")),
     EnvCase("FISH_VOICE_REPEAT_WINDOW", "2.5", 2.5, attrgetter("repeat_window_s")),
     EnvCase("FISH_VOICE_FADE_MS", "6", 6.0, attrgetter("tts.fade_ms")),
     EnvCase("FISH_VOICE_PRE_PAD_FRAMES", "40", 40, attrgetter("listen.pre_pad_frames")),

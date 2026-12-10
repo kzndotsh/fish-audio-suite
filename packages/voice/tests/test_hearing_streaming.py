@@ -144,7 +144,11 @@ def test_without_an_eager_threshold_no_reply_is_started_early(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = _stream_returns(monkeypatch, _turn())
-    asyncio.run(hear_line(_ctx(), ""))
+    ctx = _ctx()
+    ctx = replace(
+        ctx, config=replace(ctx.config, stt=replace(ctx.config.stt, eager_eot_threshold=0.0))
+    )
+    asyncio.run(hear_line(ctx, ""))
     assert calls[0]["on_eager"] is None
     assert calls[0]["on_resumed"] is None
 
