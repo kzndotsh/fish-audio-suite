@@ -6,6 +6,7 @@ import socket
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from daemon_helpers import Running
@@ -31,9 +32,12 @@ def test_everything_in_order_passes(
     home: Path, running: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/usr/bin/uvx")
+    monkeypatch.setattr(doctor.sys, "platform", "linux")
     checks = doctor.run_checks(running.directory)
     assert [c.name for c in checks] == [
         "PortAudio (sounddevice)",
+        "uvx (plugin hooks)",
         "daemon.toml",
         "env file",
         "FISH_API_KEY",
@@ -262,3 +266,87 @@ def test_an_env_file_that_is_not_text_fails_to_read(
     checks = _by_name(home / "state")
     assert not checks["env file (read)"].ok
     assert not checks["FISH_API_KEY"].ok
+
+
+# -- audio devices, the macOS hint, uvx -------------------------------------------------------
+
+
+class _Sounddevice:
+    """A stand-in ``sounddevice`` that answers ``query_devices`` from a script."""
+
+    def __init__(self, mic: Any, speaker: Any) -> None:
+        self.answers = {"input": mic, "output": speaker}
+
+    def query_devices(self, *, kind: str) -> Any:
+        answer = self.answers[kind]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _with_devices(monkeypatch: pytest.MonkeyPatch, fake: Any) -> list[doctor.Check]:
+    monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: fake)
+    return doctor._devices()  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_default_microphone_and_speaker_are_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Sounddevice({"name": "Built-in Mic"}, {"name": "Built-in Output"})
+    (check,) = _with_devices(monkeypatch, fake)
+    assert check.ok
+    assert check.detail == "in: Built-in Mic; out: Built-in Output"
+
+
+def test_a_bluetooth_headset_gets_a_warning_but_still_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _Sounddevice({"name": "AirPods Pro"}, {"name": "AirPods Pro"})
+    (check,) = _with_devices(monkeypatch, fake)
+    assert check.ok
+    assert check.detail.count("AirPods Pro") == 3  # in, out, and the warning (named once)
+    assert "phone-call quality" in check.detail
+
+
+def test_no_default_microphone_fails_with_a_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Sounddevice(ValueError("No input device matching 'input'"), {"name": "out"})
+    (check,) = _with_devices(monkeypatch, fake)
+    assert not check.ok
+    assert "No input device" in check.detail
+    assert "sound settings" in check.fix
+
+
+def test_a_portaudio_error_fails_the_device_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _Sounddevice(RuntimeError("PortAudio not initialized"), {"name": "out"})
+    (check,) = _with_devices(monkeypatch, fake)
+    assert not check.ok
+    assert "PortAudio not initialized" in check.detail
+
+
+def test_devices_say_nothing_when_portaudio_cannot_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(_name: str) -> object:
+        raise OSError("libportaudio.so.2: cannot open shared object file")
+
+    monkeypatch.setattr(doctor.importlib, "import_module", missing)
+    assert doctor._devices() == []  # pyright: ignore[reportPrivateUsage]
+    assert _with_devices(monkeypatch, object()) == []  # an import with no query_devices
+
+
+def test_the_microphone_permission_hint_is_for_macos_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(doctor.sys, "platform", "linux")
+    assert doctor._mic_permission() == []  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(doctor.sys, "platform", "darwin")
+    (check,) = doctor._mic_permission()  # pyright: ignore[reportPrivateUsage]
+    assert check.ok
+    assert "Privacy & Security > Microphone" in check.detail
+
+
+def test_uvx_on_the_path_passes_and_missing_fails_with_the_install_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/home/me/.local/bin/uvx")
+    assert doctor._uvx().ok  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
+    check = doctor._uvx()  # pyright: ignore[reportPrivateUsage]
+    assert not check.ok
+    assert "astral.sh/uv" in check.fix
