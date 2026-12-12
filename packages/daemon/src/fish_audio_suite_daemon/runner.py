@@ -12,7 +12,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Final
 
-from fish_audio_suite_daemon.client import DaemonClient, DaemonError
+from fish_audio_suite_daemon.client import answers
 from fish_audio_suite_daemon.config import DaemonConfig, state_dir, voice_config
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.protocol import KEEPALIVE_S, PROTOCOL
@@ -27,38 +27,11 @@ from fish_audio_suite_daemon.state import (
 )
 from fish_audio_suite_voice import VoiceEngine
 
-__all__ = ["Daemon", "find_running", "serve"]
+__all__ = ["Daemon", "serve"]
 
 _log = logging.getLogger(__name__)
 _IDLE_POLL_S: Final = 1.0
 _SERVE_POLL_S: Final = 0.1
-
-
-def find_running(directory: Path) -> StateFile | None:
-    """Return the state of a daemon that answers ``/v1/status``.
-
-    Parameters
-    ----------
-    directory : Path
-        The state folder.
-
-    Returns
-    -------
-    StateFile or None
-        None when there is no state file or nothing answers, which is a stale file.
-    """
-    state = read_state(directory)
-    return state if state is not None and _answers(state) else None
-
-
-def _answers(state: StateFile) -> bool:
-    # Probe the port whatever protocol the file names, so a file left by another version is
-    # stale when nothing answers. A daemon that answers 401 is still a daemon.
-    try:
-        DaemonClient(state.port, state.token, timeout_s=2.0).status()
-    except DaemonError as e:
-        return e.code == "unauthorized"
-    return True
 
 
 class Daemon:
@@ -126,7 +99,7 @@ class Daemon:
         """
         existing = read_state(self._directory)
         if existing is not None:
-            if _answers(existing):
+            if answers(existing):
                 raise AlreadyRunningError("a voice daemon is already running")
             # Stale: nothing answers behind it. Remove only that file, never one a daemon
             # starting at the same moment has just published.

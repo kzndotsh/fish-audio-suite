@@ -15,10 +15,12 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from fish_audio_suite_daemon.protocol import LISTEN_MODES, ListenMode
-from fish_audio_suite_voice.config.settings import VoiceCliConfig, load_config
+
+if TYPE_CHECKING:  # the voice package is heavy to import: only the daemon itself needs it
+    from fish_audio_suite_voice.config.settings import VoiceCliConfig
 
 __all__ = [
     "CONFIG_FILENAME",
@@ -178,6 +180,8 @@ def voice_config(config: DaemonConfig) -> VoiceCliConfig:
         The voice package's settings from the environment. ``voice_id`` from the config file
         fills in only when ``FISH_VOICE_ID`` is blank.
     """
+    from fish_audio_suite_voice.config.settings import load_config  # noqa: PLC0415 - heavy
+
     loaded = load_config()
     if config.voice_id and not loaded.fish_voice_id.strip():
         return replace(loaded, fish_voice_id=config.voice_id)

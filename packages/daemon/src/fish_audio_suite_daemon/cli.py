@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
 import sys
 import time
 from collections.abc import Sequence
@@ -20,11 +19,11 @@ from fish_audio_suite_daemon.config import (
     state_dir,
 )
 from fish_audio_suite_daemon.doctor import run_checks
+from fish_audio_suite_daemon.earcons import EARCONS
+from fish_audio_suite_daemon.launch import start_background
 from fish_audio_suite_daemon.protocol import LISTEN_MODES
-from fish_audio_suite_daemon.runner import find_running, serve
 from fish_audio_suite_daemon.state import (
     StateFolderError,
-    ensure_private_dir,
     folder_problem,
     read_state,
     remove_state,
@@ -32,8 +31,9 @@ from fish_audio_suite_daemon.state import (
 
 __all__ = ["main"]
 
-_START_WAIT_S = 20.0
 _STOP_WAIT_S = 10.0
+_HOOK_TIMEOUT_S = 0.3
+"""The connect and reply timeout of ``play`` and ``hush``, which hooks run."""
 _NOTHING_HEARD = 3
 
 
@@ -54,6 +54,11 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--listen-mode", choices=LISTEN_MODES, help="override daemon.toml")
         p.add_argument("--idle-exit", type=float, metavar="S", help="override idle_exit_s")
     sub.add_parser("stop", help="stop what it is doing, then shut the daemon down")
+    sub.add_parser(
+        "hush", help="stop the speech and the listen in progress; the daemon keeps running"
+    )
+    play = sub.add_parser("play", help="play an earcon through the daemon, silently if none runs")
+    play.add_argument("sound", choices=sorted(EARCONS))
     status = sub.add_parser("status", help="show what the daemon is doing")
     status.add_argument("--json", action="store_true", help="print the raw status")
     say = sub.add_parser("say", help="speak text through the daemon")
@@ -73,51 +78,15 @@ def _config(args: argparse.Namespace) -> DaemonConfig:
     return config
 
 
-def _serve_flags(args: argparse.Namespace) -> list[str]:
-    """Build the arguments of the ``serve`` that ``start`` spawns."""
-    flags: list[str] = []
-    if args.state_dir:
-        flags += ["--state-dir", str(args.state_dir)]
-    flags.append("serve")
-    if args.listen_mode:
-        flags += ["--listen-mode", args.listen_mode]
-    if args.idle_exit is not None:
-        flags += ["--idle-exit", str(args.idle_exit)]
-    return flags
-
-
 def _start(args: argparse.Namespace, directory: Path) -> int:
-    # First, so a folder someone else owns or links is refused before its file is trusted.
-    ensure_private_dir(directory)
-    running = find_running(directory)
-    if running is not None:
-        print(f"already running on port {running.port} (pid {running.pid})")
-        return 0
-    log = directory / "daemon.log"
-    command = [sys.executable, "-m", "fish_audio_suite_daemon", *_serve_flags(args)]
-    detach: dict[str, object] = {"start_new_session": True}
-    if sys.platform == "win32":
-        detach = {"creationflags": getattr(subprocess, "DETACHED_PROCESS", 0) | 0x200}
-    log.touch(mode=0o600)
-    with log.open("ab") as out:
-        proc = subprocess.Popen(  # noqa: S603 - our own interpreter and module
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=out,
-            **detach,  # pyright: ignore[reportCallIssue,reportArgumentType]
-        )
-    deadline = time.monotonic() + _START_WAIT_S
-    while time.monotonic() < deadline:
-        state = find_running(directory)
-        if state is not None:
-            print(f"started on port {state.port} (pid {state.pid})")
-            return 0
-        if proc.poll() is not None:
-            break
-        time.sleep(0.1)
-    print(f"the daemon did not start; see {log}", file=sys.stderr)
-    return 1
+    state, started = start_background(
+        directory, listen_mode=args.listen_mode, idle_exit_s=args.idle_exit
+    )
+    if started:
+        print(f"started on port {state.port} (pid {state.pid})")
+    else:
+        print(f"already running on port {state.port} (pid {state.pid})")
+    return 0
 
 
 def _stop(directory: Path) -> int:
@@ -148,6 +117,19 @@ def _stop(directory: Path) -> int:
     return 1
 
 
+def _hook(directory: Path, command: str, sound: str | None) -> int:
+    """Run ``hush`` or ``play`` for a hook: quick, silent, and 0 whatever happens."""
+    try:
+        client = DaemonClient.from_state(directory, timeout_s=_HOOK_TIMEOUT_S)
+        if command == "play" and sound is not None:
+            client.play(sound)
+        else:
+            client.stop()
+    except (DaemonError, OSError):
+        pass  # no daemon, an unsafe folder or a slow reply: a hook must never fail or wait
+    return 0
+
+
 def _status(client: DaemonClient, *, raw: bool) -> int:
     status = client.status()
     if raw:
@@ -174,7 +156,11 @@ def _doctor(directory: Path) -> int:
 def _run(args: argparse.Namespace, directory: Path) -> int:
     command: str = args.command
     if command == "serve":
+        from fish_audio_suite_daemon.runner import serve  # noqa: PLC0415 - heavy: audio libraries
+
         return serve(_config(args), directory)
+    if command in ("hush", "play"):
+        return _hook(directory, command, getattr(args, "sound", None))
     if command == "start":
         return _start(args, directory)
     if command == "stop":
@@ -210,7 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     -------
     int
         The exit status: 0 on success, 1 on a failure, 2 when ``say`` was cut off, 3 when
-        ``listen`` heard nothing.
+        ``listen`` heard nothing. ``play`` and ``hush`` are 0 whether or not a daemon runs.
     """
     args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

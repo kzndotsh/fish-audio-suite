@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from fish_audio_suite_voice import SpeakResult, Utterance
-from fish_audio_suite_voice.session.events import Event
+if TYPE_CHECKING:  # the voice package is heavy to import, and the annotations are lazy
+    from fish_audio_suite_voice import SpeakResult, Utterance
+    from fish_audio_suite_voice.session.events import Event
 
 __all__ = ["EnginePort"]
 
