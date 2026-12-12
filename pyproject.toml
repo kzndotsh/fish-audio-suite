@@ -330,8 +330,8 @@ containers = ["fish_audio_suite_daemon"]
 # Each row may import the rows below it, never the rows above. Modules in one row may
 # import each other. A new module goes in the lowest row it fits.
 layers = [
-    "__main__ : cli",
-    "doctor : runner",
+    "__main__ : cli : mcp_server",
+    "doctor : runner : launch",
     "server : client",
     "service",
     "hub : engine_port : config : state",
