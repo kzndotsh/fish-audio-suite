@@ -259,6 +259,47 @@ def test_stop_from_another_thread_ends_a_listen(monkeypatch: pytest.MonkeyPatch)
     assert results == [None]
 
 
+def test_stop_also_ends_a_listen_still_waiting_for_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, recorder, speaker = _engine(monkeypatch, clip=_wav(), heard=Transcript("hello"))
+    stops: list[bool] = []
+
+    def record(mic: object, stop: threading.Event, **kwargs: Any) -> bytes | None:
+        stops.append(stop.is_set())
+        recorder(mic, stop, **kwargs)
+        return None if stop.is_set() else _wav()
+
+    monkeypatch.setattr(engine_module, "record_utterance", record)
+    started = threading.Event()
+
+    def speak(text: str, sink: Any, **kwargs: Any) -> TtsResult:
+        del text, sink
+        started.set()
+        assert kwargs["cancel"].wait(timeout=5), "stop() never reached the turn"
+        return make_result(cancelled=True)
+
+    monkeypatch.setattr(speaker, "speak_shaped", speak)
+    spoke: list[SpeakResult] = []
+    heard: list[Utterance | None] = []
+    speaking = threading.Thread(target=lambda: spoke.append(engine.speak("Hello there")))
+    speaking.start()
+    assert started.wait(timeout=5)
+    listening = threading.Thread(target=lambda: heard.append(engine.listen()))
+    listening.start()
+    for _ in range(500):  # until the listen is registered and waiting for the lock
+        if len(engine._calls) == 2:  # pyright: ignore[reportPrivateUsage]
+            break
+        threading.Event().wait(0.01)
+    engine.stop()
+    speaking.join(timeout=5)
+    listening.join(timeout=5)
+    assert spoke[0].interrupted_by == "stop"
+    assert heard == [None]
+    assert stops == [True]  # the listen started already stopped
+    assert engine.listen() is not None  # a later call is not stopped
+
+
 def test_voice_and_close(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _, _ = _engine(monkeypatch)
     assert engine.voice_id == "voice"
