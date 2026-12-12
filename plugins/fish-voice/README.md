@@ -56,7 +56,9 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
 - **MCP tools** (server `voice`): `converse(message, listen=true, timeout_s?)` speaks and then
   listens for one reply, noting when you interrupted; `speak(message)` speaks without waiting;
   `listen(timeout_s?)`; `voice_status()`; `set_voice(voice_id)`; `stop()`.
-- **Hooks** (all quiet, async, offline and always exit 0, so they cannot fail or slow Claude Code):
+- **Hooks** (all quiet, offline and always exit 0, so they cannot fail Claude Code; all run
+  async except `Interrupt`, which runs in step so speech stops at once, and can hold Claude Code
+  for up to its 5-second timeout):
 
   | Event | Does |
   | --- | --- |
