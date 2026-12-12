@@ -345,8 +345,11 @@ function feedStep($, e, step, text) {
 function endStep($, e, step) {
   if (step.isEnded) return
   step.isEnded = true
-  if (S.hushedTurn === e.turnId) step.isDead = true
-  else pushPieces($, step, step.speaker.finish())
+  // A stop drops what is waiting but still closes the stream: a piece already on its way when
+  // the stop came may have opened it, and an open stream holds the speaker until it idles out.
+  const isHushed = S.hushedTurn === e.turnId
+  if (isHushed) step.outbox = []
+  pushPieces($, step, isHushed ? [] : step.speaker.finish())
 }
 
 // -- words from the user ----------------------------------------------------------------------
