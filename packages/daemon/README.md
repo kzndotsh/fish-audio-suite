@@ -103,7 +103,10 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | `play SOUND` | Play an earcon (`ready`, `done`, `attention`, `error`) through the daemon, so the echo canceller hears it. Exit 0 when no daemon runs, or it is slow (0.3 s timeout), so a hook never fails or waits |
 | `say [--session S] [--final] TEXT...` | Speak and wait. `--final` skips it when session `S` spoke during the turn (see `final` above). Exit 2 when it was cut off, 1 on an error |
 | `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
-| `doctor` | Check PortAudio, `daemon.toml`, the env file's permissions, `FISH_API_KEY`, a voice id, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
+| `service install [--print] [--env-file FILE]` | Run the daemon as a user service so it is up at login with the key from an env file (default `daemon.env` in the config folder). Linux writes `~/.config/systemd/user/fish-voice-daemon.service` (under `$XDG_CONFIG_HOME` when that is set), then runs `systemctl --user daemon-reload` and `enable --now`. macOS writes `~/Library/LaunchAgents/sh.kzn.fish-voice-daemon.plist` and runs `launchctl bootstrap gui/$UID`. Windows prints that it is not supported yet (exit 1). The service runs `serve --env-file` with the absolute path of the interpreter that ran the command (`sys.executable -m fish_audio_suite_daemon`), and a global `--state-dir` is passed on. `--print` shows the unit or plist and installs nothing. It refuses, before writing, an env file that is missing or that others can read. A daemon already running keeps the port: `fish-voice-daemon stop` first, or the service's `serve` exits |
+| `service uninstall` | Stop and disable the service and remove its file (`systemctl --user disable --now`, `launchctl bootout`) |
+| `service status` | One line: the file, and what systemd or launchd says. Exit 1 when not installed |
+| `doctor` | Check PortAudio, `daemon.toml`, the env file's permissions, `FISH_API_KEY`, a voice id, the state folder's permissions, whether the user service is installed (never a failure) and whether the daemon answers, with a `fix:` line per failure. No network calls |
 
 ## Python client
 

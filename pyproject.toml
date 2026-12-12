@@ -336,7 +336,7 @@ layers = [
     "__main__ : cli : mcp_server",
     "doctor : runner : launch",
     "server : client",
-    "service",
+    "service : user_service",
     "hub : engine_port : config : state",
     "protocol : _version : earcons",
 ]
