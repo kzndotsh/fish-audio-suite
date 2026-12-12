@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -249,3 +250,52 @@ def test_a_file_of_another_user_is_refused(tmp_path: Path, monkeypatch: pytest.M
 
 def test_no_env_file_loads_nothing(tmp_path: Path) -> None:
     assert load_env_file(DaemonConfig(), {"XDG_CONFIG_HOME": str(tmp_path)}) is None
+
+
+@posix_files
+def test_the_env_file_is_checked_on_the_open_file_not_on_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A file swapped in after a check by name is what gets read, so the check must be on it.
+    path = _private(tmp_path / "d.env", "FISH_API_KEY=k\n")
+    swapped = _private(tmp_path / "open.env", "FISH_API_KEY=other\n", 0o644)
+    real_open = os.open
+
+    def swap_then_open(name: Any, flags: int, *args: Any) -> int:
+        if Path(name) == path:
+            path.unlink()
+            path.symlink_to(swapped)
+        return real_open(name, flags, *args)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    monkeypatch.delenv("FISH_API_KEY", raising=False)
+    with pytest.raises(ConfigError, match="can be read by other users"):
+        load_env_file(DaemonConfig(env_file=path))
+    assert "FISH_API_KEY" not in os.environ
+
+
+@posix_files
+def test_a_fifo_as_the_env_file_is_refused_without_blocking(tmp_path: Path) -> None:
+    path = tmp_path / "d.env"
+    os.mkfifo(path, 0o600)
+    with pytest.raises(ConfigError, match="not a file"):
+        load_env_file(DaemonConfig(env_file=path))
+
+
+@posix_files
+def test_a_symlink_to_a_private_file_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = _private(tmp_path / "secrets" / "fish.env", "FISH_API_KEY=linked\n")
+    link = tmp_path / "d.env"
+    link.symlink_to(target)
+    monkeypatch.delenv("FISH_API_KEY", raising=False)
+    assert load_env_file(DaemonConfig(env_file=link)) == link
+    assert os.environ["FISH_API_KEY"] == "linked"
+
+
+@posix_files
+def test_an_env_file_over_the_size_cap_is_refused(tmp_path: Path) -> None:
+    path = _private(tmp_path / "d.env", "# " + "x" * (64 * 1024) + "\n")
+    with pytest.raises(ConfigError, match="larger than"):
+        load_env_file(DaemonConfig(env_file=path))
