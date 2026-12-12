@@ -62,7 +62,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | --- | --- |
 | `hello` | `protocol` |
 | `state` | `state` |
-| `utterance` | `text`, `duration_s`, `session` (the floor holder) |
+| `utterance` | `text`, `duration_s`, `session` (the floor holder), and `barge_in`: true for the words that cut a streamed speech off, which the daemon listens for itself because no `converse` call is waiting for them (addressed to the session whose speech it was) |
 | `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` (the session that spoke, or the floor holder when it named none) |
 | `barge_in` | `heard`, `session` |
 | `listening`, `speaking` | (from the engine) |

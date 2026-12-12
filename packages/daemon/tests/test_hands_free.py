@@ -7,12 +7,12 @@ import time
 from typing import Any
 
 import pytest
-from daemon_helpers import Running, eventually
+from daemon_helpers import Running, eventually, said
 
 from fish_audio_suite_daemon import DaemonError
 from fish_audio_suite_daemon import service as service_module
 from fish_audio_suite_daemon.hub import REPLAY, EventHub
-from fish_audio_suite_voice import SpeakResult
+from fish_audio_suite_voice import RecognitionError, SpeakResult
 
 # -- the hub's replay window --------------------------------------------------------------
 
@@ -262,3 +262,40 @@ def test_a_stream_counts_as_speaking_this_turn(running: Running) -> None:
     client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
     eventually(lambda: running.engine.speak_calls == ["Hi."])
     assert client.speak("Answer", session="s1", final=True)["skipped"] is True
+
+
+# -- talking over a streamed speech ---------------------------------------------------------
+
+
+def _events(running: Running, type_: str) -> list[dict[str, Any]]:
+    return [e for e in running.client.poll_events(0, timeout_s=0)["events"] if e["type"] == type_]
+
+
+def test_words_that_cut_a_stream_off_become_an_utterance_for_its_session(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+    running.engine.heard.put(said("no, wait"))
+    running.client.speak_stream(session="s1", stream="t:0", text="Hello there. ", end=True)
+    (heard,) = eventually(lambda: _events(running, "utterance"))
+    assert (heard["text"], heard["session"], heard["barge_in"]) == ("no, wait", "s1", True)
+    assert _events(running, "barge_in")[0]["session"] == "s1"
+    # the rest of that stream is not spoken
+    late = running.client.speak_stream(session="s1", stream="t:0", text="more")
+    assert late["active"] is False
+
+
+def test_a_barge_in_with_nothing_recognised_publishes_no_utterance(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+    running.engine.heard.put(None)
+    running.client.speak_stream(session="s1", stream="t:0", text="Hello. ", end=True)
+    eventually(lambda: _events(running, "barge_in"))
+    eventually(lambda: running.client.status()["state"] == "idle")
+    assert _events(running, "utterance") == []
+
+
+def test_a_failed_listen_after_a_barge_in_is_only_logged(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+    running.engine.heard.put(RecognitionError("down"))
+    running.client.speak_stream(session="s1", stream="t:0", text="Hello. ", end=True)
+    eventually(lambda: _events(running, "barge_in"))
+    eventually(lambda: running.client.status()["state"] == "idle")
+    assert _events(running, "utterance") == []
