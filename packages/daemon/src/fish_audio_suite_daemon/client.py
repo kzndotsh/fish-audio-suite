@@ -192,7 +192,13 @@ class DaemonClient:
         return self._request("GET", "/v1/status", timeout_s=self._timeout_s)
 
     def speak(
-        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+        self,
+        text: str,
+        *,
+        session: str | None = None,
+        wait: bool = True,
+        final: bool = False,
+        unless_mod: bool = False,
     ) -> Json:
         """Speak.
 
@@ -208,6 +214,9 @@ class DaemonClient:
         final : bool, optional
             Read a session's answer at the end of its turn: skipped when that session spoke
             or conversed since its last final speech.
+        unless_mod : bool, optional
+            Skip the speech when the session's hands-free mod already says its replies as they
+            are written.
 
         Returns
         -------
@@ -220,7 +229,70 @@ class DaemonClient:
             body["session"] = session
         if final:
             body["final"] = True
+        if unless_mod:
+            body["unless_mod"] = True
         return self._post("/v1/speak", body, wait=wait)
+
+    def speak_stream(self, *, session: str, stream: str, text: str = "", end: bool = False) -> Json:
+        """Speak a reply as it is written.
+
+        Parameters
+        ----------
+        session : str
+            The session the text belongs to.
+        stream : str
+            The stream's name. A new name opens a stream.
+        text : str, optional
+            The next piece of the reply.
+        end : bool, optional
+            No more pieces are coming.
+
+        Returns
+        -------
+        dict
+            ``accepted``, and ``active``: False when the stream had ended already.
+        """
+        body: Json = {"session": session, "stream": stream, "text": text, "end": end}
+        return self._post("/v1/speak/stream", body)
+
+    def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Json:
+        """Say that a hands-free mod is attached to a session, or gone.
+
+        Parameters
+        ----------
+        session : str
+            The session the mod runs in.
+        attached : bool
+            Whether it is there. The daemon forgets it after a while unless it is repeated.
+        speak_mode : str, optional
+            ``all``, ``final`` or ``off``: what the mod speaks.
+
+        Returns
+        -------
+        dict
+            ``attached`` and ``speak_mode``.
+        """
+        body: Json = {"session": session, "attached": attached, "speak_mode": speak_mode}
+        return self._post("/v1/mod", body)
+
+    def poll_events(self, after: int | None = None, *, timeout_s: float = 20.0) -> Json:
+        """Wait for events after one already seen, without holding a stream open.
+
+        Parameters
+        ----------
+        after : int or None, optional
+            The ``seq`` of the last event seen. None asks where the stream is now.
+        timeout_s : float, optional
+            How long the daemon may wait for news (it holds at most 25 s).
+
+        Returns
+        -------
+        dict
+            ``events`` (oldest first), ``seq`` (the latest) and ``lost`` (events that fell out
+            of the daemon's replay window since ``after``).
+        """
+        query = "" if after is None else f"?after={after}&timeout_s={timeout_s}"
+        return self._request("GET", "/v1/events/poll" + query, timeout_s=timeout_s + 5.0)
 
     def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Json:
         """Listen for one utterance.

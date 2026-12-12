@@ -10,6 +10,7 @@ import math
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Final
+from urllib.parse import parse_qs
 
 from fish_audio_suite_daemon.protocol import KEEPALIVE_S, MAX_BODY_BYTES, PROTOCOL
 from fish_audio_suite_daemon.service import DaemonService, ServiceError
@@ -65,6 +66,7 @@ def _speak(service: DaemonService, body: Body) -> tuple[int, Body]:
         session=_opt_text(body, "session"),
         wait=wait,
         final=_flag(body, "final", default=False),
+        unless_mod=_flag(body, "unless_mod", default=False),
     )
     return (200 if wait else 202), result
 
@@ -89,11 +91,31 @@ def _mute(service: DaemonService, body: Body) -> tuple[int, Body]:
     return 200, service.set_muted(_flag(body, "muted", default=False))
 
 
+def _speak_stream(service: DaemonService, body: Body) -> tuple[int, Body]:
+    return 202, service.speak_stream(
+        session=_text(body, "session"),
+        stream=_text(body, "stream"),
+        text=_opt_text(body, "text") or "",
+        end=_flag(body, "end", default=False),
+    )
+
+
+def _mod(service: DaemonService, body: Body) -> tuple[int, Body]:
+    if "attached" not in body:
+        raise ServiceError(400, "bad_request", "attached must be true or false")
+    mode = _opt_text(body, "speak_mode") or "all"
+    return 200, service.set_mod(
+        _text(body, "session"), attached=_flag(body, "attached", default=False), speak_mode=mode
+    )
+
+
 ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("GET", "/v1/status"): _status,
     ("POST", "/v1/speak"): _speak,
     ("POST", "/v1/listen"): _listen,
     ("POST", "/v1/converse"): _converse,
+    ("POST", "/v1/speak/stream"): _speak_stream,
+    ("POST", "/v1/mod"): _mod,
     ("POST", "/v1/play"): lambda s, b: (202, s.play(_text(b, "sound"))),
     ("POST", "/v1/stop"): lambda s, _b: (200, s.stop()),
     ("POST", "/v1/mute"): _mute,
@@ -104,6 +126,10 @@ ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("POST", "/v1/shutdown"): lambda s, _b: (200, s.request_shutdown()),
 }
 EVENTS_PATH: Final = "/v1/events"
+POLL_PATH: Final = "/v1/events/poll"
+MAX_POLL_S: Final = 25.0
+"""The longest one ``/v1/events/poll`` waits, so it ends before a client's own 30 s timeout."""
+DEFAULT_POLL_S: Final = 20.0
 IO_TIMEOUT_S: Final = 30.0
 """How long one socket read or write may block before the connection is dropped."""
 
@@ -217,15 +243,18 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         if not self._guard():
             return
-        path = self.path.partition("?")[0]
+        path, _, query = self.path.partition("?")
         service = self._daemon.service
         service.touch()
         if method == "GET" and path == EVENTS_PATH:
             self._stream()
             return
+        if method == "GET" and path == POLL_PATH:
+            self._poll(query)
+            return
         route = ROUTES.get((method, path))
         if route is None:
-            known = path == EVENTS_PATH or any(p == path for _, p in ROUTES)
+            known = path in {EVENTS_PATH, POLL_PATH} or any(p == path for _, p in ROUTES)
             if known:
                 self._fail(405, "method_not_allowed", f"{method} is not allowed on {path}")
             else:
@@ -243,6 +272,24 @@ class _Handler(BaseHTTPRequestHandler):
             self._fail(500, "internal", "the daemon failed on this request")
         else:
             self._send(status, result)
+
+    def _poll(self, query: str) -> None:
+        """Answer ``GET /v1/events/poll``: the events after ``after``, waiting for one if none."""
+        params = parse_qs(query)
+        hub = self._daemon.service.hub
+        try:
+            after = int(params["after"][0]) if "after" in params else None
+            wait = float(params["timeout_s"][0]) if "timeout_s" in params else DEFAULT_POLL_S
+        except ValueError:
+            after, wait = -1, -1.0
+        if (after is not None and after < 0) or not 0 <= wait < math.inf:
+            self._fail(400, "bad_request", "after and timeout_s must be numbers, 0 or more")
+            return
+        if after is None:  # no cursor yet: say where the stream is now, and wait for nothing
+            self._send(200, {"events": [], "seq": hub.seq, "lost": 0})
+            return
+        events, seq, lost = hub.poll(after, min(wait, MAX_POLL_S))
+        self._send(200, {"events": events, "seq": seq, "lost": lost})
 
     def _stream(self) -> None:
         subscription = self._daemon.service.hub.subscribe()

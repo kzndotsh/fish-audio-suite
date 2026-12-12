@@ -7,7 +7,7 @@ import json
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -42,6 +42,7 @@ class FakeEngine:
     spoken: queue.Queue[SpeakResult | Exception] = field(default_factory=queue.Queue)
     listen_calls: list[float | None] = field(default_factory=list)
     speak_calls: list[str] = field(default_factory=list)
+    stream_pieces: list[list[str]] = field(default_factory=list)
     played: list[tuple[int, int]] = field(default_factory=list)
     play_error: Exception | None = None
     stops: int = 0
@@ -131,15 +132,17 @@ class FakeEngine:
             self._state = "idle"
         return True
 
-    def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
+    def speak(self, text: str | Iterable[str], *, barge_in: bool = True) -> SpeakResult:
         del barge_in
         self._check_open()
         call = self._begin()
         with self._busy:
-            self.speak_calls.append(text)
             self._state = "speaking"
             self.emit(Speaking())
             try:
+                if not isinstance(text, str):
+                    text = self._read_stream(text, call)
+                self.speak_calls.append(text)
                 if self.hold_speech is not None:
                     while not (call.is_set() or self.hold_speech.is_set()):
                         time.sleep(0.005)
@@ -155,6 +158,21 @@ class FakeEngine:
             finally:
                 self._state = "idle"
                 self._end(call)
+
+    def _read_stream(self, pieces: Iterable[str], call: threading.Event) -> str:
+        """Read a stream of pieces as the engine does, on another thread, until it ends or a stop."""
+        got: list[str] = []
+        done = threading.Event()
+
+        def drain() -> None:
+            got.extend(pieces)
+            done.set()
+
+        threading.Thread(target=drain, daemon=True).start()
+        while not (done.is_set() or call.is_set()):
+            time.sleep(0.002)
+        self.stream_pieces.append(list(got))
+        return "".join(got)
 
 
 @dataclass
