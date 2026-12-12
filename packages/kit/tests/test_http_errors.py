@@ -78,7 +78,7 @@ def test_fish_field_errors_name_each_field() -> None:
     )
     only = {"status": 422, "errors": [{"field": "speed", "message": "Must be <= 2"}]}
     assert parse_fish_error(422, only).message == "speed: Must be <= 2"
-    plain = {"status": 422, "message": "Phone call refused", "errors": []}
+    plain: dict[str, object] = {"status": 422, "message": "Phone call refused", "errors": []}
     assert parse_fish_error(422, plain).message == "Phone call refused"
 
 
