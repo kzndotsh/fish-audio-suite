@@ -506,12 +506,6 @@ class VoiceEngine:
                 debug("engine.speak skipped junk text")
                 return SpeakResult(completed=True, heard="")
         mark = ReplyMark()
-        gate = (
-            BargeGate(mic=self._mic, tune=config.barge, listen=config.listen, playing=mark.playing)
-            if barge_in
-            else None
-        )
-        thread = gate.start_after_bleed(cancel) if gate is not None else None
         sink = make_sink(
             config.playback,
             sample_rate=config.tts.sample_rate,
@@ -525,7 +519,15 @@ class VoiceEngine:
         def first_audio() -> None:
             EVENTS.emit(Speaking())
 
+        gate = (
+            BargeGate(mic=self._mic, tune=config.barge, listen=config.listen, playing=mark.playing)
+            if barge_in
+            else None
+        )
+        thread: threading.Thread | None = None
         try:
+            # Started inside the try, so the watch on the mic ends however the speech does.
+            thread = gate.start_after_bleed(cancel) if gate is not None else None
             if isinstance(text, str):
                 result = self._speaker.speak_shaped(
                     prepared, sink, cancel=cancel, on_first_audio=first_audio

@@ -203,6 +203,20 @@ def test_a_barge_in_returns_what_was_heard_and_the_next_listen_starts_from_it(
     assert recorder.calls[1]["carried"] is None  # taken once
 
 
+def test_a_sink_that_fails_to_build_starts_no_barge_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = FakeGate()
+    engine, _, _ = _engine(monkeypatch, gate=gate)
+
+    def broken(*_args: Any, **_kw: Any) -> Any:
+        raise OSError("no output device")
+
+    monkeypatch.setattr(engine_module, "make_sink", broken)
+    with pytest.raises(OSError, match="no output device"):
+        engine.speak("Hello there")
+    assert gate.armed == 0
+    assert engine.state == "idle"
+
+
 def test_speak_without_barge_in_builds_no_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _, speaker = _engine(monkeypatch)
 
