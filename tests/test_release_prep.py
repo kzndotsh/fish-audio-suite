@@ -123,7 +123,8 @@ def test_a_failed_relock_puts_every_file_back(
 ) -> None:
     script = _script()
     copies: list[Path] = []
-    for source in [*script.PACKAGES, script.BRIEFCASE, script.ROOT / "uv.lock", script.CHANGELOG]:
+    sources = [*script.PACKAGES, script.BRIEFCASE, script.ROOT / "uv.lock", script.CHANGELOG]
+    for source in [*sources, script.PLUGIN_MANIFEST, *script.PLUGIN_REFS]:
         target = tmp_path / source.relative_to(script.ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source, target)
@@ -134,6 +135,9 @@ def test_a_failed_relock_puts_every_file_back(
     monkeypatch.setattr(script, "PACKAGES", copies[:4])
     monkeypatch.setattr(script, "BRIEFCASE", copies[4])
     monkeypatch.setattr(script, "CHANGELOG", copies[6])
+    # The plugin's files too, so the real ones are never touched while other tests read them.
+    monkeypatch.setattr(script, "PLUGIN_MANIFEST", copies[7])
+    monkeypatch.setattr(script, "PLUGIN_REFS", copies[8:])
     originals = {path: path.read_bytes() for path in copies}
 
     def failing_lock(*_args: object, **_kwargs: object) -> None:
