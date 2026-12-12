@@ -466,9 +466,7 @@ def test_asr_language_is_reduced_to_a_hint_the_model_takes(
     monkeypatch.setattr(
         "fish_audio_suite_voice.asr.transcribe.httpx.AsyncClient", lambda **_kwargs: client
     )
-    asyncio.run(
-        fish_asr(b"wav", "key", base="https://api.fish.audio", language=hint, model=model)
-    )
+    asyncio.run(fish_asr(b"wav", "key", base="https://api.fish.audio", language=hint, model=model))
     assert seen["data"] == sent
 
 
