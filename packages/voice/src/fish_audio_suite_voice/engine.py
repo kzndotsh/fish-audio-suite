@@ -42,7 +42,7 @@ from fish_audio_suite_voice.session.events import (
     dropped,
 )
 from fish_audio_suite_voice.session.state import session_speaker
-from fish_audio_suite_voice.tts.playback import make_sink
+from fish_audio_suite_voice.tts.playback import make_sink, sink_format
 from fish_audio_suite_voice.tts.reply_mark import ReplyMark
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.websocket import TtsResult
@@ -407,16 +407,18 @@ class VoiceEngine:
             self._stack.close()
 
     @contextlib.contextmanager
-    def _turn(self, state: EngineState) -> Generator[_Call]:
+    def _turn(self, state: EngineState, wait_s: float | None = None) -> Generator[_Call]:
         # The call is registered before it waits for the lock, so a stop() that comes while it
-        # waits, or before it has set anything up, still reaches it.
+        # waits, or before it has set anything up, still reaches it. ``wait_s`` bounds the wait.
         call = _Call()
         with self._signal:
             if self._closed:
                 raise RuntimeError("the voice engine is closed")
             self._calls.add(call)
         try:
-            with self._busy:
+            if not self._busy.acquire(timeout=-1 if wait_s is None else wait_s):
+                raise TimeoutError("the voice engine is busy")
+            try:
                 if self._closed:  # closed while this call waited for the lock
                     raise RuntimeError("the voice engine is closed")
                 with self._signal:
@@ -426,6 +428,8 @@ class VoiceEngine:
                 finally:
                     with self._signal:
                         self._state = "idle"
+            finally:
+                self._busy.release()
         finally:
             with self._signal:
                 self._calls.discard(call)
@@ -600,6 +604,62 @@ class VoiceEngine:
             if thread is not None:
                 thread.join(timeout=_BARGE_JOIN_S)
         return self._outcome(result, gate, call)
+
+    def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = 1.5) -> bool:
+        """Play a short sound through the speaker path, which the echo canceller hears.
+
+        Parameters
+        ----------
+        pcm : bytes
+            Mono 16-bit little-endian PCM, such as a tone for a notification.
+        sample_rate : int
+            Samples per second of ``pcm``.
+        wait_s : float, optional
+            How long to wait for a ``listen`` or ``speak`` in progress to end. A sound that
+            would play late is not worth playing, so it is dropped after this.
+
+        Returns
+        -------
+        bool
+            True when it played to the end. False when the engine stayed busy for ``wait_s``,
+            ``stop`` cut it off, or the playback sink does not take PCM (mpv).
+
+        Raises
+        ------
+        RuntimeError
+            If the engine is closed.
+        PortAudioMissingError
+            If PortAudio cannot be loaded for the speaker.
+        OSError
+            If the playback sink cannot open or write.
+
+        Notes
+        -----
+        It goes through the same sink as ``speak``, so the echo canceller knows what it
+        heard. It does not watch for barge-in, and it leaves the carried-over speech of an
+        earlier barge-in alone.
+        """
+        try:
+            with self._turn("speaking", wait_s) as call:
+                sink = make_sink(
+                    self._config.playback,
+                    sample_rate=sample_rate,
+                    device=self._device,
+                    cancel=call.cancel,
+                    aec=self._mic.aec,
+                    latency=self._latency,
+                )
+                if sink_format(sink) != "pcm":
+                    return False
+                sink.start()
+                try:
+                    sink.write(pcm)
+                finally:
+                    sink.finish(kill=call.cancel.is_set())
+                with self._signal:
+                    return not call.stopped
+        except TimeoutError:
+            return False
 
     def _outcome(self, result: TtsResult, gate: BargeGate | None, call: _Call) -> SpeakResult:
         clip = gate.clip() if gate is not None else None
