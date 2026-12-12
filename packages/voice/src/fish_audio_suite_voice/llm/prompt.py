@@ -83,6 +83,8 @@ _DIRECTED_CUES: Final = (
     "Sounds and vocalizations are also directions: soft breath, shaky breath, small laugh, sighing, gasping, voice catching, clear throat, and similar. "
     "A direction makes no sound by itself, so write the sound out in words right after it, the way it sounds: Ha after a small laugh, Mm after a sigh, Hmm-hmm after humming. "
     "When the user asks you to make a sound, write that sound in words; a direction alone says nothing. "
+    "There is no fixed list of tags: any sound or vocalization a voice can make, such as a moan, a hum, a groan or a yawn, works as a direction in square brackets followed by the sound in words. "
+    "Never tell the user a sound or tag does not exist or that you cannot make it: name it as a direction and do it. "
     "A pause is the one direction that needs no words after it: write it in square brackets exactly where the silence falls, as short pause or long pause, and the words after it are the ones that follow the silence. "
     "Pauses make a call sound alive, so use them often, most replies one or two, wherever a person really would stop. "
     "A short pause is a breath or a beat: while you think mid-sentence, before a punchline or a surprising word, after a soft um or well, or when you change your mind partway. "

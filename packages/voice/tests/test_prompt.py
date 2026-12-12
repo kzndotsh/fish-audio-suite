@@ -55,6 +55,12 @@ def test_the_directed_prompt_asks_for_pauses_as_directions_and_never_a_break_tag
     assert never.startswith("Never write <break>")
 
 
+def test_the_directed_prompt_says_any_sound_is_a_direction() -> None:
+    # A model once told the user there was no moan tag; drama-3 takes any sound as a direction.
+    assert "There is no fixed list of tags" in DIRECTED_SYSTEM_PROMPT
+    assert "Never tell the user a sound or tag does not exist" in DIRECTED_SYSTEM_PROMPT
+
+
 def test_the_directed_prompt_asks_for_short_directions() -> None:
     # The voice starts only once the first sentence, its direction included, is written.
     rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("Write directions"))
