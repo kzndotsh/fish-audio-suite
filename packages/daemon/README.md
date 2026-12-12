@@ -39,7 +39,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `POST` | `/v1/listen` | `session?`, `timeout_s?` | `{"text", "duration_s"}`, or `{"text": null}` for nothing heard. `{"text": null, "muted": true}` at once when muted |
 | `POST` | `/v1/converse` | `text`, `session?`, `listen?` (default true), `timeout_s?` | `{"speak": ..., "listen": ...}`. After a barge-in the listen starts from the speech that interrupted. `listen` is null when it was off, or the speech was stopped or failed |
 | `POST` | `/v1/stop` | | Ends the speech or listen in progress, and a toggle listen. An always-on loop stays armed |
-| `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, a toggle `arm` is disarmed, `listen` returns null at once, the always-on loop pauses. Speech is not affected |
+| `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, a toggle `arm` is disarmed, `listen` returns null at once, the always-on loop pauses. For now, muting while another session is waiting to speak can also cancel that queued speech, because the engine's stop ends every pending call |
 | `POST` | `/v1/voice` | `voice_id` | The voice in effect |
 | `POST` | `/v1/floor` | `session` | The floor holder |
 | `POST` | `/v1/arm`, `/v1/disarm` | `timeout_s?` (arm, toggle mode) | See below |
