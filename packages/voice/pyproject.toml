@@ -32,6 +32,9 @@ dependencies = [
     "loguru>=0.7.3",
     # The realtime speech-to-text socket speaks MessagePack. The Fish SDK needs it too.
     "ormsgpack>=1.13.1",
+    # A TTSConfig the SDK refuses raises pydantic's ValidationError (tts.turn). The SDK
+    # needs it too.
+    "pydantic>=2",
 ]
 
 [project.optional-dependencies]

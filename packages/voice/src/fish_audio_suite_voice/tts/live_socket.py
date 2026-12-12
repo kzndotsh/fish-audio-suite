@@ -37,7 +37,7 @@ from fish_audio_suite_voice.logutil.meta import ws_event_view
 from fish_audio_suite_voice.session.cancel import reap
 from fish_audio_suite_voice.tts.websocket import TurnSpec
 
-__all__ = ["FishLink", "LiveSocket", "socket_key", "start_request"]
+__all__ = ["FishBusyError", "FishLink", "LiveSocket", "socket_key", "start_request"]
 
 _LIVE_PATH: Final = "/v1/tts/live"
 _OPEN_TIMEOUT_S: Final = 10.0
@@ -50,6 +50,14 @@ _MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
 _ERROR_EVENT: Final = "WebSocket stream failed: {}"
 _FINISH_ERROR: Final = "WebSocket stream ended with error"
 _DROPPED: Final = "WebSocket disconnected unexpectedly"
+
+
+class FishBusyError(WebSocketError):
+    """Fish refused the session because the account is at its concurrency limit.
+
+    Raised for an ``error`` event that carries ``max_concurrency``. The session can be
+    sent again once another one ends.
+    """
 
 
 def start_request(spec: TurnSpec) -> dict[str, Any]:
@@ -545,7 +553,15 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             # Anything else Fish sends is logged, with any bytes as their length.
             debug("fish.ws {}", ws_event_view(message))
             if event == "error":
-                raise WebSocketError(_ERROR_EVENT.format(message.get("error")))
+                raise _error_event(message)
     finally:
         if recv is not None:
             _drop_recv(recv)
+
+
+def _error_event(message: dict[Any, Any]) -> WebSocketError:
+    """Return the error for Fish's ``error`` event, a busy error when it names the ceiling."""
+    text = _ERROR_EVENT.format(message.get("error"))
+    if message.get("max_concurrency") is not None:
+        return FishBusyError(text)
+    return WebSocketError(text)

@@ -23,6 +23,7 @@ from websockets.http11 import Request, Response
 from wire_helpers import RecordingSink, make_run
 
 from fish_audio_suite_voice.tts.live_socket import (
+    FishBusyError,
     FishLink,
     LiveSocket,
     _Conn,  # pyright: ignore[reportPrivateUsage]
@@ -90,6 +91,10 @@ class FakeFish:
         how = self.fail.get(index)
         if how == "error":
             await ws.send(ormsgpack.packb({"event": "error", "error": "Reference not found"}))
+            return
+        if how == "busy":
+            busy = {"event": "error", "error": "Concurrency limit exceeded", "max_concurrency": 8}
+            await ws.send(ormsgpack.packb(busy))
             return
         await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
         reason = "error" if how == "finish-error" else "stop"
@@ -192,6 +197,7 @@ def test_without_a_link_the_socket_closes_after_the_turn(
     [
         ("error", "WebSocket stream failed: Reference not found"),
         ("finish-error", "WebSocket stream ended with error"),
+        ("busy", "WebSocket stream failed: Concurrency limit exceeded"),
     ],
 )
 def test_a_failed_session_raises_as_the_sdk_does_and_is_not_kept(
@@ -205,6 +211,8 @@ def test_a_failed_session_raises_as_the_sdk_does_and_is_not_kept(
         with pytest.raises(WebSocketError) as raised:
             await _turn(socket, "Hello.")
         assert str(raised.value) == message
+        # Only a refusal that names the account's ceiling is a busy error.
+        assert isinstance(raised.value, FishBusyError) == (how == "busy")
         await socket.close()  # what the turn does after a failed attempt
         audio = await _turn(LiveSocket({}, link), "Again.")
         await link.aclose()

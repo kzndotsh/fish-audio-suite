@@ -416,6 +416,7 @@ dependencies = [
     { name = "loguru" },
     { name = "numpy" },
     { name = "ormsgpack" },
+    { name = "pydantic" },
     { name = "websockets" },
 ]
 
@@ -454,6 +455,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.0" },
     { name = "openrouter", marker = "extra == 'cli'", specifier = ">=1.2" },
     { name = "ormsgpack", specifier = ">=1.13.1" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pysilero-vad", marker = "extra == 'silero'", specifier = ">=3.4.1" },
     { name = "pywebrtc-audio", marker = "extra == 'aec'", specifier = ">=0.2" },
     { name = "pywebrtc-audio", marker = "extra == 'cli'", specifier = ">=0.2" },

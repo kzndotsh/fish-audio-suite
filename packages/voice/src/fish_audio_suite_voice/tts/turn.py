@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 import httpx
-from fishaudio.exceptions import APIError, ValidationError, WebSocketError
+from fishaudio.exceptions import APIError, WebSocketError
+from pydantic import ValidationError
 
 from fish_audio_suite_kit import (
     FISH_RETRY_ATTEMPTS,
@@ -33,7 +34,7 @@ from fish_audio_suite_voice.session.cancel import (
     is_own_cancel,
 )
 from fish_audio_suite_voice.session.pause import Retry, fish_retries
-from fish_audio_suite_voice.tts.live_socket import FishLink, LiveSocket
+from fish_audio_suite_voice.tts.live_socket import FishBusyError, FishLink, LiveSocket
 from fish_audio_suite_voice.tts.playback import PlaybackSink
 from fish_audio_suite_voice.tts.text import WholeText
 from fish_audio_suite_voice.tts.websocket import (
@@ -414,7 +415,11 @@ def _classify_fish_exc(exc: BaseException) -> tuple[bool, int | None, str, float
         retry_after = retry_after_s(exc.headers)
         return should_retry_fish_status(exc.status), exc.status, exc.message, retry_after
     if isinstance(exc, ValidationError):
+        # A TTSConfig value the SDK refuses before any request. The SDK's own
+        # ValidationError is never raised.
         return False, 400, str(exc), None
+    if isinstance(exc, FishBusyError):
+        return True, None, str(exc), None
     if isinstance(exc, WebSocketError):
         message = str(exc)
         refused = message.startswith(_FISH_ERROR_EVENT) and "concurren" not in message.lower()
