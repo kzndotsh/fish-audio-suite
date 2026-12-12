@@ -88,7 +88,8 @@ def test_a_query_string_does_not_change_the_route(running: Running) -> None:
 
 
 def test_bad_json_is_a_400(running: Running) -> None:
-    for payload in (b"{not json", b"\xff\xfe", b"[1, 2]", b'"text"', b"null"):
+    deep = b"[" * 100_000  # past the parser's recursion limit
+    for payload in (b"{not json", b"\xff\xfe", b"[1, 2]", b'"text"', b"null", deep):
         status, body, _ = running.raw("POST", "/v1/speak", payload)
         assert (status, body["error"]) == (400, "bad_json"), payload
 

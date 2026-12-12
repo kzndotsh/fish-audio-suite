@@ -186,7 +186,7 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         try:
             body = json.loads(self.rfile.read(length))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):  # RecursionError: nested past the parser's limit
             self._fail(400, "bad_json", "the body is not valid JSON")
             return None
         if not isinstance(body, dict):
