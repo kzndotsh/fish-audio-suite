@@ -353,6 +353,28 @@ class DaemonService:
             self._spoke.discard(cleaned)
         return spoke
 
+    def _speak_noted(self, text: str, caller: str | None, session: str | None) -> Result:
+        """Speak for a session noted as having spoken, and forget the note if nothing was heard.
+
+        The note is taken before the speech starts, so a final speech that arrives while it
+        plays is still skipped; a speech that fails or plays nothing does not count.
+        """
+        try:
+            done = self._speak(text, caller)
+        except ServiceError:
+            self._forget_spoke(session)
+            raise
+        if not done["heard"]:
+            self._forget_spoke(session)
+        return done
+
+    def _forget_spoke(self, session: str | None) -> None:
+        cleaned = self._session(session)
+        if cleaned is None:
+            return
+        with self._cond:
+            self._spoke.discard(cleaned)
+
     def speak(
         self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
     ) -> Result:
@@ -392,15 +414,21 @@ class DaemonService:
             return {**done, "skipped": True}
         if not final:
             self._note_spoke(session)
+
+        def speak(text: str, caller: str | None) -> Result:
+            if final:
+                return self._speak(text, caller)
+            return self._speak_noted(text, caller, session)
+
         if wait:
             with self._foreground_call(session) as caller:
-                return self._speak(text, caller)
+                return speak(text, caller)
         context = self._foreground_call(session)
         caller = context.__enter__()
 
         def background() -> None:
             try:
-                self._speak(text, caller)
+                speak(text, caller)
             except ServiceError as e:
                 _log.warning("background speech failed: %s", e)
             finally:
@@ -470,7 +498,7 @@ class DaemonService:
             raise ServiceError(400, "bad_request", "text must not be blank")
         self._note_spoke(session)
         with self._foreground_call(session) as caller:
-            spoken = self._speak(text, caller)
+            spoken = self._speak_noted(text, caller, session)
             heard = None
             if listen and spoken["interrupted_by"] != "stop" and spoken["error"] is None:
                 heard = self._listen(timeout_s)

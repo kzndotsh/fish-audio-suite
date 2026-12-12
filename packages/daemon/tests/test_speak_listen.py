@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from typing import Any
 
@@ -271,3 +272,37 @@ def test_final_must_be_a_flag(running: Running) -> None:
     status, body = running.post("/v1/speak", {"text": "Hi", "final": "yes"})
     assert status == 400
     assert "final" in body["message"]
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        SpeakResult(False, "", error="Fish refused the request"),
+        OSError("no speaker"),
+    ],
+)
+def test_a_speech_that_nobody_heard_does_not_skip_the_final_speech(
+    running: Running, outcome: SpeakResult | Exception
+) -> None:
+    running.engine.spoken.put(outcome)
+    with contextlib.suppress(DaemonError):
+        running.client.speak("Looking.", session="repo-a")
+    result = running.client.speak("Here it is.", session="repo-a", final=True)
+    assert "skipped" not in result
+    assert running.engine.speak_calls[-1] == "Here it is."
+
+
+def test_a_converse_whose_speech_failed_does_not_skip_the_final_speech(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "", error="Fish refused the request"))
+    running.client.converse("Which file?", session="repo-a")
+    result = running.client.speak("Here it is.", session="repo-a", final=True)
+    assert "skipped" not in result
+
+
+def test_a_background_speech_that_failed_does_not_skip_the_final_speech(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "", error="Fish refused the request"))
+    running.client.speak("Looking.", session="repo-a", wait=False)
+    eventually(lambda: running.daemon.service.status()["state"] == "idle")
+    eventually(lambda: "repo-a" not in running.daemon.service._spoke)  # pyright: ignore[reportPrivateUsage]
+    result = running.client.speak("Here it is.", session="repo-a", final=True)
+    assert "skipped" not in result
