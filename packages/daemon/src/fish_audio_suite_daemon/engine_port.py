@@ -1,0 +1,56 @@
+"""The slice of ``VoiceEngine`` the daemon uses, as a Protocol, so a test can inject a fake."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Literal, Protocol
+
+from fish_audio_suite_voice import SpeakResult, Utterance
+from fish_audio_suite_voice.session.events import Event
+
+__all__ = ["EnginePort"]
+
+
+class EnginePort(Protocol):
+    """What the daemon needs from a voice engine.
+
+    Notes
+    -----
+    ``fish_audio_suite_voice.VoiceEngine`` satisfies it. ``listen`` and ``speak`` block and are
+    serialized by the engine. ``stop`` may be called from any thread. ``listen`` raises
+    ``RecognitionError`` when recognising recorded speech failed.
+    """
+
+    @property
+    def state(self) -> Literal["idle", "listening", "speaking"]:
+        """What the engine is doing now."""
+        ...
+
+    @property
+    def voice_id(self) -> str:
+        """The Fish voice replies are spoken in."""
+        ...
+
+    def set_voice(self, voice_id: str) -> None:
+        """Speak in another voice from the next ``speak`` on."""
+        ...
+
+    def subscribe(self, callback: Callable[[Event], None]) -> Callable[[], None]:
+        """Send the engine's events to ``callback``. Call the result to stop."""
+        ...
+
+    def listen(self, timeout_s: float | None = None) -> Utterance | None:
+        """Wait for one utterance, or None on a timeout, a stop or dropped words."""
+        ...
+
+    def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
+        """Speak ``text`` and wait until it is over."""
+        ...
+
+    def stop(self) -> None:
+        """End the speech or the listen in progress."""
+        ...
+
+    def close(self) -> None:
+        """Release the mic and the recogniser."""
+        ...
