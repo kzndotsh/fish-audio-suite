@@ -64,7 +64,7 @@ audit:
     uv export --frozen --all-packages --no-emit-workspace --extra cli --group dev --group test --output-file "${TMPDIR:-/tmp}/fish-audit-requirements.txt"
     uvx pip-audit==2.10.1 --requirement "${TMPDIR:-/tmp}/fish-audit-requirements.txt" --disable-pip --progress-spinner off
 
-# Build the three wheels and check their metadata and the data files they ship.
+# Build the four wheels and check their metadata and the data files they ship.
 build:
     uv build --all --clear --out-dir dist
     uvx twine check --strict dist/*

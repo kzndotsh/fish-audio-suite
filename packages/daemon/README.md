@@ -24,9 +24,9 @@ The daemon binds `127.0.0.1` on a free port and writes `daemon.json` (`protocol`
 | `$XDG_RUNTIME_DIR` is set | `$XDG_RUNTIME_DIR/fish-voice/` |
 | otherwise | `$XDG_STATE_HOME/fish-voice/`, or `~/.local/state/fish-voice/` (`%LOCALAPPDATA%\fish-voice` on Windows) |
 
-The daemon refuses a folder that another user owns or that is a symbolic link, and `DaemonClient.from_state` also refuses one other users can open (`unsafe_state`). The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
+The daemon and `start` refuse a folder that another user owns or that is a symbolic link, and `stop` and `DaemonClient.from_state` also refuse one other users can open (`unsafe_state`). The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
 
-Every request needs `Authorization: Bearer <token>`, compared in constant time. A request that carries an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, is refused with 403 before the token is looked at, which keeps browsers and DNS-rebinding pages out. Bodies are limited to 1 MiB (413). Unknown routes are 404, a wrong method 405, bad JSON or a bad field 400.
+Every request needs `Authorization: Bearer <token>`, compared in constant time. A request that carries an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, is refused with 403 before the token is looked at, which keeps browsers and DNS-rebinding pages out. Bodies are limited to 1 MiB (413). Unknown routes are 404, a wrong method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`) 405, bad JSON or a bad field 400; other verbs, such as `HEAD`, are 501.
 
 ## HTTP API
 
@@ -52,7 +52,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 
 **Errors from Fish.** A `RecognitionError` is a 502 with `error: "recognition_failed"` and `fatal: false` (the network, a Fish outage: listen again). A refused API key is also a 502, with `error: "fish_key_rejected"` and `fatal: true`: fix the key first. 502 is used for both, so a 401 only ever means the daemon's own token. No audio device or PortAudio is a 503 `audio_unavailable`. In the background loop these arrive as `error` events; a fatal one ends the loop, and the always-on loop retries a `recognition_failed` after 1 s, doubling the wait up to 30 s while failures repeat.
 
-**Events.** `GET /v1/events` sends `event: <type>` and `data: <json>` frames, starting with `hello`, and a `: keepalive` comment every 15 s. Every event has `type`, `seq` and `at` (epoch seconds):
+**Events.** `GET /v1/events` sends `event: <type>` and `data: <json>` frames, starting with `hello`, and a `: keepalive` comment every 15 s. Every event has `type`, `seq` and `at` (epoch seconds), except two that belong to one client rather than to the daemon's sequence: `hello` has neither `seq` nor `at`, and `overflow` has no `seq`:
 
 | `type` | Fields |
 | --- | --- |

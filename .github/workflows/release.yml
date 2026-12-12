@@ -1,6 +1,6 @@
 name: Release
-# Publishes the three wheels to PyPI when a v* tag is pushed.
-# The tag must equal the version in all three packages, or the build fails.
+# Publishes the four wheels to PyPI when a v* tag is pushed.
+# The tag must equal the version in all four packages, or the build fails.
 # Three jobs keep the powers apart: test and build can only read the repo, and
 # only publish holds the PyPI trusted-publishing token and the attestation rights.
 # Publishing is inert until the repo variable PYPI_PUBLISH is "true" and a PyPI
@@ -83,7 +83,7 @@ jobs:
       - name: Check wheel contents
         run: python3 scripts/check_wheels.py dist
       - name: Generate the SBOM
-        # A runtime-only CycloneDX SBOM: the three packages, their dependencies and
+        # A runtime-only CycloneDX SBOM: the four packages, their dependencies and
         # the voice extras, without the dev and test tools. It stays out of dist/
         # so twine and PyPI never see it.
         run: |

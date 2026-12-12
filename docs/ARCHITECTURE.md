@@ -47,25 +47,29 @@ Each package has `py.typed` and a curated `__init__.py`. The names in a package 
 
 ## 2. High-level system diagram
 
-Two independent programs sit on one shared library. Neither program talks to the other. The daemon sits on top of voice: it drives one `VoiceEngine` for many Claude Code sessions over local HTTP.
+Three programs sit on one shared library. The proxy and `fish-voice` never talk to each other. The daemon sits on top of voice: it drives one `VoiceEngine` for many Claude Code sessions over local HTTP.
 
 ```mermaid
 flowchart TB
     client["OpenAI-style client<br/>Open WebUI · SillyTavern · SDKs"]
+    sessions["Claude Code sessions"]
     mic(["microphone"])
     speakers(["speakers"])
     subgraph suite["fish-audio-suite"]
         direction TB
         proxy["<b>proxy</b><br/>FastAPI + uvicorn<br/>127.0.0.1:8849"]
         voice["<b>voice</b><br/>FishSpeaker library<br/>+ fish-voice CLI"]
+        daemon["<b>daemon</b><br/>one VoiceEngine<br/>127.0.0.1, free port"]
         kit["<b>kit</b><br/>text rules · defaults<br/>errors · captions"]
         proxy -. imports .-> kit
         voice -. imports .-> kit
+        daemon -. imports .-> voice
     end
     fish["Fish Audio<br/>TTS + ASR"]
     llm["LLM<br/>OpenRouter · OpenAI-compatible · Ollama"]
 
     client -- "HTTP /v1/audio/*" --> proxy
+    sessions -- "HTTP /v1/* + SSE" --> daemon
     mic --> voice
     voice --> speakers
     proxy -- "REST" --> fish
