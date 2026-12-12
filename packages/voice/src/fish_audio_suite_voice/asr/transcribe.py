@@ -161,9 +161,11 @@ async def fish_asr(
     base : str
         Fish origin without a trailing slash.
     language : str, optional
-        Hint, reduced to its ISO 639-1 code (``en-US`` is sent as ``en``).
-        Empty, or a value with no such code, omits the field so Fish detects
-        the language. Fish may still return ``zh`` on noise.
+        Hint, reduced to its primary code (``en-US`` is sent as ``en``). For
+        ``transcribe-2-pro`` a three-letter code (``yue``) or an English name
+        (``English``) is sent too; other models get two-letter codes only.
+        Empty, or a value the model does not take, omits the field so Fish
+        detects the language. Fish may still return ``zh`` on noise.
     model : str, optional
         Fish ASR model id. Empty uses the ``SuiteDefaults`` model.
     extra_headers : dict or None, optional

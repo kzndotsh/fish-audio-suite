@@ -482,11 +482,12 @@ def fish_asr_request(
     -------
     FishAsrRequest
         Timestamps are asked for when the reply format is ``verbose_json``,
-        ``srt`` or ``vtt``, or any granularity is set. ``transcribe-2-pro`` gets
-        the language as written (a code, a locale or an English name); other
-        models get its ISO 639-1 code (``en-US`` becomes ``en``). It is left out
-        when neither the client nor ``FISH_ASR_LANGUAGE`` gives one the model
-        takes, and Fish then detects it. The pro-model fields are sent only to
+        ``srt`` or ``vtt``, or any granularity is set. A locale is sent
+        as its primary code (``en-US`` becomes ``en``). ``transcribe-2-pro`` also
+        gets a three-letter code (``yue``) or an English name (``English``);
+        other models get two-letter codes only. A client hint the model does not
+        take falls back to ``FISH_ASR_LANGUAGE``; with neither, the field is left
+        out and Fish detects the language. The pro-model fields are sent only to
         ``FISH_ASR_MODEL_IDS``, and dropping them for a custom model is logged.
 
     Notes
