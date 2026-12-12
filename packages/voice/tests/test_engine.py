@@ -13,7 +13,13 @@ from session_fakes import make_config
 from voice_fakes import FakeGate, ScriptedMic, make_result
 
 from fish_audio_suite_kit import FishAuthError, FishHttpError
-from fish_audio_suite_voice import RecognitionError, SpeakResult, Utterance, VoiceEngine
+from fish_audio_suite_voice import (
+    CallHandle,
+    RecognitionError,
+    SpeakResult,
+    Utterance,
+    VoiceEngine,
+)
 from fish_audio_suite_voice import engine as engine_module
 from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
 from fish_audio_suite_voice.session.events import (
@@ -543,11 +549,11 @@ def test_play_skips_a_sink_that_does_not_take_pcm(monkeypatch: pytest.MonkeyPatc
 def test_play_gives_up_when_the_engine_stays_busy(monkeypatch: pytest.MonkeyPatch) -> None:
     sink = _RecordingSink()
     engine, _ = _play_engine(monkeypatch, sink)
-    engine._busy.acquire()
+    engine._running = True  # pyright: ignore[reportPrivateUsage]
     try:
         assert engine.play(b"\0\0", sample_rate=24_000, wait_s=0.01) is False
     finally:
-        engine._busy.release()
+        engine._running = False  # pyright: ignore[reportPrivateUsage]
     assert sink.calls == []
     assert engine.play(b"\0\0", sample_rate=24_000) is True  # the failed wait left nothing locked
 
@@ -571,6 +577,163 @@ def test_play_closes_the_sink_when_a_write_fails(monkeypatch: pytest.MonkeyPatch
         engine.play(b"\0\0", sample_rate=24_000)
     assert sink.calls[-1] == ("finish", False)
     assert engine.state == "idle"
+
+
+def _hold_speak(
+    monkeypatch: pytest.MonkeyPatch, speaker: FishSpeaker, started: threading.Event
+) -> None:
+    def speak(text: str, sink: Any, **kwargs: Any) -> TtsResult:
+        del sink
+        started.set()
+        assert kwargs["cancel"].wait(timeout=5), "stop never reached the speech"
+        return make_result(text, bytes_played=1, got_audio=True, cancelled=True)
+
+    monkeypatch.setattr(speaker, "speak_shaped", speak)
+
+
+def _wait_registered(engine: VoiceEngine, count: int) -> None:
+    for _ in range(500):
+        if len(engine._calls) == count:  # pyright: ignore[reportPrivateUsage]
+            return
+        threading.Event().wait(0.01)
+    raise AssertionError("the calls never registered")
+
+
+def test_stop_with_a_handle_ends_only_that_call_and_leaves_the_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, _, speaker = _engine(monkeypatch, clip=_wav(), heard=Transcript("hello"))
+    started = threading.Event()
+    _hold_speak(monkeypatch, speaker, started)
+    mine, theirs = CallHandle(), CallHandle()
+    spoke: list[SpeakResult] = []
+    heard: list[Utterance | None] = []
+    speaking = threading.Thread(target=lambda: spoke.append(engine.speak("Hi", call=mine)))
+    speaking.start()
+    assert started.wait(timeout=5)
+    listening = threading.Thread(target=lambda: heard.append(engine.listen(call=theirs)))
+    listening.start()
+    _wait_registered(engine, 2)
+    engine.stop(call=mine)
+    speaking.join(timeout=5)
+    listening.join(timeout=5)
+    assert spoke[0].interrupted_by == "stop"
+    assert heard[0] is not None  # the other caller's queued listen ran
+    assert mine.stopped
+    assert not theirs.stopped
+
+
+def test_a_stopped_handle_ends_the_next_call_given_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, recorder, _ = _engine(monkeypatch, clip=_wav(), heard=Transcript("hello"))
+    handle = CallHandle()
+    engine.stop(call=handle)  # before any call used it
+    assert engine.listen(call=handle) is None
+    assert recorder.calls[0]["stop"].is_set()
+    assert engine.listen() is not None  # a call without it is untouched
+
+
+def test_play_takes_a_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+    handle = CallHandle()
+    engine.stop(call=handle)
+    assert engine.play(b"\0\0", sample_rate=24_000, call=handle) is False
+    assert engine.play(b"\0\0", sample_rate=24_000, call=CallHandle()) is True
+
+
+def _barge_in_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[VoiceEngine, list[Any]]:
+    engine, recorder, speaker = _engine(
+        monkeypatch,
+        clip=_wav(),
+        heard=Transcript("wait stop"),
+        gate=FakeGate(b"\x01\x00" * 480, resume_at=77),
+    )
+    _speak_with(
+        monkeypatch, speaker, make_result("Hi", bytes_played=1, got_audio=True, cancelled=True), []
+    )
+    return engine, recorder.calls
+
+
+def test_then_listen_keeps_the_engine_for_the_listen_that_follows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, calls = _barge_in_engine(monkeypatch)
+    handle = CallHandle()
+    result = engine.speak("Hello there", call=handle, then_listen=True)
+    assert result.interrupted_by == "barge_in"
+    rival: list[SpeakResult] = []
+    thread = threading.Thread(target=lambda: rival.append(engine.speak("Another session")))
+    thread.start()
+    threading.Event().wait(0.1)
+    assert rival == []  # kept out while the hold is on
+    said = engine.listen(call=handle)
+    thread.join(timeout=5)
+    assert said is not None
+    assert said.over_reply  # it started from the words that cut the speech off
+    assert calls[0]["carried"] is not None
+    assert len(rival) == 1
+
+
+def test_a_hold_ends_with_a_stop_of_its_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _barge_in_engine(monkeypatch)
+    handle = CallHandle()
+    engine.speak("Hello there", call=handle, then_listen=True)
+    engine.stop(call=handle)
+    assert engine.speak("Another session").interrupted_by == "barge_in"  # not blocked
+
+
+def test_a_stop_of_everything_releases_the_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _barge_in_engine(monkeypatch)
+    handle = CallHandle()
+    engine.speak("Hello there", call=handle, then_listen=True)
+    engine.stop()
+    assert handle.stopped
+    assert engine.speak("Another session").interrupted_by == "barge_in"  # not blocked
+
+
+def test_a_hold_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _barge_in_engine(monkeypatch)
+    monkeypatch.setattr(engine_module, "_HOLD_S", 0.05)
+    engine.speak("Hello there", call=CallHandle(), then_listen=True)
+    assert engine.speak("Another session") is not None  # waits out the hold, then runs
+
+
+def test_a_play_gives_up_while_the_engine_is_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _barge_in_engine(monkeypatch)
+    engine.speak("Hello there", call=CallHandle(), then_listen=True)
+    assert engine.play(b"\0\0", sample_rate=24_000, wait_s=0.02) is False
+
+
+def test_then_listen_needs_a_handle(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, _ = _engine(monkeypatch)
+    with pytest.raises(ValueError, match="handle"):
+        engine.speak("Hello", then_listen=True)
+
+
+def test_closing_while_a_call_waits_for_its_turn_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    started = threading.Event()
+    _hold_speak(monkeypatch, speaker, started)
+    errors: list[BaseException] = []
+
+    def listen() -> None:
+        try:
+            engine.listen()
+        except RuntimeError as e:
+            errors.append(e)
+
+    speaking = threading.Thread(target=lambda: engine.speak("Hi"))
+    speaking.start()
+    assert started.wait(timeout=5)
+    waiting = threading.Thread(target=listen)
+    waiting.start()
+    _wait_registered(engine, 2)
+    engine.close()
+    speaking.join(timeout=5)
+    waiting.join(timeout=5)
+    assert len(errors) == 1
 
 
 def test_play_closes_the_sink_when_it_fails_to_start(monkeypatch: pytest.MonkeyPatch) -> None:

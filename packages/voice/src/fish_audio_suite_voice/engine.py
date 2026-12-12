@@ -14,6 +14,7 @@ import contextlib
 import io
 import math
 import threading
+import time
 import wave
 from collections.abc import Callable, Generator, Iterable
 from contextlib import ExitStack
@@ -48,6 +49,7 @@ from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.websocket import TtsResult
 
 __all__ = [
+    "CallHandle",
     "EngineState",
     "FishTranscriber",
     "RecognitionError",
@@ -70,6 +72,8 @@ recogniser can replace the batch one behind this seam.
 """
 
 _BARGE_JOIN_S: Final = 1.0
+_HOLD_S: Final = 10.0
+"""How long a barge-in keeps the engine for its caller's next ``listen`` before others may use it."""
 _WAV_HEADER_BYTES: Final = 44
 
 
@@ -243,12 +247,46 @@ class FishTranscriber:
         loop.close()
 
 
+class CallHandle:
+    """A name for one ``listen``, ``speak`` or ``play``, or a short run of them, to stop on its own.
+
+    Pass the same handle to the calls that belong together (a ``speak`` and the ``listen`` for
+    the answer) and ``VoiceEngine.stop(call=handle)`` ends only those, so one caller's stop does
+    not cancel what another caller has queued.
+
+    Notes
+    -----
+    A handle that has been stopped stays stopped: a call given it afterwards ends at once, as a
+    ``stop`` would end it. Make a new handle for each unit of work. Handles are cheap, hold no
+    resources, and need no cleanup.
+    """
+
+    __slots__ = ("_stopped",)
+
+    def __init__(self) -> None:
+        self._stopped = threading.Event()
+
+    @property
+    def stopped(self) -> bool:
+        """Whether ``VoiceEngine.stop`` was called for this handle."""
+        return self._stopped.is_set()
+
+
 @dataclass(slots=True, eq=False)
 class _Call:
     """One ``listen`` or ``speak`` from the moment it is called until it returns."""
 
+    handle: CallHandle | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     stopped: bool = False
+
+
+@dataclass(slots=True, eq=False)
+class _Hold:
+    """The engine kept for the next call of ``handle``, after a barge-in, until ``until``."""
+
+    handle: CallHandle
+    until: float
 
 
 def _clip_seconds(wav: bytes) -> float:
@@ -281,7 +319,9 @@ class VoiceEngine:
     Notes
     -----
     ``listen`` and ``speak`` are serialized: a second call waits for the first. ``stop`` is the
-    exception, and may be called from any thread at any time. Events go to the process-wide
+    exception, and may be called from any thread at any time. Each of ``listen``, ``speak`` and
+    ``play`` takes an optional ``CallHandle``, so ``stop(call=...)`` ends one caller's calls
+    and leaves the others queued. Events go to the process-wide
     ``session.events.EVENTS`` bus as in the duplex loop, so one process runs one engine; use
     ``subscribe`` to receive them. The engine is a context manager, and ``close`` releases the
     mic and the speech recogniser.
@@ -318,8 +358,10 @@ class VoiceEngine:
             transcriber = fish
         self._transcribe: Transcriber = transcriber
         self._latency = sink_latency(config.output_latency, full_screen=False)
-        self._busy = threading.Lock()  # one listen or speak at a time
-        self._signal = threading.Lock()  # guards the fields stop() reads, never held long
+        # Guards the fields below and wakes calls waiting for their turn. Never held long.
+        self._signal = threading.Condition(threading.Lock())
+        self._running = False  # a listen, speak or play holds the engine
+        self._hold: _Hold | None = None  # the engine is kept for one handle's next call
         self._state: EngineState = "idle"
         self._calls: set[_Call] = set()  # every listen and speak called and not yet returned
         self._closed = False
@@ -375,23 +417,40 @@ class VoiceEngine:
         """
         return EVENTS.subscribe(callback)
 
-    def stop(self) -> None:
+    def stop(self, *, call: CallHandle | None = None) -> None:
         """End the speech or the listen in progress at once. Safe from any thread.
+
+        Parameters
+        ----------
+        call : CallHandle or None, optional
+            End only the calls given this handle. Every call when None.
 
         Notes
         -----
-        It never waits for the engine's lock. It ends every ``listen`` and ``speak`` that was
-        called before it, the one running and any waiting for it, even one that has not
-        reached the mic or the speaker yet. Does nothing when the engine is idle. A
-        ``listen`` that was stopped returns None, and a ``speak`` returns with
-        ``interrupted_by="stop"``.
+        It never waits for the engine's lock. Without ``call`` it ends every ``listen`` and
+        ``speak`` that was called before it, the one running and any waiting for it, even one
+        that has not reached the mic or the speaker yet. With ``call`` it ends the calls that
+        carry that handle, and marks the handle stopped, so a later call given it ends at once.
+        Either way it also releases the engine kept for a ``speak(then_listen=True)``. Does
+        nothing when the engine is idle. A ``listen`` that was stopped returns None, and a
+        ``speak`` returns with ``interrupted_by="stop"``.
         """
         with self._signal:
-            calls = list(self._calls)
-            for call in calls:
-                call.stopped = True
-        for call in calls:
-            call.cancel.set()
+            if call is None:
+                calls = list(self._calls)
+                if self._hold is not None:
+                    self._hold.handle._stopped.set()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                    self._hold = None
+            else:
+                call._stopped.set()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                calls = [c for c in self._calls if c.handle is call]
+                if self._hold is not None and self._hold.handle is call:
+                    self._hold = None
+            for ended in calls:
+                ended.stopped = True
+            self._signal.notify_all()
+        for ended in calls:
+            ended.cancel.set()
 
     def close(self) -> None:
         """Stop what is running and release the mic (if the engine opened it) and the recogniser.
@@ -401,40 +460,81 @@ class VoiceEngine:
         Calling it twice is harmless. Afterwards ``listen`` and ``speak`` raise ``RuntimeError``.
         """
         with self._signal:
+            first = not self._closed
             self._closed = True
         self.stop()
-        with self._busy:
-            self._stack.close()
+        if not first:
+            return
+        with self._signal:
+            self._signal.wait_for(lambda: not self._running)
+            self._running = True  # nothing is admitted while the mic and recogniser close
+        self._stack.close()
+
+    def _hold_for(self, handle: CallHandle | None) -> tuple[bool, bool, float | None]:
+        """Say whether the engine is kept, whether for ``handle``, and when that ends.
+
+        Expires a hold that ran out. Holds ``_signal``.
+        """
+        hold = self._hold
+        if hold is not None and time.monotonic() >= hold.until:
+            self._hold = hold = None
+        if hold is None:
+            return False, False, None
+        return True, handle is not None and hold.handle is handle, hold.until
+
+    def _wait_turn(self, call: _Call, wait_s: float | None) -> None:
+        # Admitted when nothing runs and the engine is not kept for another handle's listen.
+        deadline = None if wait_s is None else time.monotonic() + wait_s
+        with self._signal:
+            while True:
+                if self._closed:  # also: closed while this call waited
+                    raise RuntimeError("the voice engine is closed")
+                kept, mine, until = self._hold_for(call.handle)
+                if not self._running and (not kept or mine):
+                    if mine:
+                        self._hold = None
+                    self._running = True
+                    return
+                limits = [] if until is None else [until]
+                if deadline is not None:
+                    limits.append(deadline)
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
+                    raise TimeoutError("the voice engine is busy")
+                self._signal.wait(max(0.0, min(limits) - now) if limits else None)
 
     @contextlib.contextmanager
-    def _turn(self, state: EngineState, wait_s: float | None = None) -> Generator[_Call]:
-        # The call is registered before it waits for the lock, so a stop() that comes while it
+    def _turn(
+        self, state: EngineState, wait_s: float | None = None, handle: CallHandle | None = None
+    ) -> Generator[_Call]:
+        # The call is registered before it waits for its turn, so a stop() that comes while it
         # waits, or before it has set anything up, still reaches it. ``wait_s`` bounds the wait.
-        call = _Call()
+        call = _Call(handle=handle)
         with self._signal:
             if self._closed:
                 raise RuntimeError("the voice engine is closed")
+            if handle is not None and handle.stopped:
+                call.stopped = True
+                call.cancel.set()
             self._calls.add(call)
         try:
-            if not self._busy.acquire(timeout=-1 if wait_s is None else wait_s):
-                raise TimeoutError("the voice engine is busy")
+            self._wait_turn(call, wait_s)
             try:
-                if self._closed:  # closed while this call waited for the lock
-                    raise RuntimeError("the voice engine is closed")
                 with self._signal:
                     self._state = state
-                try:
-                    yield call
-                finally:
-                    with self._signal:
-                        self._state = "idle"
+                yield call
             finally:
-                self._busy.release()
+                with self._signal:
+                    self._state = "idle"
+                    self._running = False
+                    self._signal.notify_all()
         finally:
             with self._signal:
                 self._calls.discard(call)
 
-    def listen(self, timeout_s: float | None = None) -> Utterance | None:
+    def listen(
+        self, timeout_s: float | None = None, *, call: CallHandle | None = None
+    ) -> Utterance | None:
         """Wait for the user to say something and return it.
 
         Parameters
@@ -443,6 +543,10 @@ class VoiceEngine:
             Give up if speech has not started after this many seconds (rounded up to whole
             30 ms frames). None waits as long as it takes, until ``stop``. Does not limit an
             utterance once it has started, nor a speech that began over the last reply.
+        call : CallHandle or None, optional
+            Lets ``stop(call=...)`` end this listen alone. A listen given the handle of a
+            ``speak(then_listen=True)`` that was barged in on takes the engine the speech kept
+            for it.
 
         Returns
         -------
@@ -470,8 +574,8 @@ class VoiceEngine:
         """
         if timeout_s is not None and timeout_s < 0:
             raise ValueError("timeout_s must not be negative")
-        with self._turn("listening") as call:
-            return self._listen(call.cancel, timeout_s)
+        with self._turn("listening", handle=call) as turn:
+            return self._listen(turn.cancel, timeout_s)
 
     def _listen(self, cancel: threading.Event, timeout_s: float | None) -> Utterance | None:
         carried, self._carry = self._carry, None
@@ -517,7 +621,14 @@ class VoiceEngine:
             tone=heard.tone,
         )
 
-    def speak(self, text: str | Iterable[str], *, barge_in: bool = True) -> SpeakResult:
+    def speak(
+        self,
+        text: str | Iterable[str],
+        *,
+        barge_in: bool = True,
+        call: CallHandle | None = None,
+        then_listen: bool = False,
+    ) -> SpeakResult:
         """Speak text, or a stream of text pieces, and wait until it is over.
 
         Parameters
@@ -528,6 +639,13 @@ class VoiceEngine:
             as for ``FishSpeaker``.
         barge_in : bool, optional
             Stop when the user talks over the speech. On by default.
+        call : CallHandle or None, optional
+            Lets ``stop(call=...)`` end this speech alone.
+        then_listen : bool, optional
+            The caller will ``listen`` next, with the same ``call``. When the user barges in,
+            the engine is kept for that listen for up to ten seconds, so another caller's
+            ``speak``, ``listen`` or ``play`` cannot come in between and drop the words that
+            cut this speech off. Needs ``call``.
 
         Returns
         -------
@@ -536,6 +654,8 @@ class VoiceEngine:
 
         Raises
         ------
+        ValueError
+            If ``then_listen`` is set without ``call``.
         RuntimeError
             If the engine is closed.
         PortAudioMissingError
@@ -546,14 +666,20 @@ class VoiceEngine:
         Notes
         -----
         A barge-in keeps the speech that caused it, and the next ``listen`` starts from it,
-        unless another ``speak`` comes first, which drops it.
+        unless another ``speak`` comes first, which drops it. ``then_listen`` rules that
+        out for the caller's own listen. The hold ends when that listen starts, when the
+        handle is stopped, or after ten seconds.
         Text that is only narration or punctuation is skipped and counts as completed with
         nothing heard. An iterable is read on a worker thread, so it may block between pieces.
         """
-        with self._turn("speaking") as call:
-            return self._speak(text, call, barge_in=barge_in)
+        if then_listen and call is None:
+            raise ValueError("then_listen needs a call handle for the listen to share")
+        with self._turn("speaking", handle=call) as turn:
+            return self._speak(text, turn, barge_in=barge_in, then_listen=then_listen)
 
-    def _speak(self, text: str | Iterable[str], call: _Call, *, barge_in: bool) -> SpeakResult:
+    def _speak(
+        self, text: str | Iterable[str], call: _Call, *, barge_in: bool, then_listen: bool
+    ) -> SpeakResult:
         config = self._config
         cancel = call.cancel
         # A clip from an earlier barge-in points at mic audio this speech is about to bury.
@@ -603,9 +729,16 @@ class VoiceEngine:
             cancel.set()
             if thread is not None:
                 thread.join(timeout=_BARGE_JOIN_S)
-        return self._outcome(result, gate, call)
+        return self._outcome(result, gate, call, then_listen=then_listen)
 
-    def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = 1.5) -> bool:
+    def play(
+        self,
+        pcm: bytes,
+        *,
+        sample_rate: int,
+        wait_s: float = 1.5,
+        call: CallHandle | None = None,
+    ) -> bool:
         """Play a short sound through the speaker path, which the echo canceller hears.
 
         Parameters
@@ -617,6 +750,8 @@ class VoiceEngine:
         wait_s : float, optional
             How long to wait for a ``listen`` or ``speak`` in progress to end. A sound that
             would play late is not worth playing, so it is dropped after this.
+        call : CallHandle or None, optional
+            Lets ``stop(call=...)`` cut this sound off alone.
 
         Returns
         -------
@@ -644,12 +779,12 @@ class VoiceEngine:
         if wait_s < 0:
             raise ValueError("wait_s must not be negative")
         try:
-            with self._turn("speaking", wait_s) as call:
+            with self._turn("speaking", wait_s, call) as turn:
                 sink = make_sink(
                     self._config.playback,
                     sample_rate=sample_rate,
                     device=self._device,
-                    cancel=call.cancel,
+                    cancel=turn.cancel,
                     aec=self._mic.aec,
                     latency=self._latency,
                 )
@@ -661,19 +796,24 @@ class VoiceEngine:
                     EVENTS.emit(Speaking())
                     sink.write(pcm)
                 finally:
-                    sink.finish(kill=call.cancel.is_set())
+                    sink.finish(kill=turn.cancel.is_set())
                 with self._signal:
-                    return not call.stopped
+                    return not turn.stopped
         except TimeoutError:
             return False
 
-    def _outcome(self, result: TtsResult, gate: BargeGate | None, call: _Call) -> SpeakResult:
+    def _outcome(
+        self, result: TtsResult, gate: BargeGate | None, call: _Call, *, then_listen: bool
+    ) -> SpeakResult:
         clip = gate.clip() if gate is not None else None
         with self._signal:
             stopped = call.stopped
         heard = " ".join(strip_cue_tags(result.spoken_so_far).split())
         if result.cancelled and clip is not None and not stopped:
             self._carry = clip
+            if then_listen and call.handle is not None:
+                with self._signal:  # before the turn ends, so nothing comes in between
+                    self._hold = _Hold(call.handle, time.monotonic() + _HOLD_S)
             return SpeakResult(
                 completed=False, heard=heard, interrupted_by="barge_in", interruption=clip
             )
