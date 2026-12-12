@@ -15,7 +15,7 @@ import io
 import math
 import threading
 import wave
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Final, Literal, Self
@@ -191,16 +191,6 @@ class FishTranscriber:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout=5)
         loop.close()
-
-
-async def _pieces(chunks: Iterable[str], cancel: threading.Event) -> AsyncIterator[str]:
-    """Read a blocking iterable of text without blocking the TTS loop it is spoken on."""
-    iterator = iter(chunks)
-    while not cancel.is_set():
-        piece = await asyncio.to_thread(next, iterator, None)
-        if piece is None:
-            return
-        yield piece
 
 
 @dataclass(slots=True, eq=False)
@@ -536,8 +526,9 @@ class VoiceEngine:
                     prepared, sink, cancel=cancel, on_first_audio=first_audio
                 )
             else:
+                # Handed over as is: the speaker reads a plain iterable on a worker thread.
                 result = self._speaker.speak_stream(
-                    _pieces(text, cancel), sink, cancel=cancel, on_first_audio=first_audio
+                    text, sink, cancel=cancel, on_first_audio=first_audio
                 )
         finally:
             # The barge watch reads the mic until this is set, and the next listen reads it too.
