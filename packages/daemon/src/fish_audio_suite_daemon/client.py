@@ -270,6 +270,22 @@ class DaemonClient:
             body["timeout_s"] = timeout_s
         return self._post("/v1/converse", body, wait=True)
 
+    def play(self, sound: str) -> Json:
+        """Play an earcon through the daemon's speaker.
+
+        Parameters
+        ----------
+        sound : str
+            ``ready``, ``done``, ``attention`` or ``error``.
+
+        Returns
+        -------
+        dict
+            ``accepted``, at once: the sound plays in the background, or is dropped when the
+            daemon is busy speaking or listening.
+        """
+        return self._post("/v1/play", {"sound": sound})
+
     def stop(self) -> Json:
         """Stop the speech or the listen in progress.
 

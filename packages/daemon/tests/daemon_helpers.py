@@ -42,6 +42,8 @@ class FakeEngine:
     spoken: queue.Queue[SpeakResult | Exception] = field(default_factory=queue.Queue)
     listen_calls: list[float | None] = field(default_factory=list)
     speak_calls: list[str] = field(default_factory=list)
+    played: list[tuple[int, int]] = field(default_factory=list)
+    play_error: Exception | None = None
     stops: int = 0
     closed: bool = False
     hold_speech: threading.Event | None = None
@@ -116,6 +118,14 @@ class FakeEngine:
             finally:
                 self._state = "idle"
                 self._end(call)
+
+    def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = 1.5) -> bool:
+        del wait_s
+        self._check_open()
+        if self.play_error is not None:
+            raise self.play_error
+        self.played.append((len(pcm), sample_rate))
+        return True
 
     def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
         del barge_in

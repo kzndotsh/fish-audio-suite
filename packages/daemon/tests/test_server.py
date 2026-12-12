@@ -144,6 +144,9 @@ def test_a_bad_content_length_is_a_400(running: Running) -> None:
         ("/v1/floor", {"session": ""}),
         ("/v1/floor", {"session": "x" * 201}),
         ("/v1/arm", {"timeout_s": -2}),
+        ("/v1/play", {}),
+        ("/v1/play", {"sound": 3}),
+        ("/v1/play", {"sound": "kazoo"}),
     ],
 )
 def test_a_bad_field_is_a_400(running: Running, path: str, body: dict[str, object]) -> None:

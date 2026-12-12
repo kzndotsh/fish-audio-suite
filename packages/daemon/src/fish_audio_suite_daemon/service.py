@@ -12,6 +12,7 @@ from typing import Any, Final
 
 from fish_audio_suite_daemon._version import read_version
 from fish_audio_suite_daemon.config import DaemonConfig
+from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.hub import EventHub
 from fish_audio_suite_daemon.protocol import PROTOCOL, DaemonState
@@ -439,6 +440,38 @@ class DaemonService:
             if listen and spoken["interrupted_by"] != "stop" and spoken["error"] is None:
                 heard = self._listen(timeout_s)
             return {"speak": spoken, "listen": heard}
+
+    def play(self, sound: str) -> Result:
+        """Play an earcon through the engine, so the echo canceller hears it.
+
+        Parameters
+        ----------
+        sound : str
+            One of ``earcons.EARCONS``: ``ready``, ``done``, ``attention`` or ``error``.
+
+        Returns
+        -------
+        dict
+            ``accepted``: True, at once. The sound plays on a worker thread, and is dropped
+            when a speech or a listen keeps the engine busy for more than a moment.
+
+        Raises
+        ------
+        ServiceError
+            400 for a sound the daemon does not have.
+        """
+        if sound not in EARCONS:
+            raise ServiceError(400, "bad_request", f"sound must be one of {', '.join(EARCONS)}")
+        pcm = render(sound)
+
+        def background() -> None:
+            try:
+                self._engine.play(pcm, sample_rate=SAMPLE_RATE)
+            except (OSError, RuntimeError) as e:  # an earcon is never worth an error event
+                _log.warning("could not play the %s earcon: %s", sound, e)
+
+        threading.Thread(target=background, name="daemon-earcon", daemon=True).start()
+        return {"accepted": True}
 
     # -- control -------------------------------------------------------------------------
 
