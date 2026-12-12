@@ -178,6 +178,8 @@ class DaemonService:
         self._streams: dict[tuple[str, str], _Stream] = {}
         self._ended: deque[tuple[str, str]] = deque(maxlen=_REMEMBERED_STREAMS)
         self._mods: dict[str, tuple[str, float]] = {}  # session -> speak mode, expiry
+        self._stream_tickets = 0  # handed to streams as they open
+        self._stream_turn = 0  # the ticket of the stream that may speak now
         self._foreground = 0
         self._listening = 0  # engine.listen calls this service has in flight
         self._worker_listening = False
@@ -550,8 +552,11 @@ class DaemonService:
             raise ServiceError(400, "bad_request", "session and stream must be 1 to 200 characters")
         key = (cleaned, name)
         open_now: _Stream | None = None
+        ticket = 0
         with self._cond:
             current = self._streams.get(key)
+            if current is not None and current.cancelled.is_set():
+                return {"accepted": True, "active": False}  # stopped, not yet retired
             if current is None:
                 if key in self._ended or not text.strip():
                     return {"accepted": True, "active": False}
@@ -559,21 +564,34 @@ class DaemonService:
                     raise ServiceError(429, "too_many_streams", "too many speech streams are open")
                 current = open_now = _Stream(self._stream_idle_s)
                 self._streams[key] = current
+                ticket = self._stream_tickets
+                self._stream_tickets += 1
             if text:
                 current.pieces.put(text)
             if end:
                 current.finish()
         if open_now is not None:
             self._note_spoke(cleaned)
-            self._start_stream(key, open_now)
+            self._start_stream(key, open_now, ticket)
         return {"accepted": True, "active": True}
 
-    def _start_stream(self, key: tuple[str, str], stream: _Stream) -> None:
+    def _start_stream(self, key: tuple[str, str], stream: _Stream, ticket: int) -> None:
+        """Speak a stream on its own thread, after every stream opened before it.
+
+        The engine's lock is not first come, first served, so streams take turns by ticket:
+        the steps of a reply are said in order, and the listen for the words that cut one off
+        runs before the next stream can speak (a speech drops the words a barge-in kept).
+        """
         context = self._foreground_call(key[0])
         caller = context.__enter__()
 
         def background() -> None:
             try:
+                with self._cond:
+                    while self._stream_turn != ticket:
+                        self._cond.wait()
+                if stream.cancelled.is_set():  # stopped while it waited its turn
+                    return
                 spoken = self._speak(stream, caller)
                 self._retire(key, stream)
                 if spoken["interrupted_by"] == "barge_in":
@@ -582,6 +600,9 @@ class DaemonService:
                 _log.warning("streamed speech failed: %s", e)
             finally:
                 self._retire(key, stream)
+                with self._cond:
+                    self._stream_turn += 1
+                    self._cond.notify_all()
                 context.__exit__(None, None, None)
 
         threading.Thread(target=background, name="daemon-speak-stream", daemon=True).start()
