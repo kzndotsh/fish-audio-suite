@@ -1,7 +1,8 @@
 """The conversation pane of the full-screen app: the chat's turns, and the turn in progress.
 
 Between turns it draws the record the session sends (``ChatShown``): one row per turn, the
-user's line and the reply as it is heard, without its cues. While a turn happens it adds the
+user's line and the reply as it is heard, without its cues (with them, styled, when
+``FISH_VOICE_SHOW_CUES`` is on). While a turn happens it adds the
 user's words and the reply as they arrive, and the next record takes their place. With the
 pane focused, a turn can be selected and changed. Each change goes to the session as a
 ``ChatCommand``; the pane redraws only from the record the session sends back.
@@ -9,8 +10,9 @@ pane focused, a turn can be selected and changed. Each change goes to the sessio
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Final, Literal
 
 from textual.binding import Binding, BindingType
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
@@ -40,6 +42,8 @@ __all__ = [
     "Conversation",
     "TurnRow",
     "fade_at",
+    "heard_words",
+    "marked",
 ]
 
 # How long the words so far stay up after the last update with no turn made of them, as
@@ -47,6 +51,11 @@ __all__ = [
 _HEARING_HOLD_S = 3.0
 _CUT = ("…", "dim")  # ends a reply that was cut off
 _UNHEARD = "dim"  # the words of a reply not played yet
+_MARKUP = "italic $text-accent"  # a cue or tag, shown with FISH_VOICE_SHOW_CUES
+# Any <tag> a model writes, such as <break>, which is not a paired tag Fish reads. Fish never
+# gets it (the TTS scrubber drops it), but seeing it shows what the model tried.
+_ANGLE_TAG_RE: Final = re.compile(r"</?[A-Za-z][\w-]{0,30}\s*/?>")
+_WORD_RE: Final = re.compile(r"\S+")
 _KEY = "bold $text-accent"
 _UNDO_HINT = " · z to undo"
 # Messages fade toward the top of the pane, so the newest read clearest: full in the lower
@@ -103,6 +112,98 @@ def _heard_end(words: str, chars: int) -> int:
     while end > 0 and not words[end].isspace():
         end -= 1
     return end
+
+
+def _markup_pieces(text: str) -> list[tuple[str, bool]]:
+    """Split a reply into its words and its markup: cues, paired tags and any other <tag>."""
+    pieces: list[tuple[str, bool]] = []
+    for piece, is_cue in split_cues(printable(text)):
+        if is_cue:
+            pieces.append((piece, True))
+            continue
+        at = 0
+        for tag in _ANGLE_TAG_RE.finditer(piece):
+            if tag.start() > at:
+                pieces.append((piece[at : tag.start()], False))
+            pieces.append((tag.group(), True))
+            at = tag.end()
+        if at < len(piece):
+            pieces.append((piece[at:], False))
+    return pieces
+
+
+def _one_line(text: str) -> str:
+    """Return ``text`` with each line's spaces collapsed, blank lines kept between paragraphs."""
+    return "\n".join(" ".join(line.split()) for line in printable(text).split("\n")).strip()
+
+
+def heard_words(words: str, chars: int) -> int:
+    """Return how many words of a reply have been heard, its tags not counted.
+
+    Parameters
+    ----------
+    words : str
+        The reply as it is heard (``spoken``), on one line.
+    chars : int
+        Characters of it heard so far (``ReplyHeard``).
+
+    Returns
+    -------
+    int
+        The whole words before ``chars``, leaving out any ``<tag>`` ``spoken`` kept.
+
+    Examples
+    --------
+    >>> heard_words("Okay. <break> There it is.", 20)
+    2
+    """
+    head = words[: _heard_end(words, chars)]
+    return sum(1 for word in head.split() if not _ANGLE_TAG_RE.fullmatch(word))
+
+
+def marked(text: str, heard: int | None = None) -> Content:
+    """Return a reply with its cues and tags shown, styled apart from its words.
+
+    Used in place of the words alone when ``FISH_VOICE_SHOW_CUES`` is on.
+
+    Parameters
+    ----------
+    text : str
+        The reply as the model wrote it, cues and all.
+    heard : int or None, optional
+        Words of it heard so far (``heard_words``): the rest, and the cues among them, are
+        dim. None shows it all as heard.
+
+    Returns
+    -------
+    Content
+        The reply, each cue and tag in the accent colour, nothing in it read as markup.
+
+    Examples
+    --------
+    >>> marked("[warm] Hi <break> there.").plain
+    '[warm] Hi <break> there.'
+    >>> [span.style for span in marked("[warm] Hi there.", heard=1).spans]
+    ['italic $text-accent', 'dim']
+    """
+    parts: list[tuple[str, str] | str] = []
+    seen = 0
+    for piece, is_markup in _markup_pieces(_one_line(text)):
+        if is_markup:
+            unheard = heard is not None and seen >= heard
+            parts.append((piece, f"{_MARKUP} {_UNHEARD}" if unheard else _MARKUP))
+            continue
+        cut = len(piece)
+        if heard is not None:
+            for word in _WORD_RE.finditer(piece):
+                if seen >= heard:
+                    cut = word.start()
+                    break
+                seen += 1
+        parts.append(piece[:cut])
+        if cut < len(piece):
+            parts.append((piece[cut:], _UNHEARD))
+    return Content.assemble(*parts)
 
 
 def _settled(text: str) -> str:
@@ -183,8 +284,9 @@ class TurnRow(VerticalGroup):
 
     turn: Turn
 
-    def __init__(self, turn: Turn) -> None:
+    def __init__(self, turn: Turn, *, show_cues: bool = False) -> None:
         self._editing: EditKind | None = None
+        self._show_cues = show_cues
         self._user = Bubble(Content(), side="you")
         self._reply = Bubble(Content(), side="ai")
         self._note = Static(classes="turn-note")
@@ -207,7 +309,8 @@ class TurnRow(VerticalGroup):
         self._reply.display = reply is not None and self._editing != "reply"
         if reply is not None:
             cut = [_CUT] if reply.interrupted else []
-            self._reply.update(Content.assemble(spoken(reply.content), *cut))
+            words = marked(reply.content) if self._show_cues else spoken(reply.content)
+            self._reply.update(Content.assemble(words, *cut))
         notes = [
             note
             for note, on in (
@@ -323,10 +426,12 @@ class Conversation(VerticalScroll):
         send: Callable[[ChatCommand], None],
         hold_mic: Callable[[bool], None],
         editor: str = "vi",
+        show_cues: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._editor_command = editor
+        self._show_cues = show_cues
         self._send = send
         self._hold_mic = hold_mic
         self._editor: TurnEditor | None = None
@@ -336,6 +441,7 @@ class Conversation(VerticalScroll):
         self._user: Bubble | None = None
         self._reply: Bubble | None = None
         self._reply_words = ""
+        self._reply_text = ""  # the reply so far, cues and all, for FISH_VOICE_SHOW_CUES
         # The user stopped the reply's voice: it is shown whole as the model writes on.
         self._voice_stopped = False
         # Characters of the reply heard so far while it plays; None shows it all as heard.
@@ -406,7 +512,7 @@ class Conversation(VerticalScroll):
             if row is not None:
                 row.show(turn)
             else:
-                row = self._rows[turn.id] = TurnRow(turn)
+                row = self._rows[turn.id] = TurnRow(turn, show_cues=self._show_cues)
                 self._mount_row(row, previous)
             previous = row
         for live in (self._user, self._reply):
@@ -792,6 +898,7 @@ class Conversation(VerticalScroll):
             The line.
         """
         self._reply, self._reply_words, self._voice_stopped = None, "", False
+        self._reply_text = ""
         self._heard = None
         self._busy = True
         self._mark_selected()
@@ -829,10 +936,12 @@ class Conversation(VerticalScroll):
         Parameters
         ----------
         text : str
-            The reply so far, cues and all. They are left out of what is shown.
+            The reply so far, cues and all. They are left out of what is shown, unless
+            ``FISH_VOICE_SHOW_CUES`` is on.
         """
         # On one line, as the record keeps it, so the bubble keeps its shape once recorded.
         self._reply_words = " ".join(spoken(_settled(text)).split())
+        self._reply_text = " ".join(_settled(text).split())
         if self._reply is None and not self._reply_words:
             return
         content = self._reply_content()
@@ -843,6 +952,10 @@ class Conversation(VerticalScroll):
 
     def _reply_content(self) -> Content:
         words, heard = self._reply_words, self._heard
+        if self._show_cues:
+            if heard is None or self._voice_stopped:
+                return marked(self._reply_text)
+            return marked(self._reply_text, heard_words(words, heard))
         if heard is None or self._voice_stopped:
             return Content.assemble(words)
         end = _heard_end(words, heard)

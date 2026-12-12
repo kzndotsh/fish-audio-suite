@@ -306,7 +306,7 @@ F12 opens a screen for tuning, not for chatting. F12 or Escape goes back. Its ta
 
 - **Timings**: the last turn as a bar showing where the wait from your last word until you heard audio went (silence, asr, llm, tts, buffer), a table of the last 20 turns (heard, first word, first audio, total, newest first) and the median and 95th percentile wait.
 - **Log**: the log. The app keeps the last 1000 lines while this screen is closed, so nothing that happened while you were chatting is lost.
-- **Sent to Fish**: the last reply as Fish read it, with its cues.
+- **Sent to Fish**: the last reply as Fish read it, with its cues. A `<tag>` Fish does not read, such as `<break>`, is already gone here; `FISH_VOICE_SHOW_CUES=1` shows it in the chat as the model wrote it.
 - **Session**: the models and voice, and how many of the chat's turns the model is sent (`the model sees 12 of 30 turns`). A turn the model is not sent is hidden, or older than the last `FISH_VOICE_HISTORY_TURNS` visible turns.
 
 While it runs, the app asks the sound card for a bigger playback buffer (`FISH_VOICE_OUTPUT_LATENCY`, `high` in `--tui` by default), lets the playback thread in sooner, and collects garbage less often, because drawing the screen shares a process with playback and otherwise makes it click. Ctrl+C is not quit here, because the app uses it to copy. Without the `tui` extra, `fish-voice --tui` says how to install it and exits 2. Under 50x14 it asks for a bigger window (typing and Ctrl+Q still work). With no terminal on stdin or stdout, `--tui` falls back to the plain loop. `NO_COLOR` is honoured, and `TEXTUAL_ANIMATIONS=none` stops the meter's listening cursor from moving. A modern terminal works best; macOS's Terminal.app is limited to 256 colors, so use iTerm2, Kitty, WezTerm or Ghostty there. Copying uses the terminal's clipboard escape (OSC 52), which most modern terminals support and Terminal.app does not.
@@ -617,6 +617,7 @@ Sounding more human. All off by default. See [Sounding more human](#sounding-mor
 | `FISH_VOICE_TURN_EXTEND_FRAMES` | `40` | Quiet frames that end a continuation, about 1.2 s. At least 1. The wait for it to begin is this minus `FISH_VOICE_TURN_SILENCE_FRAMES` |
 | `FISH_VOICE_TURN_EXTENSIONS` | `1` | Continuations one turn may have, 1 or 2 |
 | `FISH_VOICE_HEAR_TONE` | off | Experimental. Tell the model how you sounded (`laughter`, `tired`) for that turn only, from the marks Fish puts in its text, on either recogniser |
+| `FISH_VOICE_SHOW_CUES` | off | Show each reply's cues and tags (`[warm]`, `<whisper>`, `<break>`) in the full-screen chat, in the accent colour, as the model wrote them. Off shows a reply as it is heard. A `<tag>` Fish does not read is still dropped before it is spoken |
 | `FISH_VOICE_NORMALIZE_LOUDNESS` | off | Bring each reply to a steady level, with a soft limiter, before it plays |
 | `FISH_VOICE_CALL_CHARACTER` | `auto` | Make each reply sound like a person on a VoIP call: `auto` (light on the speaker, off for files, stdout and mpv), `off`, `light`, `medium` or `strong` |
 | `FISH_VOICE_ROOM_TONE` | off | A quiet bed of room sound under the whole call, on the speaker sink only |

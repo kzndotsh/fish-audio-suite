@@ -297,6 +297,7 @@ async def run_tui(c: VoiceCliConfig, *, debug: DebugLevel, resumed: SavedChat | 
                     chat_dir=c.chat_dir,
                     shape=c.cue_style.shape,
                     editor=editor_from_env(),
+                    show_cues=c.show_cues,
                 )
                 code = await app.run_async()
             finally:
