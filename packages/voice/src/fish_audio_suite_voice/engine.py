@@ -15,7 +15,7 @@ import io
 import math
 import threading
 import wave
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Final, Literal, Self
@@ -407,7 +407,7 @@ class VoiceEngine:
             self._stack.close()
 
     @contextlib.contextmanager
-    def _turn(self, state: EngineState) -> Iterator[_Call]:
+    def _turn(self, state: EngineState) -> Generator[_Call]:
         # The call is registered before it waits for the lock, so a stop() that comes while it
         # waits, or before it has set anything up, still reaches it.
         call = _Call()
