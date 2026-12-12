@@ -22,7 +22,7 @@ from fish_audio_suite_daemon.config import (
 from fish_audio_suite_daemon.doctor import run_checks
 from fish_audio_suite_daemon.protocol import LISTEN_MODES
 from fish_audio_suite_daemon.runner import find_running, serve
-from fish_audio_suite_daemon.state import STATE_FILENAME, ensure_private_dir, read_state
+from fish_audio_suite_daemon.state import ensure_private_dir, read_state, remove_state
 
 __all__ = ["main"]
 
@@ -126,7 +126,7 @@ def _stop(directory: Path) -> int:
         if e.code != "unreachable":
             raise
         print("not running (removed a stale state file)")
-        (directory / STATE_FILENAME).unlink(missing_ok=True)
+        remove_state(directory, pid=state.pid, token=state.token)
         return 0
     deadline = time.monotonic() + _STOP_WAIT_S
     while time.monotonic() < deadline:

@@ -181,7 +181,7 @@ def read_state(directory: Path) -> StateFile | None:
         return None
 
 
-def remove_state(directory: Path, *, pid: int | None = None) -> None:
+def remove_state(directory: Path, *, pid: int | None = None, token: str | None = None) -> None:
     """Delete the state file.
 
     Parameters
@@ -191,10 +191,13 @@ def remove_state(directory: Path, *, pid: int | None = None) -> None:
     pid : int or None, optional
         Delete only when the file names this process id, so a daemon never removes the file
         of the one that replaced it. Delete whatever is there when None.
+    token : str or None, optional
+        Delete only when the file holds this token, which tells two files apart even when
+        a process id was reused.
     """
-    if pid is not None:
+    if pid is not None or token is not None:
         current = read_state(directory)
-        if current is None or current.pid != pid:
+        if current is None or pid not in {None, current.pid} or token not in {None, current.token}:
             return
     with contextlib.suppress(OSError):
         (directory / STATE_FILENAME).unlink()
