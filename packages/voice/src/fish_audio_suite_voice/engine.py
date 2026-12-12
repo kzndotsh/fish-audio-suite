@@ -22,17 +22,17 @@ from typing import Final, Literal, Self
 
 import httpx
 
-from fish_audio_suite_kit import is_tts_junk, strip_cue_tags
+from fish_audio_suite_kit import FishAuthError, FishHttpError, is_tts_junk, strip_cue_tags
 from fish_audio_suite_voice.asr.outcome import classify_transcript
 from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
-from fish_audio_suite_voice.asr.transcribe import asr_client, transcribe_clip
+from fish_audio_suite_voice.asr.transcribe import asr_client, hear_clip
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.barge_in import BargeGate
 from fish_audio_suite_voice.capture.listen import record_utterance
 from fish_audio_suite_voice.capture.mic import Mic, SessionMic
 from fish_audio_suite_voice.capture.pcm import FRAME_MS
 from fish_audio_suite_voice.config.settings import VoiceCliConfig, sink_latency
-from fish_audio_suite_voice.logutil.debug import debug, warn
+from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.events import (
     EVENTS,
     Event,
@@ -50,6 +50,7 @@ from fish_audio_suite_voice.tts.websocket import TtsResult
 __all__ = [
     "EngineState",
     "FishTranscriber",
+    "RecognitionError",
     "SpeakResult",
     "Transcriber",
     "Utterance",
@@ -63,11 +64,55 @@ type Transcriber = Callable[[bytes, threading.Event], Transcript | NoTurn]
 """Turns one recorded clip (a mono WAV) into words, or says why there are none.
 
 The second argument is set when the engine is stopped, so a slow recogniser can give up and
-return ``NoTurn("stopped")``. A streaming recogniser can replace the batch one behind this seam.
+return ``NoTurn("stopped")``. A failed recognition raises ``RecognitionError``, or returns
+``NoTurn("fatal")`` or ``NoTurn("again")``, which ``listen`` raises as one. A streaming
+recogniser can replace the batch one behind this seam.
 """
 
 _BARGE_JOIN_S: Final = 1.0
 _WAV_HEADER_BYTES: Final = 44
+
+
+class RecognitionError(Exception):
+    """Speech was heard, but recognising it failed, so ``listen`` has no words to return.
+
+    Parameters
+    ----------
+    message : str
+        What failed, fit to show the user (Fish's error, or the network failure).
+    fatal : bool, optional
+        True when Fish refused the API key: listening again will fail the same way until the
+        key is fixed. False for a failure worth another try, such as the network.
+
+    Attributes
+    ----------
+    fatal : bool
+        As the parameter.
+
+    Notes
+    -----
+    The Fish error or network failure behind it, when there is one, is ``__cause__``.
+    """
+
+    def __init__(self, message: str, *, fatal: bool = False) -> None:
+        super().__init__(message)
+        self.fatal = fatal
+
+
+async def _fish_hear(
+    wav: bytes, config: VoiceCliConfig, cancel: threading.Event, client: httpx.AsyncClient
+) -> Transcript | NoTurn:
+    try:
+        return await hear_clip(wav, config, cancel=cancel, client=client)
+    except FishHttpError as e:
+        if cancel.is_set():
+            return NoTurn("stopped")
+        message = f"Fish speech recognition failed: {e.status} {e.message}"
+        raise RecognitionError(message, fatal=isinstance(e, FishAuthError)) from e
+    except (httpx.HTTPError, OSError) as e:
+        if cancel.is_set():
+            return NoTurn("stopped")
+        raise RecognitionError(f"Fish speech recognition failed: {e}") from e
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,11 +210,16 @@ class FishTranscriber:
         Returns
         -------
         Transcript or NoTurn
-            As ``asr.transcribe.transcribe_clip``.
+            The words, or ``NoTurn("stopped")`` once ``cancel`` is set.
+
+        Raises
+        ------
+        RecognitionError
+            Fish refused the request (``fatal`` for the key) or could not be reached.
         """
         loop, client = self._ensure()
         future = asyncio.run_coroutine_threadsafe(
-            transcribe_clip(wav, self._config, cancel=cancel, client=client), loop
+            _fish_hear(wav, self._config, cancel, client), loop
         )
         while True:
             try:
@@ -395,10 +445,13 @@ class VoiceEngine:
         Utterance or None
             What was said, with its timing. None on timeout, ``stop``, a clip too short to be
             speech, or words that are dropped as a hallucination, a filler or (after a
-            barge-in) a lone "yeah". A failed Fish request is logged and also gives None.
+            barge-in) a lone "yeah".
 
         Raises
         ------
+        RecognitionError
+            If speech was recorded but recognising it failed: ``fatal`` when Fish refused the
+            API key, otherwise a failure worth another listen (the network, a Fish outage).
         ValueError
             If ``timeout_s`` is negative.
         RuntimeError
@@ -432,8 +485,10 @@ class VoiceEngine:
             return None
         heard = self._transcribe(wav, cancel)
         if not isinstance(heard, Transcript):
-            if heard.reason in ("again", "fatal"):
-                warn(f"[engine] speech recognition failed ({heard.reason})")
+            if heard.reason in ("again", "fatal") and not cancel.is_set():
+                raise RecognitionError(
+                    f"speech recognition failed ({heard.reason})", fatal=heard.reason == "fatal"
+                )
             return None
         over_reply = carried is not None
         verdict = classify_transcript(heard.text, "", stale=False, over_reply=over_reply)
