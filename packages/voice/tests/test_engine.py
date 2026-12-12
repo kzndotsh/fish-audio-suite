@@ -16,7 +16,14 @@ from fish_audio_suite_kit import FishAuthError, FishHttpError
 from fish_audio_suite_voice import RecognitionError, SpeakResult, Utterance, VoiceEngine
 from fish_audio_suite_voice import engine as engine_module
 from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
-from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event, Heard, Listening
+from fish_audio_suite_voice.session.events import (
+    EVENTS,
+    Dropped,
+    Event,
+    Heard,
+    Listening,
+    Speaking,
+)
 from fish_audio_suite_voice.session.state import session_speaker
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.websocket import TtsResult
@@ -503,7 +510,10 @@ def _play_engine(
 def test_play_writes_the_pcm_through_the_speaker_sink(monkeypatch: pytest.MonkeyPatch) -> None:
     sink = _RecordingSink()
     engine, made = _play_engine(monkeypatch, sink)
+    seen, off = _events()
     assert engine.play(b"\x01\x00" * 8, sample_rate=44_100) is True
+    off()
+    assert [type(e) for e in seen] == [Speaking]
     assert sink.calls == [("start", None), ("write", b"\x01\x00" * 8), ("finish", False)]
     assert made[0]["sample_rate"] == 44_100
     assert engine.state == "idle"

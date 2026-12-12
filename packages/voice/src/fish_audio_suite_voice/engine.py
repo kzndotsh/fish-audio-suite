@@ -638,7 +638,7 @@ class VoiceEngine:
         Notes
         -----
         It goes through the same sink as ``speak``, so the echo canceller knows what it
-        heard. It does not watch for barge-in, and it leaves the carried-over speech of an
+        heard, and it emits ``Speaking`` as the sound starts. It does not watch for barge-in, and it leaves the carried-over speech of an
         earlier barge-in alone.
         """
         if wait_s < 0:
@@ -658,6 +658,7 @@ class VoiceEngine:
                 try:
                     # start() can open the device and then raise; finish() still closes it.
                     sink.start()
+                    EVENTS.emit(Speaking())
                     sink.write(pcm)
                 finally:
                     sink.finish(kill=call.cancel.is_set())
