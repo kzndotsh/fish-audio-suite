@@ -561,3 +561,18 @@ def test_play_closes_the_sink_when_a_write_fails(monkeypatch: pytest.MonkeyPatch
         engine.play(b"\0\0", sample_rate=24_000)
     assert sink.calls[-1] == ("finish", False)
     assert engine.state == "idle"
+
+
+def test_play_closes_the_sink_when_it_fails_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+
+    def broken() -> None:
+        sink.calls.append(("start", None))
+        raise OSError("device busy")
+
+    monkeypatch.setattr(sink, "start", broken)
+    with pytest.raises(OSError, match="device busy"):
+        engine.play(b"\0\0", sample_rate=24_000)
+    assert sink.calls == [("start", None), ("finish", False)]
+    assert engine.state == "idle"
