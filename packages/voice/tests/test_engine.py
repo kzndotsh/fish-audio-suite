@@ -153,12 +153,7 @@ def test_speak_joins_a_stream_of_chunks(monkeypatch: pytest.MonkeyPatch) -> None
 
     def speak_stream(deltas: Any, sink: Any, **kwargs: Any) -> TtsResult:
         del sink
-        import asyncio
-
-        async def drain() -> str:
-            return "".join([piece async for piece in deltas])
-
-        log.append(asyncio.run(drain()))
+        log.append(deltas)
         log.append(kwargs["cancel"])
         return make_result("One two three.", bytes_played=1, got_audio=True)
 
@@ -167,8 +162,9 @@ def test_speak_joins_a_stream_of_chunks(monkeypatch: pytest.MonkeyPatch) -> None
     def chunks() -> Iterator[str]:
         yield from ("One ", "two ", "three.")
 
-    result = engine.speak(chunks())
-    assert log[0] == "One two three."
+    pieces = chunks()
+    result = engine.speak(pieces)
+    assert log[0] is pieces  # the speaker reads it off the TTS loop itself
     assert result.completed
     assert result.heard == "One two three."
 
