@@ -6,13 +6,14 @@ import io
 import threading
 import wave
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from session_fakes import make_config
 from voice_fakes import FakeGate, ScriptedMic, make_result
 
-from fish_audio_suite_voice import SpeakResult, Utterance, VoiceEngine
+from fish_audio_suite_kit import FishAuthError, FishHttpError
+from fish_audio_suite_voice import RecognitionError, SpeakResult, Utterance, VoiceEngine
 from fish_audio_suite_voice import engine as engine_module
 from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
 from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event, Heard, Listening
@@ -114,9 +115,15 @@ def test_listen_drops_junk_and_says_why(monkeypatch: pytest.MonkeyPatch, words: 
     assert any(isinstance(e, Dropped) for e in seen)
 
 
-def test_listen_gives_none_when_recognition_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    engine, _, _ = _engine(monkeypatch, clip=_wav(), heard=NoTurn("again"))
-    assert engine.listen() is None
+@pytest.mark.parametrize(("reason", "fatal"), [("again", False), ("fatal", True)])
+def test_listen_raises_when_recognition_fails(
+    monkeypatch: pytest.MonkeyPatch, reason: Literal["again", "fatal"], fatal: bool
+) -> None:
+    engine, _, _ = _engine(monkeypatch, clip=_wav(), heard=NoTurn(reason))
+    with pytest.raises(RecognitionError) as caught:
+        engine.listen()
+    assert caught.value.fatal is fatal
+    assert engine.state == "idle"
 
 
 def test_speak_whole_text_completes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,7 +349,7 @@ def test_the_fish_transcriber_runs_on_its_own_loop_and_closes(
         del config, kwargs
         return Transcript(f"{len(wav)} bytes")
 
-    monkeypatch.setattr(engine_module, "transcribe_clip", fake)
+    monkeypatch.setattr(engine_module, "hear_clip", fake)
     fish = engine_module.FishTranscriber(make_config())
     assert fish(b"abc", threading.Event()) == Transcript("3 bytes")
     fish.close()
@@ -360,10 +367,39 @@ def test_the_fish_transcriber_stops_waiting_once_stopped(monkeypatch: pytest.Mon
             await engine_module.asyncio.sleep(0.01)
         return Transcript("late")
 
-    monkeypatch.setattr(engine_module, "transcribe_clip", slow)
+    monkeypatch.setattr(engine_module, "hear_clip", slow)
     fish = engine_module.FishTranscriber(make_config())
     cancel = threading.Event()
     cancel.set()
     assert fish(b"abc", cancel) == NoTurn("stopped")
     release.set()
     fish.close()
+
+
+@pytest.mark.parametrize(
+    ("error", "fatal"),
+    [
+        (FishAuthError(401, "invalid api key"), True),
+        (FishHttpError(503, "upstream down"), False),
+        (OSError("network is unreachable"), False),
+    ],
+)
+def test_the_fish_transcriber_raises_what_failed(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, fatal: bool
+) -> None:
+    async def failing(wav: bytes, config: object, **kwargs: Any) -> Transcript:
+        del wav, config, kwargs
+        raise error
+
+    monkeypatch.setattr(engine_module, "hear_clip", failing)
+    fish = engine_module.FishTranscriber(make_config())
+    try:
+        with pytest.raises(RecognitionError) as caught:
+            fish(b"abc", threading.Event())
+        assert caught.value.fatal is fatal
+        assert caught.value.__cause__ is error
+        stopped = threading.Event()
+        stopped.set()
+        assert fish(b"abc", stopped) == NoTurn("stopped")  # a stopped listen reports nothing
+    finally:
+        fish.close()

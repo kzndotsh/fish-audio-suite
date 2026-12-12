@@ -7,7 +7,7 @@ from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.dotenv import load_dotenv
 from fish_audio_suite_voice.config.playback_kind import PlaybackKind
 from fish_audio_suite_voice.config.tune import AecTune, BargeTune, ListenTune
-from fish_audio_suite_voice.engine import SpeakResult, Utterance, VoiceEngine
+from fish_audio_suite_voice.engine import RecognitionError, SpeakResult, Utterance, VoiceEngine
 from fish_audio_suite_voice.llm.client import ChatBackend
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.session.signals import DuplexSession, TurnSignals
@@ -39,6 +39,7 @@ __all__ = [
     "PlaybackKind",
     "PlaybackSink",
     "PortAudioMissingError",
+    "RecognitionError",
     "SounddeviceSink",
     "SpeakResult",
     "StdoutSink",

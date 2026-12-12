@@ -1,8 +1,9 @@
 """Fish ASR over httpx, and the recogniser the batch path hears a clip with.
 
 ``fish_asr`` is the request: it retries 429, 5xx and network errors and returns the cleaned
-text. ``transcribe_clip`` is the recogniser: it times the request, shares its trace id with the
-reply, and turns every failure into the reason there is no turn.
+text. ``hear_clip`` times the request and shares its trace id with the reply, and raises a
+failure. ``transcribe_clip`` is the duplex recogniser: it turns every failure into the reason
+there is no turn.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ __all__ = [
     "AsrResult",
     "asr_client",
     "fish_asr",
+    "hear_clip",
     "transcribe_clip",
 ]
 
@@ -251,6 +253,65 @@ async def fish_asr(
     return AsrResult(clean.text, tone)
 
 
+async def hear_clip(
+    wav: bytes,
+    config: VoiceCliConfig,
+    *,
+    cancel: threading.Event,
+    client: httpx.AsyncClient,
+) -> Transcript | NoTurn:
+    """Hear one clip with Fish ASR, and raise when the request fails.
+
+    Parameters
+    ----------
+    wav : bytes
+        One utterance.
+    config : VoiceCliConfig
+        The key, base, language hint, model and whether to keep the tone.
+    cancel : threading.Event
+        The quit flag. Once it is set the clip is ``stopped``, whatever the request did.
+    client : httpx.AsyncClient
+        The session's ASR client.
+
+    Returns
+    -------
+    Transcript or NoTurn
+        The words, timed from the start of the request, with the trace id the reply's TTS
+        turn shares, or ``NoTurn("stopped")`` when ``cancel`` was set before the words came.
+
+    Raises
+    ------
+    FishHttpError
+        Fish refused the request (``FishAuthError`` for the key) or could not be reached.
+    httpx.HTTPError
+        A transport failure that is not a request error.
+    OSError
+        The socket failed below httpx.
+    """
+    started = time.perf_counter()
+    parent = make_traceparent()
+    heard = await fish_asr(
+        wav,
+        config.fish_api_key,
+        base=config.fish_base,
+        language=config.fish_asr_language,
+        model=config.asr_model,
+        extra_headers={"traceparent": parent},
+        cancel=cancel,
+        client=client,
+        hear_tone=config.hear_tone,
+    )
+    if cancel.is_set():
+        return NoTurn("stopped")
+    return Transcript(
+        heard.text,
+        tone=heard.tone,
+        asr_ms=elapsed_ms(started),
+        started=started,
+        trace_id=trace_id_of(parent),
+    )
+
+
 async def transcribe_clip(
     wav: bytes,
     config: VoiceCliConfig,
@@ -275,9 +336,8 @@ async def transcribe_clip(
     Returns
     -------
     Transcript or NoTurn
-        The words, timed from the start of the request, with the trace id the reply's TTS
-        turn shares. Otherwise ``fatal`` when Fish refuses the key, ``again`` for any other
-        Fish or network failure, which is worth another listen, or ``stopped`` on quit.
+        As ``hear_clip``. Otherwise ``fatal`` when Fish refuses the key, and ``again`` for
+        any other Fish or network failure, which is worth another listen.
 
     Raises
     ------
@@ -285,20 +345,8 @@ async def transcribe_clip(
         Anything that is not a Fish or network failure is a bug and propagates, instead of
         the loop listening again in silence.
     """
-    started = time.perf_counter()
-    parent = make_traceparent()
     try:
-        heard = await fish_asr(
-            wav,
-            config.fish_api_key,
-            base=config.fish_base,
-            language=config.fish_asr_language,
-            model=config.asr_model,
-            extra_headers={"traceparent": parent},
-            cancel=cancel,
-            client=client,
-            hear_tone=config.hear_tone,
-        )
+        return await hear_clip(wav, config, cancel=cancel, client=client)
     except FishHttpError as e:
         if cancel.is_set():
             return NoTurn("stopped")
@@ -309,12 +357,3 @@ async def transcribe_clip(
             return NoTurn("stopped")
         warn(f"[asr] {e}")
         return NoTurn("again")
-    if cancel.is_set():
-        return NoTurn("stopped")
-    return Transcript(
-        heard.text,
-        tone=heard.tone,
-        asr_ms=elapsed_ms(started),
-        started=started,
-        trace_id=trace_id_of(parent),
-    )
