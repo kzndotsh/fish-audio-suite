@@ -176,3 +176,27 @@ def test_the_speaking_event_comes_from_the_engine(running: Running) -> None:
     running.engine.emit(Speaking())
     assert next(e for e in stream if e["type"] == "speaking")["type"] == "speaking"
     stream.close()
+
+
+def test_a_client_that_stops_reading_the_stream_is_dropped(running: Running) -> None:
+    server = running.daemon._server  # pyright: ignore[reportPrivateUsage]
+    assert server is not None
+    server.io_timeout_s = 0.2
+    hub = running.daemon.service.hub
+    stalled = socket.socket()
+    stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    stalled.connect(("127.0.0.1", running.port))
+    stalled.sendall(
+        f"GET /v1/events HTTP/1.1\r\nHost: 127.0.0.1:{running.port}\r\n"
+        f"Authorization: Bearer {running.token}\r\n\r\n".encode()
+    )
+    try:
+        eventually(lambda: hub.clients == 1)
+        big = "x" * 65536
+        deadline = time.monotonic() + 5
+        while hub.clients and time.monotonic() < deadline:  # fill every buffer, never read
+            hub.publish("interim", text=big)
+            time.sleep(0.001)
+        eventually(lambda: hub.clients == 0)
+    finally:
+        stalled.close()
