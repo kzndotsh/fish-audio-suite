@@ -9,9 +9,21 @@
   "homepage": "https://github.com/kzndotsh/fish-audio-suite/tree/main/plugins/fish-voice",
   "repository": "https://github.com/kzndotsh/fish-audio-suite",
   "license": "MIT",
-  "keywords": ["voice", "speech", "tts", "asr", "fish-audio", "accessibility"],
+  "keywords": [
+    "voice",
+    "speech",
+    "tts",
+    "asr",
+    "fish-audio",
+    "accessibility"
+  ],
   "network": {
-    "hosts": ["api.fish.audio", "github.com", "pypi.org", "files.pythonhosted.org"]
+    "hosts": [
+      "api.fish.audio",
+      "github.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
   },
   "userConfig": {
     "fish_api_key": {
@@ -30,16 +42,45 @@
     "listen_mode": {
       "type": "string",
       "title": "Listening",
-      "description": "toggle: the microphone opens only when Claude asks you something. always-on: once something arms the daemon (a talk key, or fish-voice-daemon's /v1/arm), it keeps listening in the background; the plugin does not arm it itself. Applies when the daemon starts.",
-      "options": ["toggle", "always-on"],
+      "description": "toggle: the microphone opens only when Claude asks you something. always-on: once armed, the daemon keeps listening in the background. The hands-free mod arms it when it connects and when you press the talk key; without the mod, only a client of fish-voice-daemon's /v1/arm does. Applies when the daemon starts.",
+      "options": [
+        "toggle",
+        "always-on"
+      ],
       "default": "toggle"
     },
     "speak_mode": {
       "type": "string",
       "title": "What Claude speaks",
       "description": "all: Claude narrates and sums up. final: the last answer of each turn is read aloud for you. off: only when you ask, or Claude needs an answer.",
-      "options": ["all", "final", "off"],
+      "options": [
+        "all",
+        "final",
+        "off"
+      ],
       "default": "all"
+    },
+    "barge_in": {
+      "type": "string",
+      "title": "Talking over Claude",
+      "description": "stop-audio: speech stops and your words join the turn; a stop phrase (stop, wait, no, actually...) also ends the turn. abort-turn: talking over Claude always ends the turn. Hands-free mod only.",
+      "options": [
+        "stop-audio",
+        "abort-turn"
+      ],
+      "default": "stop-audio"
+    },
+    "talk_key": {
+      "type": "string",
+      "title": "Talk key",
+      "description": "Key that opens the microphone, and a second press closes it. Spelled like meta+h (Alt+H, Option+H with Option as Meta). Terminal only.",
+      "default": "meta+h"
+    },
+    "stop_key": {
+      "type": "string",
+      "title": "Stop key",
+      "description": "Key that stops Claude's speech. Spelled like meta+k. Terminal only.",
+      "default": "meta+k"
     }
   }
 }

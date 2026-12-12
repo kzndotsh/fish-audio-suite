@@ -74,7 +74,11 @@ def test_every_option_is_read_by_something_and_every_reference_is_declared() -> 
     options = _json(MANIFEST)["userConfig"]
     text = _plugin_text()
     for key in options:
-        used = f"${{user_config.{key}}}" in text or f"CLAUDE_PLUGIN_OPTION_{key.upper()}" in text
+        used = (
+            f"${{user_config.{key}}}" in text
+            or f"CLAUDE_PLUGIN_OPTION_{key.upper()}" in text
+            or f"options.{key}" in text  # the hands-free mod reads its options from register()
+        )
         assert used, f"userConfig.{key} is declared and nothing in the plugin reads it"
     for referenced in re.findall(r"\$\{user_config\.(\w+)\}", text):
         assert referenced in options, f"{referenced} is read but not declared in userConfig"
@@ -102,6 +106,21 @@ def test_the_mcp_server_gets_the_settings_under_the_names_it_reads() -> None:
     }
     assert server["command"] == "uvx"
     assert server["args"][-1] == "fish-voice-mcp"
+
+
+def test_the_hands_free_mod_is_registered_and_its_choices_match_the_manifest() -> None:
+    """Fix ``hooks/hooks.json`` modules and the mod's constants against ``plugin.json``."""
+    (module,) = _json(PLUGIN / "hooks" / "hooks.json")["modules"]
+    source = (PLUGIN / "hooks" / module).read_text(encoding="utf-8")
+    options = _json(MANIFEST)["userConfig"]
+    for name, key in (("SPEAK_MODES", "speak_mode"), ("BARGE_IN_MODES", "barge_in")):
+        match = re.search(rf"const {name} = (\[[^\]]*\])", source)
+        assert match, f"{module} has no {name}"
+        assert json.loads(match[1].replace("'", '"')) == options[key]["options"]
+    assert options["barge_in"]["default"] == "stop-audio"
+    for key in ("talk_key", "stop_key"):
+        default = options[key]["default"]
+        assert re.search(rf"{key.split('_')[0]}Key: '{re.escape(default)}'", source), key
 
 
 def test_the_plugin_has_no_top_level_bin() -> None:
