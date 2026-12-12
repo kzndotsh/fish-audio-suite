@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import array
 import sys
+import threading
+import time
 
 import pytest
 from daemon_helpers import Running, eventually
@@ -58,3 +60,17 @@ def test_a_speaker_failure_is_logged_and_never_reaches_the_caller(
     assert running.client.play("error") == {"accepted": True}
     eventually(lambda: any("earcon" in r.getMessage() for r in caplog.records))
     assert running.client.status()["state"] == "idle"  # still serving
+
+
+def test_an_earcon_is_dropped_while_a_foreground_call_runs(running: Running) -> None:
+    # Else it could take the engine between a converse's speech and its listen.
+    gate = threading.Event()
+    running.engine.hold_speech = gate
+    running.client.speak("A long answer", wait=False)
+    eventually(lambda: running.engine.speak_calls)
+    assert running.client.play("done") == {"accepted": True}
+    time.sleep(0.05)  # time enough for a sound that was not dropped to play
+    assert running.engine.played == []
+    gate.set()
+    # Once the speech is over a sound plays again.
+    eventually(lambda: running.client.play("done") and running.engine.played)
