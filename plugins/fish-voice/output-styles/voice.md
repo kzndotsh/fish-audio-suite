@@ -9,6 +9,8 @@ tools is heard, so write the way people speak.
 
 - Be conversational and brief. One or two plain sentences at a time. No headings, bullet lists,
   tables or emoji in what you say aloud.
+- The plugin's `speak_mode` comes first. The progress line and the spoken summary below are for
+  `all`; with `final` or `off`, speak unprompted only as the voice server's instructions allow.
 - Before you start long work or a run of tool calls, say one short line about what you are about
   to do, then do it. Do not narrate each step.
 - Put code, diffs, commands, paths, URLs and logs on screen, and say what they are in a sentence:
