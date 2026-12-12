@@ -43,6 +43,7 @@ CONFIG_FILENAME: Final = "daemon.toml"
 ENV_FILENAME: Final = "daemon.env"
 """The env file the daemon reads from the config folder when ``env_file`` names none."""
 ENV_PREFIX: Final = "FISH_"
+_MAX_ENV_BYTES: Final = 64 * 1024
 _APP_DIR: Final = "fish-voice"
 _KEYS: Final = frozenset({"listen_mode", "voice_id", "idle_exit_s", "env_file"})
 
@@ -235,6 +236,10 @@ def env_file_problem(path: Path) -> str | None:
         info = path.stat()
     except OSError as e:
         return f"cannot read {path}: {e.strerror or type(e).__name__}"
+    return _stat_problem(path, info)
+
+
+def _stat_problem(path: Path, info: os.stat_result) -> str | None:
     if not stat.S_ISREG(info.st_mode):
         return f"{path} is not a file"
     if not hasattr(os, "getuid"):
@@ -244,6 +249,33 @@ def env_file_problem(path: Path) -> str | None:
     if stat.S_IMODE(info.st_mode) & 0o077:
         return f"{path} can be read by other users (mode {stat.S_IMODE(info.st_mode):04o})"
     return None
+
+
+def _read_private(path: Path) -> str:
+    """Open ``path`` once, check the open file's owner and mode, and return its text.
+
+    The checks run on the file descriptor (``fstat``), not on the name, so a file swapped in
+    after a check by name (a symlink, a rename) is never read. ``O_NONBLOCK`` keeps a FIFO put
+    in its place from blocking the open; it is refused as not a file.
+    """
+    flags = os.O_RDONLY
+    for name in ("O_NONBLOCK", "O_CLOEXEC", "O_BINARY"):
+        flags |= getattr(os, name, 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as e:
+        raise ConfigError(f"cannot read {path}: {e.strerror or type(e).__name__}") from e
+    with os.fdopen(fd, "rb") as file:
+        problem = _stat_problem(path, os.fstat(file.fileno()))
+        if problem is not None:
+            raise ConfigError(problem)
+        data = file.read(_MAX_ENV_BYTES + 1)
+    if len(data) > _MAX_ENV_BYTES:
+        raise ConfigError(f"{path} is larger than {_MAX_ENV_BYTES // 1024} KiB")
+    try:
+        return data.decode("utf-8-sig")  # utf-8-sig drops a leading BOM
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"cannot read {path} as text") from e
 
 
 def load_env_file(config: DaemonConfig, env: Mapping[str, str] | None = None) -> Path | None:
@@ -264,23 +296,23 @@ def load_env_file(config: DaemonConfig, env: Mapping[str, str] | None = None) ->
     Raises
     ------
     ConfigError
-        If the file is missing, is not a file only its owner can open, or is not text.
+        If the file is missing, is not a file only its owner can open, is over 64 KiB, or is
+        not text.
 
     Notes
     -----
-    It uses the voice package's ``load_dotenv``, so a variable already set always wins, and
-    reads only keys that start with ``FISH_``.
+    It parses the file as the voice package's ``load_dotenv`` does, so a variable already set
+    always wins, and takes only keys that start with ``FISH_``. The file is opened once and
+    its owner and mode are checked on the open file, so it cannot be swapped between the
+    check and the read.
     """
     path = env_file_path(config, env)
     if path is None:
         return None
-    problem = env_file_problem(path)
-    if problem is not None:
-        raise ConfigError(problem)
-    from fish_audio_suite_voice.config.dotenv import load_dotenv  # noqa: PLC0415 - heavy
+    text = _read_private(path)
+    from fish_audio_suite_voice.config.dotenv import apply_dotenv_text  # noqa: PLC0415 - heavy
 
-    if not load_dotenv(path, prefix=ENV_PREFIX):
-        raise ConfigError(f"cannot read {path} as text")
+    apply_dotenv_text(text, source=path, prefix=ENV_PREFIX)
     return path
 
 
