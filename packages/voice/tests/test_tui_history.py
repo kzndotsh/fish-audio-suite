@@ -293,13 +293,13 @@ def test_show_cues_dims_the_words_not_heard_yet_and_the_cues_among_them() -> Non
 
     async def scenario(pilot: Pilot[int]) -> None:
         pane = harness.pane
-        pane.show_reply("[warm] Okay. <break> There it is.")
+        pane.show_reply("[warm] Okay. <break> There [soft] it is.")
         pane.show_heard(len("Okay. <break> There"))
         await pilot.pause()
         content = pane._reply_content()
-        assert content.plain == "[warm] Okay. <break> There it is."
+        assert content.plain == "[warm] Okay. <break> There [soft] it is."
         unheard = [content.plain[s.start : s.end] for s in content.spans if "dim" in str(s.style)]
-        assert unheard == ["it is."]
+        assert unheard == ["[soft]", "it is."]
         pane.end_playback()
         assert not [s for s in pane._reply_content().spans if "dim" in str(s.style)]
 

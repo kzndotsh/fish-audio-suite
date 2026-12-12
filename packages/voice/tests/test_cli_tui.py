@@ -198,6 +198,7 @@ def test_fish_voice_show_cues_reaches_the_app(monkeypatch: pytest.MonkeyPatch) -
 def test_run_tui_gives_the_session_to_the_app_with_the_console_off(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.delenv("FISH_VOICE_SHOW_CUES", raising=False)
     c = _configured(monkeypatch)
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setenv("EDITOR", "nano -w")

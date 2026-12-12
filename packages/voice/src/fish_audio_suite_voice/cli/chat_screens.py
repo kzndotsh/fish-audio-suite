@@ -104,8 +104,28 @@ def spoken(text: str) -> str:
     >>> spoken("[warm, teasing] Bart it is. [playful] Does he look like a Bart?")
     'Bart it is. Does he look like a Bart?'
     """
-    words = "".join(piece for piece, is_cue in split_cues(printable(text)) if not is_cue)
-    return "\n".join(" ".join(line.split()) for line in words.split("\n")).strip()
+    return one_line("".join(piece for piece, is_cue in split_cues(printable(text)) if not is_cue))
+
+
+def one_line(text: str) -> str:
+    r"""Return ``text`` with each line's spaces collapsed, blank lines kept between paragraphs.
+
+    Parameters
+    ----------
+    text : str
+        Printable text.
+
+    Returns
+    -------
+    str
+        The text, stripped.
+
+    Examples
+    --------
+    >>> one_line("  a   b \n\n c ")
+    'a b\n\nc'
+    """
+    return "\n".join(" ".join(line.split()) for line in text.split("\n")).strip()
 
 
 def when_label(moment: datetime, now: datetime) -> str:

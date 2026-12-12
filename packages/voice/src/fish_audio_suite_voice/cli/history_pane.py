@@ -23,7 +23,7 @@ from textual.timer import Timer
 from textual.widgets import Input, Static
 
 from fish_audio_suite_kit import split_cues, unclosed_cue_start
-from fish_audio_suite_voice.cli.chat_screens import printable, spoken
+from fish_audio_suite_voice.cli.chat_screens import one_line, printable, spoken
 from fish_audio_suite_voice.cli.turn_editor import EditKind, TurnEditor
 from fish_audio_suite_voice.session.commands import (
     ChatCommand,
@@ -132,11 +132,6 @@ def _markup_pieces(text: str) -> list[tuple[str, bool]]:
     return pieces
 
 
-def _one_line(text: str) -> str:
-    """Return ``text`` with each line's spaces collapsed, blank lines kept between paragraphs."""
-    return "\n".join(" ".join(line.split()) for line in printable(text).split("\n")).strip()
-
-
 def heard_words(words: str, chars: int) -> int:
     """Return how many words of a reply have been heard, its tags not counted.
 
@@ -156,9 +151,11 @@ def heard_words(words: str, chars: int) -> int:
     --------
     >>> heard_words("Okay. <break> There it is.", 20)
     2
+    >>> heard_words("Okay.<break>There it is.", 18)
+    2
     """
-    head = words[: _heard_end(words, chars)]
-    return sum(1 for word in head.split() if not _ANGLE_TAG_RE.fullmatch(word))
+    # A tag splits the words it touches, as ``marked`` splits them.
+    return len(_ANGLE_TAG_RE.sub(" ", words[: _heard_end(words, chars)]).split())
 
 
 def marked(text: str, heard: int | None = None) -> Content:
@@ -188,7 +185,7 @@ def marked(text: str, heard: int | None = None) -> Content:
     """
     parts: list[tuple[str, str] | str] = []
     seen = 0
-    for piece, is_markup in _markup_pieces(_one_line(text)):
+    for piece, is_markup in _markup_pieces(one_line(printable(text))):
         if is_markup:
             unheard = heard is not None and seen >= heard
             parts.append((piece, f"{_MARKUP} {_UNHEARD}" if unheard else _MARKUP))
