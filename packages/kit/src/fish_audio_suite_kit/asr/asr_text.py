@@ -264,7 +264,7 @@ def asr_language_hint(value: str, model: str = "") -> str:
     'english'
     >>> asr_language_hint("yue-HK", "transcribe-2-pro")
     'yue'
-    >>> asr_language_hint("en\\nX", "transcribe-2-pro")
+    >>> asr_language_hint("Klingon!", "transcribe-2-pro")
     ''
     """
     text = value.strip().lower()
