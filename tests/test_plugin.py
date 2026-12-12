@@ -226,7 +226,7 @@ def test_the_setup_skill_calls_scripts_and_commands_that_exist() -> None:
     for path in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", text):
         assert (PLUGIN / path).is_file()
     for verb in re.findall(r"fish-voice-daemon\.sh\"? (\w+)", text):
-        assert verb in {"doctor", "stop", "play", "status"}
+        assert verb in {"doctor", "stop", "play", "status", "service"}
 
 
 # -- skills and the output style -------------------------------------------------------------
