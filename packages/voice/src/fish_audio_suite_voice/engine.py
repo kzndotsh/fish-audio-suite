@@ -651,8 +651,9 @@ class VoiceEngine:
                 )
                 if sink_format(sink) != "pcm":
                     return False
-                sink.start()
                 try:
+                    # start() can open the device and then raise; finish() still closes it.
+                    sink.start()
                     sink.write(pcm)
                 finally:
                     sink.finish(kill=call.cancel.is_set())
