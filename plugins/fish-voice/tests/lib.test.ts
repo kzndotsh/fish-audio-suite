@@ -68,6 +68,12 @@ test('keys are spelled as ui.key matches them', () => {
   expect(keyMatcher('f9')).toEqual({ key: 'f9' })
   expect(keyMatcher('hyper+h')).toBeNull()
   expect(keyMatcher('  ')).toBeNull()
+  // A key needed for typing would be taken from the prompt box.
+  expect(keyMatcher('h')).toBeNull()
+  expect(keyMatcher('return')).toBeNull()
+  expect(keyMatcher('shift+h')).toBeNull()
+  expect(keyMatcher('x v')).toBeNull()
+  expect(keyMatcher('ctrl+shift+k')).toEqual({ key: 'k', ctrl: true, shift: true })
 })
 
 test('the state folder follows the daemon rules', () => {

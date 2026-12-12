@@ -495,6 +495,12 @@ t('/fish off detaches the mod and silences everything, /fish on brings it back',
   expect(w.paths('/v1/mod').map(c => c.body.attached)).toEqual([true, false, true])
 })
 
+t('a talk key that typing needs is not used, and the log says so', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  expect(w.logs.some(line => line.includes('"h" is not used'))).toBe(true)
+}, { talk_key: 'h' })
+
 t('/fish registers as an immediate command', async ($, on) => {
   const w = world(on)
   await startedMod($, w)
