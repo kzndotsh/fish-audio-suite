@@ -442,6 +442,24 @@ def test_hush_stops_the_speech_and_leaves_the_daemon_running(running: Running) -
     assert running.client.status()["pid"]  # and the daemon still answers
 
 
+def test_hush_with_a_session_stops_only_that_session(running: Running) -> None:
+    running.client.claim_floor("a")
+    running.client.arm()
+    assert _run(running, "hush", "--session", "b") == 0
+    assert running.client.status()["armed"] is True  # b does not hold the floor
+    assert running.engine.stops == 0
+    assert _run(running, "hush", "--session", "a") == 0
+    eventually(lambda: running.client.status()["armed"] is False)
+    assert running.engine.stops == 0
+
+
+def test_hush_with_a_blank_session_stops_everything(running: Running) -> None:
+    running.client.arm()
+    assert _run(running, "hush", "--session", " ") == 0
+    assert running.engine.stops >= 1
+    assert running.client.status()["armed"] is False
+
+
 def test_hush_with_no_daemon_exits_0(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--state-dir", str(tmp_path / "nothing"), "hush"]) == 0
     assert capsys.readouterr() == ("", "")

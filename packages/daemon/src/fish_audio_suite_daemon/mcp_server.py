@@ -343,7 +343,7 @@ class VoiceBridge:
         return f"Voice set to {reply['voice_id']}."
 
     def stop(self) -> str:
-        """Cut off the speech and the listen in progress.
+        """Cut off this session's speech and listen in progress, not other sessions'.
 
         Returns
         -------
@@ -357,7 +357,7 @@ class VoiceBridge:
             got no answer.
         """
         try:
-            self._client().stop()
+            self._client().stop(session=self.settings.session)
         except DaemonError as e:
             if _never_arrived(e):  # a timeout or a dropped reply may have reached a daemon
                 return "Nothing to stop: the voice daemon is not running."

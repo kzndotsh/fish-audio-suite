@@ -10,7 +10,8 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator
-from typing import Any, Final
+from dataclasses import dataclass
+from typing import Any, Final, Literal
 
 from fish_audio_suite_daemon._version import read_version
 from fish_audio_suite_daemon.config import DaemonConfig
@@ -18,7 +19,12 @@ from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.hub import EventHub
 from fish_audio_suite_daemon.protocol import PROTOCOL, DaemonState
-from fish_audio_suite_voice import PortAudioMissingError, RecognitionError, SpeakResult
+from fish_audio_suite_voice import (
+    CallHandle,
+    PortAudioMissingError,
+    RecognitionError,
+    SpeakResult,
+)
 from fish_audio_suite_voice.session.events import Dropped, Event, Interim, Listening, Speaking
 
 __all__ = ["DaemonService", "ServiceError"]
@@ -124,6 +130,21 @@ class _Stream:
             yield piece
 
 
+@dataclass(eq=False, slots=True)
+class _Call:
+    """One foreground call or background listen: whose it is, and what it is doing now.
+
+    The handle is passed to every engine call the request makes (a converse's speech and its
+    listen, a stream's speech and the listen for the words that cut it off), so stopping it
+    ends the whole request and nothing else.
+    """
+
+    handle: CallHandle
+    session: str | None
+    phase: Literal["idle", "speak", "listen"] = "idle"
+    background: bool = False
+
+
 class _Worker:
     """The background listen of ``arm``: a thread and the flag that ends it."""
 
@@ -184,7 +205,7 @@ class DaemonService:
         self._stream_turn = 0  # the ticket of the stream that may speak now
         self._forfeited: set[int] = set()  # tickets of streams that never started
         self._foreground = 0
-        self._listening = 0  # engine.listen calls this service has in flight
+        self._calls: set[_Call] = set()  # every foreground call and background listen running
         self._worker_listening = False
         self._worker: _Worker | None = None
         self._last_state: DaemonState | None = None
@@ -318,37 +339,50 @@ class DaemonService:
     # -- foreground calls ----------------------------------------------------------------
 
     @contextlib.contextmanager
-    def _foreground_call(self, session: str | None) -> Generator[str | None]:
-        """Run a call with the mic to itself, and yield whom its events name.
+    def _foreground_call(self, session: str | None) -> Generator[_Call]:
+        """Run a call with the mic to itself, and yield it.
 
-        That is the calling session, or the floor holder when the call named none.
+        The call's ``session`` is whom its events name: the calling session, or the floor
+        holder when the call named none. A stop for that session ends the call.
         """
         cleaned = self._session(session)
         self._claim(cleaned)
         with self._cond:
             self._foreground += 1
-            caller = cleaned if cleaned is not None else self._floor
+            call = _Call(CallHandle(), cleaned if cleaned is not None else self._floor)
+            self._calls.add(call)
         try:
             self._end_worker_listen(lambda: True)
-            yield caller
+            yield call
         finally:
+            # Ends nothing that is running: it releases the engine a barge-in kept for a
+            # listen that never came (muted, or the request ended first).
+            self._engine.stop(call=call.handle)
             with self._cond:
                 self._foreground -= 1
+                self._calls.discard(call)
                 self._cond.notify_all()
             self._refresh_state()
+
+    def _stop_calls(self, match: Callable[[_Call], bool]) -> None:
+        """End the engine calls of every running call that ``match`` picks, and no others."""
+        with self._cond:
+            found = [c.handle for c in self._calls if match(c)]
+        for handle in found:
+            self._engine.stop(call=handle)
 
     def _end_worker_listen(self, waiting: Callable[[], bool]) -> None:
         """Stop the background listen's engine call, again and again, until it has returned.
 
-        A single ``engine.stop`` can land after the worker flagged its listen but before the
-        engine registered it, and is then lost; the listen would hold the mic, and take what
-        the user says, for a whole utterance. ``waiting`` says whether to keep at it.
+        Only the background listen is stopped, never another session's speech or listen. A
+        stopped handle stays stopped, so the stop cannot be lost to the engine not having
+        registered the listen yet; ``waiting`` says whether to keep at it until it returns.
         """
         while waiting():
             with self._cond:
                 if not self._worker_listening:
                     return
-            self._engine.stop()
+            self._stop_calls(lambda c: c.background)
             with self._cond:
                 if self._worker_listening:
                     self._cond.wait(_HANDOFF_S)
@@ -363,9 +397,14 @@ class DaemonService:
             return ServiceError(503, "engine_closed", str(e))
         return ServiceError(400, "bad_request", str(e))
 
-    def _speak(self, text: str | Iterable[str], session: str | None) -> Result:
+    def _speak(
+        self, text: str | Iterable[str], call: _Call, *, then_listen: bool = False
+    ) -> Result:
+        session = call.session
+        with self._cond:
+            call.phase = "speak"
         try:
-            result = self._engine.speak(text)
+            result = self._engine.speak(text, call=call.handle, then_listen=then_listen)
         except (OSError, RuntimeError, ValueError) as e:
             failure = self._engine_failure(e)
             self.hub.publish("error", code=failure.code, message=str(failure))
@@ -376,18 +415,18 @@ class DaemonService:
             self.hub.publish("barge_in", heard=result.heard, session=session)
         return done
 
-    def _listen(self, timeout_s: float | None) -> Result:
+    def _listen(self, timeout_s: float | None, call: _Call) -> Result:
         with self._cond:
             if self._muted:
                 return {"text": None, "muted": True}
-            self._listening += 1
+            call.phase = "listen"
         try:
-            said = self._engine.listen(timeout_s)
+            said = self._engine.listen(timeout_s, call=call.handle)
         except (RecognitionError, OSError, RuntimeError, ValueError) as e:
             raise self._engine_failure(e) from e
         finally:
             with self._cond:
-                self._listening -= 1
+                call.phase = "idle"
         if said is None:
             return {"text": None}
         return {"text": said.text, "duration_s": said.duration_s}
@@ -418,7 +457,12 @@ class DaemonService:
         return {**done, "skipped": True}
 
     def _speak_noted(
-        self, text: str | Iterable[str], caller: str | None, session: str | None
+        self,
+        text: str | Iterable[str],
+        call: _Call,
+        session: str | None,
+        *,
+        then_listen: bool = False,
     ) -> Result:
         """Speak for a session noted as having spoken, and forget the note if nothing was heard.
 
@@ -426,7 +470,7 @@ class DaemonService:
         plays is still skipped; a speech that fails or plays nothing does not count.
         """
         try:
-            done = self._speak(text, caller)
+            done = self._speak(text, call, then_listen=then_listen)
         except ServiceError:
             self._forget_spoke(session)
             raise
@@ -493,20 +537,20 @@ class DaemonService:
         if not final:
             self._note_spoke(session)
 
-        def speak(text: str, caller: str | None) -> Result:
+        def speak(text: str, call: _Call) -> Result:
             if final:
-                return self._speak(text, caller)
-            return self._speak_noted(text, caller, session)
+                return self._speak(text, call)
+            return self._speak_noted(text, call, session)
 
         if wait:
-            with self._foreground_call(session) as caller:
-                return speak(text, caller)
+            with self._foreground_call(session) as call:
+                return speak(text, call)
         context = self._foreground_call(session)
-        caller = context.__enter__()
+        call = context.__enter__()
 
         def background() -> None:
             try:
-                speak(text, caller)
+                speak(text, call)
             except ServiceError as e:
                 _log.warning("background speech failed: %s", e)
             finally:
@@ -589,11 +633,12 @@ class DaemonService:
 
         The engine's lock is not first come, first served, so streams take turns by ticket:
         the steps of a reply are said in order, and the listen for the words that cut one off
-        runs before the next stream can speak (a speech drops the words a barge-in kept).
+        runs before the next stream can speak. A different session's speech cannot come in
+        between either: the speech asks the engine to keep its slot for that listen.
         """
         try:
             context = self._foreground_call(key[0])
-            caller = context.__enter__()
+            call = context.__enter__()
         except BaseException:
             self._forfeit(key, stream, ticket)
             raise
@@ -605,10 +650,10 @@ class DaemonService:
                         self._cond.wait()
                 if stream.cancelled.is_set():  # stopped while it waited its turn
                     return
-                spoken = self._speak_noted(stream, caller, key[0])
+                spoken = self._speak_noted(stream, call, key[0], then_listen=True)
                 self._retire(key, stream)
                 if spoken["interrupted_by"] == "barge_in":
-                    self._hear_interruption(caller)
+                    self._hear_interruption(call)
             except ServiceError as e:
                 _log.warning("streamed speech failed: %s", e)
             finally:
@@ -650,18 +695,23 @@ class DaemonService:
             if key not in self._ended:
                 self._ended.append(key)
 
-    def _hear_interruption(self, session: str | None) -> None:
+    def _hear_interruption(self, call: _Call) -> None:
         """Take the words that cut a streamed speech off, which nobody else is listening for.
 
         The engine keeps the speech that caused a barge-in for the next listen. A streamed
         reply has no converse call to listen next, so the daemon does and publishes an
         ``utterance`` event, marked ``barge_in``, for the session whose speech was cut off.
+        The speech was started with ``then_listen`` and this listen shares its handle, so the
+        engine is kept for it: another session's speech cannot come in between and drop the
+        words.
         """
+        session = call.session
         try:
-            heard = self._listen(BARGE_LISTEN_S)
+            heard = self._listen(BARGE_LISTEN_S, call)
         except ServiceError as e:
             _log.warning("could not hear the interruption: %s", e)
             return
+
         if heard.get("text"):
             self.hub.publish(
                 "utterance",
@@ -743,8 +793,8 @@ class DaemonService:
         ServiceError
             502 when recognition failed (``fatal`` for a refused key), 503 for audio trouble.
         """
-        with self._foreground_call(session):
-            return self._listen(timeout_s)
+        with self._foreground_call(session) as call:
+            return self._listen(timeout_s, call)
 
     def converse(
         self,
@@ -782,11 +832,11 @@ class DaemonService:
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
         self._note_spoke(session)
-        with self._foreground_call(session) as caller:
-            spoken = self._speak_noted(text, caller, session)
+        with self._foreground_call(session) as call:
+            spoken = self._speak_noted(text, call, session, then_listen=listen)
             heard = None
             if listen and spoken["interrupted_by"] != "stop" and spoken["error"] is None:
-                heard = self._listen(timeout_s)
+                heard = self._listen(timeout_s, call)
             return {"speak": spoken, "listen": heard}
 
     def play(self, sound: str) -> Result:
@@ -832,25 +882,52 @@ class DaemonService:
 
     # -- control -------------------------------------------------------------------------
 
-    def stop(self) -> Result:
-        """Stop the speech or the listen in progress, and end a toggle listen.
+    def stop(self, *, session: str | None = None) -> Result:
+        """Stop speech and listening, and end a toggle listen.
+
+        Parameters
+        ----------
+        session : str or None, optional
+            Stop only this session's calls and speech streams: what it asked the daemon to
+            speak, listen to or converse, which includes whatever of it is audible now, and
+            the toggle listen when this session holds the floor, since that would be
+            addressed to it. Other sessions' queued and running speech is left alone. Stops
+            everything when None.
 
         Returns
         -------
         dict
-            ``stopped``: True. An always-on loop stays armed. It also ends every speech stream,
-            and forgets which sessions spoke, since a stop (the plugin's Interrupt hook) ends a
-            turn that has no Stop.
+            ``stopped``: True. An always-on loop stays armed. It also ends the speech streams
+            stopped, and forgets which sessions spoke, since a stop (the plugin's Interrupt
+            hook) ends a turn that has no Stop.
+
+        Raises
+        ------
+        ServiceError
+            400 when ``session`` is blank or too long.
         """
+        cleaned = self._session(session)
         with self._cond:
-            self._spoke.clear()
+            if cleaned is None:
+                self._spoke.clear()
+            else:
+                self._spoke.discard(cleaned)
             worker = self._worker
-            streams = list(self._streams.values())
+            streams = [
+                stream
+                for (owner, _), stream in self._streams.items()
+                if cleaned is None or owner == cleaned
+            ]
+            floor = self._floor
         for stream in streams:
             stream.cancel()
-        if worker is not None and worker.one_shot:
+        if worker is not None and worker.one_shot and (cleaned is None or cleaned == floor):
             self.disarm()
-        self._engine.stop()
+        if cleaned is None:
+            self._stop_calls(lambda _c: True)  # also the ones between a speak and its listen
+            self._engine.stop()
+        else:
+            self._stop_calls(lambda c: c.session == cleaned and not c.background)
         return {"stopped": True}
 
     def set_muted(self, muted: bool) -> Result:
@@ -861,7 +938,7 @@ class DaemonService:
         muted : bool
             True to stop listening: a listen in progress ends, a toggle ``arm`` is disarmed,
             ``listen`` returns at once with no text and the always-on loop pauses. Speaking is
-            not affected.
+            not affected, nor is any speech another session has queued.
 
         Returns
         -------
@@ -871,11 +948,10 @@ class DaemonService:
         with self._cond:
             changed = self._muted != muted
             self._muted = muted
-            interrupt = muted and self._listening > 0
             toggle = muted and self._worker is not None and self._worker.one_shot
             self._cond.notify_all()
-        if interrupt:
-            self._engine.stop()
+        if muted:  # only the calls that are listening: a speech is never cut off by a mute
+            self._stop_calls(lambda c: c.phase == "listen")
         if toggle:  # before answering, so a status or an arm right after sees it disarmed
             self.disarm()
         if changed:
@@ -1032,12 +1108,13 @@ class DaemonService:
                 if worker.stop.is_set():
                     return
                 self._worker_listening = True
-                self._listening += 1
+                listen_call = _Call(CallHandle(), None, phase="listen", background=True)
+                self._calls.add(listen_call)
             wait = LISTEN_SLICE_S
             if worker.deadline is not None:
                 wait = max(0.0, min(wait, worker.deadline - self._clock()))
             try:
-                said = self._engine.listen(wait)
+                said = self._engine.listen(wait, call=listen_call.handle)
             except (RecognitionError, OSError, RuntimeError, ValueError) as e:
                 failure = self._engine_failure(e)
                 self.hub.publish(
@@ -1051,7 +1128,7 @@ class DaemonService:
             finally:
                 with self._cond:
                     self._worker_listening = False
-                    self._listening -= 1
+                    self._calls.discard(listen_call)
                     self._cond.notify_all()
                 self._refresh_state()
             failures = 0

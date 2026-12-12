@@ -54,8 +54,12 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--listen-mode", choices=LISTEN_MODES, help="override daemon.toml")
         p.add_argument("--idle-exit", type=float, metavar="S", help="override idle_exit_s")
     sub.add_parser("stop", help="stop what it is doing, then shut the daemon down")
-    sub.add_parser(
+    hush = sub.add_parser(
         "hush", help="stop the speech and the listen in progress; the daemon keeps running"
+    )
+    hush.add_argument(
+        "--session",
+        help="stop only this Claude Code session's calls (default or blank: everything)",
     )
     play = sub.add_parser("play", help="play an earcon through the daemon, silently if none runs")
     play.add_argument("sound", choices=sorted(EARCONS))
@@ -123,14 +127,14 @@ def _stop(directory: Path) -> int:
     return 1
 
 
-def _hook(directory: Path, command: str, sound: str | None) -> int:
+def _hook(directory: Path, command: str, sound: str | None, session: str | None = None) -> int:
     """Run ``hush`` or ``play`` for a hook: quick, silent, and 0 whatever happens."""
     try:
         client = DaemonClient.from_state(directory, timeout_s=_HOOK_TIMEOUT_S)
         if command == "play" and sound is not None:
             client.play(sound)
         else:
-            client.stop()
+            client.stop(session=session)
     except (DaemonError, OSError, ValueError):
         pass  # no daemon, an unsafe folder, a slow or garbled reply: a hook must never fail or wait
     return 0
@@ -166,7 +170,8 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
 
         return serve(_config(args), directory)
     if command in ("hush", "play"):
-        return _hook(directory, command, getattr(args, "sound", None))
+        session = (getattr(args, "session", None) or "").strip() or None  # blank: everything
+        return _hook(directory, command, getattr(args, "sound", None), session)
     if command == "start":
         return _start(args, directory)
     if command == "stop":

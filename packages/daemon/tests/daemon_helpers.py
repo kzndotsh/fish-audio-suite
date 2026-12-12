@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import queue
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from fish_audio_suite_daemon import Daemon, DaemonClient
-from fish_audio_suite_voice import SpeakResult, Utterance
+from fish_audio_suite_voice import CallHandle, SpeakResult, Utterance
 from fish_audio_suite_voice.session.events import Event, Listening, Speaking
 
 
@@ -46,11 +47,15 @@ class FakeEngine:
     played: list[tuple[int, int]] = field(default_factory=list)
     play_error: Exception | None = None
     stops: int = 0
+    handle_stops: list[CallHandle] = field(default_factory=list)
+    handles_seen: list[tuple[str, CallHandle | None]] = field(default_factory=list)
+    then_listen_calls: list[bool] = field(default_factory=list)
     closed: bool = False
     hold_speech: threading.Event | None = None
     _state: Literal["idle", "listening", "speaking"] = "idle"
     _callbacks: list[Callable[[Event], None]] = field(default_factory=list)
-    _active: set[threading.Event] = field(default_factory=set)
+    _active: dict[threading.Event, CallHandle | None] = field(default_factory=dict)
+    _stopped: set[CallHandle] = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _busy: threading.Lock = field(default_factory=threading.Lock)
 
@@ -71,41 +76,68 @@ class FakeEngine:
         for callback in list(self._callbacks):
             callback(event)
 
-    def _begin(self) -> threading.Event:
+    def _begin(self, handle: CallHandle | None = None) -> threading.Event:
         call = threading.Event()
         with self._lock:
-            self._active.add(call)
+            self._active[call] = handle
+            if handle is not None and handle in self._stopped:
+                call.set()
         return call
 
     def _end(self, call: threading.Event) -> None:
         with self._lock:
-            self._active.discard(call)
+            self._active.pop(call, None)
 
-    def stop(self) -> None:
+    def stop(self, *, call: CallHandle | None = None) -> None:
         with self._lock:
-            self.stops += 1
-            calls = list(self._active)
-        for call in calls:
-            call.set()
+            if call is None:
+                self.stops += 1
+                calls = list(self._active)
+            else:
+                self.handle_stops.append(call)
+                self._stopped.add(call)
+                calls = [e for e, h in self._active.items() if h is call]
+        for ended in calls:
+            ended.set()
 
     def close(self) -> None:
         self.closed = True
         self.stop()
 
+    def _take_turn(self, call: threading.Event) -> bool:
+        """Wait for the engine as the real one does: a call stopped while waiting gives up."""
+        while not self._busy.acquire(timeout=0.005):
+            if call.is_set():
+                self._end(call)
+                return False
+        return True
+
+    @contextlib.contextmanager
+    def _release_on_exit(self) -> Generator[None]:
+        try:
+            yield
+        finally:
+            self._busy.release()
+
     def _check_open(self) -> None:
         if self.closed:  # as VoiceEngine does
             raise RuntimeError("the engine is closed")
 
-    def listen(self, timeout_s: float | None = None) -> Utterance | None:
+    def listen(
+        self, timeout_s: float | None = None, *, call: CallHandle | None = None
+    ) -> Utterance | None:
         self._check_open()
-        call = self._begin()
-        with self._busy:
+        self.handles_seen.append(("listen", call))
+        cancel = self._begin(call)
+        if not self._take_turn(cancel):
+            return None
+        with self._release_on_exit():
             self.listen_calls.append(timeout_s)
             self._state = "listening"
             self.emit(Listening())
             try:
                 deadline = None if timeout_s is None else time.monotonic() + timeout_s
-                while not call.is_set():
+                while not cancel.is_set():
                     try:
                         item = self.heard.get(timeout=0.01)
                     except queue.Empty:
@@ -118,10 +150,12 @@ class FakeEngine:
                 return None
             finally:
                 self._state = "idle"
-                self._end(call)
+                self._end(cancel)
 
-    def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = 1.5) -> bool:
-        del wait_s
+    def play(
+        self, pcm: bytes, *, sample_rate: int, wait_s: float = 1.5, call: CallHandle | None = None
+    ) -> bool:
+        del wait_s, call
         self._check_open()
         if self.play_error is not None:
             raise self.play_error
@@ -132,21 +166,32 @@ class FakeEngine:
             self._state = "idle"
         return True
 
-    def speak(self, text: str | Iterable[str], *, barge_in: bool = True) -> SpeakResult:
+    def speak(
+        self,
+        text: str | Iterable[str],
+        *,
+        barge_in: bool = True,
+        call: CallHandle | None = None,
+        then_listen: bool = False,
+    ) -> SpeakResult:
         del barge_in
         self._check_open()
-        call = self._begin()
-        with self._busy:
+        self.handles_seen.append(("speak", call))
+        self.then_listen_calls.append(then_listen)
+        cancel = self._begin(call)
+        if not self._take_turn(cancel):
+            return SpeakResult(completed=False, heard="", interrupted_by="stop")
+        with self._release_on_exit():
             self._state = "speaking"
             self.emit(Speaking())
             try:
                 if not isinstance(text, str):
-                    text = self._read_stream(text, call)
+                    text = self._read_stream(text, cancel)
                 self.speak_calls.append(text)
                 if self.hold_speech is not None:
-                    while not (call.is_set() or self.hold_speech.is_set()):
+                    while not (cancel.is_set() or self.hold_speech.is_set()):
                         time.sleep(0.005)
-                if call.is_set():
+                if cancel.is_set():
                     return SpeakResult(completed=False, heard="", interrupted_by="stop")
                 try:
                     item = self.spoken.get_nowait()
@@ -157,7 +202,7 @@ class FakeEngine:
                 return item
             finally:
                 self._state = "idle"
-                self._end(call)
+                self._end(cancel)
 
     def _read_stream(self, pieces: Iterable[str], call: threading.Event) -> str:
         """Read a stream of pieces as the engine does, on another thread, until it ends or a stop."""

@@ -86,7 +86,7 @@ def test_a_blank_text_or_session_is_a_400(
 
 def test_a_closed_engine_is_a_503() -> None:
     class Closed(FakeEngine):
-        def listen(self, timeout_s: float | None = None) -> None:
+        def listen(self, timeout_s: float | None = None, *, call: object = None) -> None:
             raise RuntimeError("the voice engine is closed")
 
     service = DaemonService(Closed(), DaemonConfig())
@@ -97,7 +97,7 @@ def test_a_closed_engine_is_a_503() -> None:
 
 def test_a_background_listen_that_crashes_ends_and_says_so() -> None:
     class Broken(FakeEngine):
-        def listen(self, timeout_s: float | None = None) -> None:
+        def listen(self, timeout_s: float | None = None, *, call: object = None) -> None:
             raise KeyError("boom")
 
     service = DaemonService(Broken(), DaemonConfig())
