@@ -299,11 +299,11 @@ def test_a_foreground_call_takes_the_mic_even_when_a_stop_misses_the_loop_listen
     real_stop = engine.stop
     missed: list[bool] = []
 
-    def stop_that_misses_once() -> None:
+    def stop_that_misses_once(*, call: Any = None) -> None:
         if not missed:
             missed.append(True)
             return
-        real_stop()
+        real_stop(call=call)
 
     monkeypatch.setattr(engine, "stop", stop_that_misses_once)
     replies: list[Any] = []

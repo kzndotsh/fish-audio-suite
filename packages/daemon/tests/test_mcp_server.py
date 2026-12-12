@@ -71,8 +71,8 @@ class FakeClient(DaemonClient):
     def status(self) -> Any:
         return self._answer("status")
 
-    def stop(self) -> Any:
-        return self._answer("stop")
+    def stop(self, *, session: str | None = None) -> Any:
+        return self._answer("stop", session=session)
 
     def set_voice(self, voice_id: str) -> Any:
         return self._answer("set_voice", voice_id=voice_id)
@@ -248,6 +248,7 @@ def test_set_voice_and_stop(tmp_path: Path) -> None:
     bridge = _bridge(client, tmp_path)
     assert _call(bridge, "set_voice", {"voice_id": "v2"}) == ("Voice set to v2.", False)
     assert _call(bridge, "stop", {}) == ("Stopped.", False)
+    assert client.calls[-1] == ("stop", {"session": SESSION})  # only this session's speech
 
 
 def test_voice_status_reports_the_daemon_and_whether_this_session_has_the_floor(

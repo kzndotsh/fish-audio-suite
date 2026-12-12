@@ -366,15 +366,21 @@ class DaemonClient:
         """
         return self._post("/v1/play", {"sound": sound})
 
-    def stop(self) -> Json:
+    def stop(self, *, session: str | None = None) -> Json:
         """Stop the speech or the listen in progress.
+
+        Parameters
+        ----------
+        session : str or None, optional
+            Stop only this session's calls and streams (and the toggle listen, when it holds
+            the floor). Everything when None.
 
         Returns
         -------
         dict
             ``stopped``.
         """
-        return self._post("/v1/stop")
+        return self._post("/v1/stop", None if session is None else {"session": session})
 
     def mute(self, muted: bool) -> Json:
         """Mute or unmute listening.
