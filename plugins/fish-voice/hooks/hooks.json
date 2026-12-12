@@ -1,0 +1,70 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" play attention >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" play attention >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" play done >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_PLUGIN_OPTION_SPEAK_MODE\" = final ] && UV_OFFLINE=1 uv run --quiet --no-project \"${CLAUDE_PLUGIN_ROOT}/scripts/speak_final.py\"; exit 0",
+            "async": true,
+            "timeout": 130
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" play error >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" hush >/dev/null 2>&1 || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

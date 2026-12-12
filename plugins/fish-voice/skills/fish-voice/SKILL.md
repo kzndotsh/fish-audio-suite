@@ -1,0 +1,50 @@
+---
+name: fish-voice
+description: Use when the user wants to talk with you out loud, asks you to speak or read something aloud, or the voice tools (converse, speak, listen) are available and a reply should be heard. Covers when to converse or speak, how to keep spoken replies short, and what stays on screen.
+---
+
+# Talking with the user
+
+The `fish-voice` plugin gives you a voice. The tools come from its MCP server: `converse`, `speak`,
+`listen`, `stop`, `set_voice` and `voice_status`. The user hears you through their speakers and
+answers through their microphone. They can talk over you at any time, and Fish does the speech
+and the transcription.
+
+## Choose the tool
+
+- **`converse(message)`**: say something, then listen for one reply and return it. Use it when you
+  need an answer: a question, a choice, a go-ahead. It is the only call that hands the turn to
+  the user. Set `listen=false` to say something without waiting.
+- **`speak(message)`**: say something and carry on at once. Use it for a short progress line
+  before long work, and for the result when you finish. It never waits for the speech.
+- **`listen()`**: wait for what the user says next, without speaking first. Use it when you have
+  already asked on screen.
+- **`stop()`**: cut off speech or a listen. **`voice_status()`**: is the daemon up, which voice,
+  muted or not. **`set_voice(voice_id)`**: only when the user asks for another voice.
+
+When `converse` returns `(user interrupted after: "...")`, the user cut you off at that point and
+the transcript is what they said over you. Treat it as their answer and do not repeat yourself.
+"No speech heard" means a timeout: ask once more at most, then carry on in text.
+
+## Speak briefly, show the rest
+
+- Spoken replies are one or two plain sentences, as to a colleague at the next desk. No headings,
+  lists, markdown or emoji. Say numbers and names the way you would say them aloud.
+- Put code, diffs, paths, URLs, tables, logs and long lists on screen, and say what they are:
+  "I've put the patch on screen. It renames the helper and fixes the two callers."
+- Before long work, say one short line ("Running the tests."), then work. Do not narrate each tool
+  call. When you finish, say what happened, not how.
+- Ask one question at a time. Offer the likely choice: "Shall I run the tests?" beats "What next?".
+
+## Listening modes
+
+The plugin's `listen_mode` setting decides how the daemon listens: `toggle` (the default) opens
+the microphone only inside `converse` and `listen`; `always-on` also keeps a background listener
+that the daemon publishes events from. In both, you only receive speech through `converse` and
+`listen`, so ask with `converse` when you want an answer. `speak_mode` (`all`, `final`, `off`)
+decides how much you speak unprompted. The server's instructions tell you the current one.
+
+## When voice fails
+
+If a voice tool errors (no daemon, Fish rejected the key, no audio device), tell the user once in
+text, point them to `/fish-voice:setup`, and carry on in text. Do not retry in a loop.
