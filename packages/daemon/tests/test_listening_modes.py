@@ -326,6 +326,40 @@ def test_a_transient_failure_does_not_end_the_loop(
     stream.close()
 
 
+def test_repeated_failures_back_off_up_to_a_cap(
+    always_on: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fish_audio_suite_daemon import service
+
+    waits: list[float] = []
+
+    class RecordingStop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            if timeout is not None and timeout >= 0.01:
+                waits.append(timeout)
+            return super().wait(0)
+
+    class Worker(service._Worker):  # pyright: ignore[reportPrivateUsage]
+        def __init__(self, *, one_shot: bool, deadline: float | None) -> None:
+            super().__init__(one_shot=one_shot, deadline=deadline)
+            self.stop = RecordingStop()
+
+    monkeypatch.setattr(service, "_Worker", Worker)
+    monkeypatch.setattr(service, "_RETRY_S", 0.01)
+    monkeypatch.setattr(service, "_MAX_RETRY_S", 0.04)
+    for _ in range(5):
+        always_on.engine.heard.put(RecognitionError("hiccup"))
+    always_on.engine.heard.put(said("recovered"))
+    always_on.engine.heard.put(RecognitionError("again"))
+    stream = always_on.client.events(idle_timeout_s=5)
+    next(stream)
+    always_on.client.arm()
+    assert _wait_for(stream, "utterance")["text"] == "recovered"
+    eventually(lambda: len(waits) == 6)
+    stream.close()
+    assert waits == [0.01, 0.02, 0.04, 0.04, 0.04, 0.01]
+
+
 def test_a_refused_key_ends_the_loop(always_on: Running) -> None:
     stream = always_on.client.events(idle_timeout_s=5)
     next(stream)
