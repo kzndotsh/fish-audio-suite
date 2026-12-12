@@ -132,7 +132,7 @@ Talk to Claude Code out loud: it speaks in a Fish voice, hears you, and stops wh
 >    /plugin install fish-voice@fish-audio-suite
 >    ```
 >
-> 2. Run `/fish-voice:setup`. It checks uv and PortAudio, runs the doctor, starts the daemon and plays a spoken test. It can also write `~/.config/fish-voice/daemon.env`, a private file that gives the key to a daemon Claude Code did not start.
+> 2. Run `/fish-voice:setup`. It checks uv and PortAudio, runs the doctor, starts the daemon and plays a spoken test. It can also create `~/.config/fish-voice/daemon.env`, a private file (mode 0600) that gives the key to a daemon Claude Code did not start; you paste the key into it in your own editor, so it never enters the conversation.
 > 3. Ask Claude something. In a terminal session the hands-free mod speaks as Claude writes and listens without a tool call.
 
 #### <img height="14" src="https://octicons-col.vercel.app/keyboard/22D3EE">&nbsp;&nbsp;Hands-Free Keys
@@ -166,7 +166,7 @@ Run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh" doctor` (or `fish-v
 | --- | --- |
 | Nothing is spoken, and a tool says audio is unavailable | PortAudio or an audio device is missing. Linux: `sudo apt install libportaudio2`. Check the doctor's `PortAudio` and `audio devices` lines |
 | "Fish rejected the API key" | The key is wrong or revoked. Fix the `fish_api_key` setting, then stop the daemon so it restarts with it |
-| The key works in Claude Code but a daemon started by hand or at login says it is not set | That daemon has no plugin settings. Write `~/.config/fish-voice/daemon.env` (`FISH_API_KEY=...`, mode 0600; `/fish-voice:setup` does it). A group- or world-readable file is refused, and the doctor prints the `chmod 600` |
+| The key works in Claude Code but a daemon started by hand or at login says it is not set | That daemon has no plugin settings. Write `~/.config/fish-voice/daemon.env` (`FISH_API_KEY=...`, mode 0600; `/fish-voice:setup` creates it for you to fill in). A group- or world-readable file is refused, and the doctor prints the `chmod 600` |
 | Earcons and the end-of-turn reading never play | The hooks run `uvx` offline and need the MCP server to have started once. Check the doctor's `uvx` line, then use `/mcp` to see that the `voice` server started |
 | The keys do nothing | Keys need a terminal session on Claude Code 2.1.333 or later. On macOS send Option as Meta. In WSL or SSH sessions no mod runs: use the monitor above |
 | The band says `muted` | `/fish unmute`. Muting stops only listening, never another session's speech |

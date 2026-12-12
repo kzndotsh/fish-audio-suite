@@ -56,31 +56,42 @@ starts again on the next voice call.
 
 The plugin passes the key to a daemon that its MCP server starts. A daemon started any other way
 (by hand, at login as a user service, or by the hands-free mod's setup) has no key, unless it can
-read an env file. Offer to write one, `~/.config/fish-voice/daemon.env` (`%APPDATA%\fish-voice` on
-Windows), which the daemon reads on its own when it exists. Ask first, and skip this when the user
+read an env file. Offer to create one, `daemon.env` in `${XDG_CONFIG_HOME:-~/.config}/fish-voice`
+(`%APPDATA%\fish-voice` on Windows), which the daemon reads on its own when it exists. Ask first, and skip this when the user
 only uses the MCP tools.
 
-The key is a secret: do not repeat it in your replies, and do not print it or the file with
-`echo`, `printf`, `cat` or `grep`. Never put it in a command line argument. When the user gives
-you the key and voice id, make the file private before the key goes into it, then fill it from a
-heredoc (or the Write tool) so the key is not in a command's arguments:
+The key is a secret, and everything in this conversation is kept in its transcript: the user's
+messages, every command you run (a heredoc's body included), what the Write and Edit tools
+write, and command output. So the key never passes through you:
+
+- Do not ask the user to paste the key here. Never write it into a file or a command yourself,
+  with a heredoc, `echo`, `printf` or the Write or Edit tool, and never put it in an argument.
+- Never show the file or the key: no `cat`, `head`, `less`, `grep`, `source`, `env` or `printenv`.
+- If the user pastes the key anyway, do not repeat it and do not write it into the file. Tell
+  them it is now in this conversation's history, suggest they make a new key on fish.audio, and
+  go on as below.
+
+Create the file private, with the key left blank, and without touching one that already exists
+(it may hold a key). The voice id is not a secret: put the one the user gives you in place of
+`VOICE_ID`, or leave it empty:
 
 ```sh
-mkdir -p ~/.config/fish-voice && umask 077
-: > ~/.config/fish-voice/daemon.env && chmod 600 ~/.config/fish-voice/daemon.env
-cat > ~/.config/fish-voice/daemon.env <<'EOF'
-FISH_API_KEY=<the key>
-FISH_VOICE_ID=<the voice id>
-EOF
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish-voice"
+umask 077 && mkdir -p "$dir"
+[ -e "$dir/daemon.env" ] || printf 'FISH_API_KEY=\nFISH_VOICE_ID=%s\n' 'VOICE_ID' > "$dir/daemon.env"
+chmod 600 "$dir/daemon.env"
 ```
 
-If the user would rather not paste the key into the conversation, create the file with only the
-`FISH_API_KEY=` and `FISH_VOICE_ID=` names (same steps) and tell them to open it and fill in the
-values. Then check only the mode, never the contents: `stat -c %a ~/.config/fish-voice/daemon.env`
-(`stat -f %Lp` on macOS) must print `600`. The daemon refuses a file that group or others can
-read, and the doctor says so with the `chmod` that fixes it. Run the doctor again (step 3): its
-`env file` line should pass, and the key and voice lines should pass in a shell that has neither.
-A running daemon does not re-read the file: stop it as in step 4.
+Then tell the user to open that file in their own editor, outside Claude Code, and paste the key
+after `FISH_API_KEY=` (and the voice id, if it is empty). Do not open an editor for them. When
+they say it is done, check only the mode, never the contents:
+`stat -c %a "${XDG_CONFIG_HOME:-$HOME/.config}/fish-voice/daemon.env"` (`stat -f %Lp` on macOS)
+must print `600`. The daemon refuses a file that group or others can read, and the doctor says so
+with the `chmod` that fixes it. Run the doctor again (step 3): its `env file` line should pass,
+and its `FISH_API_KEY` line says only `set` or `not set`, never the key. A running daemon does
+not re-read the file: stop it as in step 4. On Windows the file is
+`%APPDATA%\fish-voice\daemon.env`; Windows has no mode bits for the daemon to check, so tell
+the user to keep it in their own profile folder.
 
 To have the daemon up at login without a Claude Code session, offer the user service once the file
 exists: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh" service install --print` shows what
