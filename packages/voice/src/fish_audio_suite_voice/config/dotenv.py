@@ -15,6 +15,7 @@ from fish_audio_suite_voice.logutil.debug import warn
 
 __all__ = [
     "apply_cli_env_files",
+    "apply_dotenv_text",
     "load_dotenv",
 ]
 
@@ -166,6 +167,25 @@ def load_dotenv(path: Path, *, prefix: str = "") -> bool:
     except OSError as exc:
         warn(f"fish-voice: could not read env file {path}: {exc.strerror}")
         return False
+    apply_dotenv_text(text, source=path, prefix=prefix)
+    return True
+
+
+def apply_dotenv_text(text: str, *, source: Path, prefix: str = "") -> None:
+    """Fill ``os.environ`` from the ``KEY=VAL`` lines of dotenv text already read.
+
+    For a caller that opened and checked the file itself (its owner and mode, on the open
+    file), so it is not opened a second time by name.
+
+    Parameters
+    ----------
+    text : str
+        The file's text, without a BOM.
+    source : Path
+        The file, named in warnings.
+    prefix : str, optional
+        As for ``load_dotenv``.
+    """
     for raw in _logical_lines(text):
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -179,8 +199,7 @@ def load_dotenv(path: Path, *, prefix: str = "") -> bool:
                 os.environ[key] = val
             except ValueError:
                 # os.environ rejects an embedded NUL. Skip that key, keep the rest.
-                warn(f"fish-voice: skipped {key!r} in {path}: value or name has a NUL byte")
-    return True
+                warn(f"fish-voice: skipped {key!r} in {source}: value or name has a NUL byte")
 
 
 def apply_cli_env_files(paths: list[Path], *, required: bool) -> list[Path]:
