@@ -1,13 +1,13 @@
 # Architecture
 
-How fish-audio-suite is put together: the three packages, how data moves through them, and where to look when you change something. For setup and usage, see the [README](../README.md). For the rules contributors follow, see [CONTRIBUTING.md](../CONTRIBUTING.md) and the [invariants](#9-invariants) below. For latency, see [PERFORMANCE.md](PERFORMANCE.md).
+How fish-audio-suite is put together: the four packages, how data moves through them, and where to look when you change something. For setup and usage, see the [README](../README.md). For the rules contributors follow, see [CONTRIBUTING.md](../CONTRIBUTING.md) and the [invariants](#9-invariants) below. For latency, see [PERFORMANCE.md](PERFORMANCE.md).
 
 > [!NOTE]
 > Update this file when a module is added, renamed or split, or when a boundary between packages moves.
 
 ## 1. Project structure
 
-A uv workspace with three Python packages. The repository root is not a package.
+A uv workspace with four Python packages. The repository root is not a package.
 
 ```
 fish-audio-suite/
@@ -18,10 +18,13 @@ fish-audio-suite/
 │   ├── proxy/                     # OpenAI-compatible HTTP server
 │   │   ├── src/fish_audio_suite_proxy/
 │   │   └── tests/
-│   └── voice/                     # live TTS library + fish-voice CLI
-│       ├── src/fish_audio_suite_voice/  # tts, asr, capture, session, llm, config, logutil, cli
-│       ├── tests/
-│       └── dev.sh                 # runs fish-voice from the checkout
+│   ├── voice/                     # live TTS library + fish-voice CLI
+│   │   ├── src/fish_audio_suite_voice/  # tts, asr, capture, session, llm, config, logutil, cli
+│   │   ├── tests/
+│   │   └── dev.sh                 # runs fish-voice from the checkout
+│   └── daemon/                    # per-user voice daemon + fish-voice-daemon CLI
+│       ├── src/fish_audio_suite_daemon/
+│       └── tests/
 ├── tests/                         # repo-wide: env docs, repo rules, scripts
 ├── scripts/                       # dev tools: vad_compare, mic_levels, evals
 ├── docs/                          # INDEX.md lists them all
@@ -44,7 +47,7 @@ Each package has `py.typed` and a curated `__init__.py`. The names in a package 
 
 ## 2. High-level system diagram
 
-Two independent programs sit on one shared library. Neither program talks to the other.
+Two independent programs sit on one shared library. Neither program talks to the other. The daemon sits on top of voice: it drives one `VoiceEngine` for many Claude Code sessions over local HTTP.
 
 ```mermaid
 flowchart TB
@@ -251,6 +254,14 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 | `logutil` (logging) | `debug` (what every step logs through: the debug level, `debug`, `trace`, `warn`, the turn clock, and `on_terminal_line`, which lets the plain display close its reply line first), `format` (the tag, the time columns and the colours of a line), `file` (the run's file), `setup` (`configure_voice_logging`, `forward_logs` for a display's log pane, `mirror_conversation` for the file), `meta` (what a log line may show of a payload) |
 | `cli` (the `fish-voice` command) | `main` (start-up: the preflight checks, then one runtime both run modes use), `console_sink` (the plain terminal display, one subscriber that `main` attaches; it owns the open reply line), `session_view` (`reduce_view` folds the state, the reply, the recent turns' timings, how much of the chat the model is sent and the exit code into one immutable `SessionView`; `SpeechScale` and the drawing helpers), `tui` (the Textual app, `fish-voice --tui`, with `tui.tcss`; needs the `tui` extra: the title line, the state line with its level meter, the composer with its typed-line recall, the app keys and the command palette), `history_pane` (its conversation pane: the recorded turns and the turn in progress as heard, without cues, each message a `Bubble`, yours on the right and the reply on the left; selection, the edit keys, and clicks on a recorded turn's bubbles and its action hint, which carry the action in their style's meta; `fade_at` fades the rows in view toward the top of the pane, recomputed only when it scrolls, resizes or the selection changes), `turn_editor` (the editor the pane opens in place of a reply or the user's line), `chat_screens` (its dialogs: the saved chats, with search, rename and delete, and the keys; `printable` and `spoken`, how untrusted text and a reply are shown), `diagnostics` (the F12 screen: timings, the log, the reply as Fish read it, the session's models and how much of the chat the model is sent), `wording` (`with_detail`, `short_model`, `transport_failure`) |
 
+### 3.4. fish-audio-suite-daemon
+
+- **Description:** the voice plugin's backend for Claude Code. One daemon per user owns the mic and the speaker through a single `VoiceEngine`, and many sessions share it: they speak, listen or converse over authenticated loopback HTTP, and follow what happens on a Server-Sent Events stream. It has no LLM, no history and no screen.
+- **Technologies:** the standard library only (`http.server.ThreadingHTTPServer`, `json`, `secrets`, `threading`, `urllib`, `argparse`, `tomllib`), on kit and voice.
+- **Deployment:** runs on the user's machine: `fish-voice-daemon start` spawns `serve` detached, which binds `127.0.0.1` on a free port and writes `daemon.json` (port, bearer token, pid) into a user-only folder (`$XDG_RUNTIME_DIR/fish-voice/`, else the user state folder). Clients read that file.
+- **Key modules** (the import order is the `daemon-direction` contract in `pyproject.toml`): `cli` (the `fish-voice-daemon` commands) and `doctor` (local checks, no network), `runner` (`Daemon`: bind, publish the state file, serve, idle exit, clean up; the single-instance check), `server` (`DaemonHttpServer`: Origin and Host rejection, the bearer check, routes, the event stream) and `client` (`DaemonClient` and `DaemonError`, used by the CLI and later by the MCP server), `service` (`DaemonService`: speak, listen, converse, mute, the floor, and the toggle and always-on listening, with no HTTP), `hub` (`EventHub`, a bounded queue per client that drops the oldest), `engine_port` (`EnginePort`, the Protocol a fake engine satisfies in tests), `config` (`daemon.toml` and the folders), `state` (the state file and its permissions), `protocol` (`PROTOCOL`, the limits and the closed sets).
+- **Boundaries:** it never imports the proxy, and neither kit nor voice imports it. The protocol version is `PROTOCOL` in `protocol.py`; a change a client can see bumps it.
+
 ## 4. Data stores
 
 > [!IMPORTANT]
@@ -293,6 +304,9 @@ Keys stay with their own host. Each named LLM provider reads only its own key va
 > [!CAUTION]
 > The proxy spends your Fish credits for any client that can reach it. Without `FISH_PROXY_API_KEYS`, keep it on loopback.
 
+- **The daemon:**
+  - It listens on loopback only. Every request needs the bearer token from the state file (mode 0600, in a mode 0700 folder), compared in constant time. A request with an `Origin` header, or a `Host` that is not `127.0.0.1` or `localhost` with the daemon's port, is refused first, so a web page cannot reach it, even by DNS rebinding. Bodies are capped at 1 MiB.
+  - The token never leaves the machine and is not logged; the client ignores proxy environment variables so it cannot be sent through one.
 - **Authentication:**
   - The proxy has optional client keys (`FISH_PROXY_API_KEYS`, sent as a Bearer token). A set but empty value refuses to start, rather than silently turning authentication off.
   - Without keys it accepts any client, so it binds to loopback by default.

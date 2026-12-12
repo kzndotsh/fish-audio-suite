@@ -1,3 +1,115 @@
 # fish-audio-suite-daemon
 
-A per-user voice daemon for Claude Code. Part of [fish-audio-suite](../../README.md). Unofficial.
+A per-user voice daemon for Claude Code. One process owns the mic and the speaker through a single `VoiceEngine`, and many Claude Code sessions share it over local HTTP.
+
+Part of [fish-audio-suite](../../README.md). Unofficial.
+
+The daemon has no LLM and no screen. A session asks it to speak, to listen, or to do both, and the daemon serializes them on the one mic. It uses Fish for speech and for speech to text (no Whisper). Its runtime code is the standard library plus the [voice](../voice/README.md) package.
+
+```bash
+export FISH_API_KEY=...
+export FISH_VOICE_ID=...
+uv run --package fish-audio-suite-daemon fish-voice-daemon doctor
+uv run --package fish-audio-suite-daemon fish-voice-daemon start
+uv run --package fish-audio-suite-daemon fish-voice-daemon say "Tests are green."
+uv run --package fish-audio-suite-daemon fish-voice-daemon stop
+```
+
+## Discovery and auth
+
+The daemon binds `127.0.0.1` on a free port and writes `daemon.json` (`protocol`, `port`, `token`, `pid`, `started_at`) into a folder only you can open (mode 0700; the file is 0600):
+
+| Where | Folder |
+| --- | --- |
+| `$XDG_RUNTIME_DIR` is set | `$XDG_RUNTIME_DIR/fish-voice/` |
+| otherwise | `$XDG_STATE_HOME/fish-voice/`, or `~/.local/state/fish-voice/` (`%LOCALAPPDATA%\fish-voice` on Windows) |
+
+The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
+
+Every request needs `Authorization: Bearer <token>`, compared in constant time. A request that carries an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, is refused with 403 before the token is looked at, which keeps browsers and DNS-rebinding pages out. Bodies are limited to 1 MiB (413). Unknown routes are 404, a wrong method 405, bad JSON or a bad field 400.
+
+## HTTP API
+
+JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An error is `{"error": code, "message": text, "fatal": bool}`.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `GET` | `/v1/status` | | `state` (`idle`, `listening`, `speaking`, `muted`), `listen_mode`, `armed`, `muted`, `voice_id`, `floor`, `protocol`, `version`, `pid` |
+| `POST` | `/v1/speak` | `text`, `session?`, `wait?` (default true) | `completed`, `heard`, `interrupted_by` (`barge_in`, `stop`, null), `error`. With `wait: false`: 202 `{"accepted": true}` at once, and a `speak_done` event later |
+| `POST` | `/v1/listen` | `session?`, `timeout_s?` | `{"text", "duration_s"}`, or `{"text": null}` for nothing heard. `{"text": null, "muted": true}` at once when muted |
+| `POST` | `/v1/converse` | `text`, `session?`, `listen?` (default true), `timeout_s?` | `{"speak": ..., "listen": ...}`. After a barge-in the listen starts from the speech that interrupted. `listen` is null when it was off, or the speech was stopped or failed |
+| `POST` | `/v1/stop` | | Ends the speech or listen in progress, and a toggle listen. An always-on loop stays armed |
+| `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, `listen` returns null at once, the always-on loop pauses. Speech is not affected |
+| `POST` | `/v1/voice` | `voice_id` | The voice in effect |
+| `POST` | `/v1/floor` | `session` | The floor holder |
+| `POST` | `/v1/arm`, `/v1/disarm` | `timeout_s?` (arm, toggle mode) | See below |
+| `POST` | `/v1/shutdown` | | The daemon exits after replying |
+| `GET` | `/v1/events` | | A Server-Sent Events stream |
+
+**Floor.** Utterances heard in the background are addressed to the floor holder. The holder is the last session that claimed it with `/v1/floor`, or called `speak`, `listen` or `converse` with a `session`. A call without a `session` leaves it alone.
+
+**Listen modes** (`listen_mode` in the config). With `toggle` (default), `arm` starts one background listen (the press of a talk key) and publishes its utterance as an `utterance` event; a second `arm` while listening stops it (`toggled_off: true`), and arming while muted is a 409. With `always-on`, `arm` starts a loop that listens continuously, publishes every utterance, pauses while muted or while a `speak`, `listen` or `converse` runs, and ends on `disarm`. A foreground call takes the mic from a background listen at once.
+
+**Errors from Fish.** A `RecognitionError` is a 502 with `error: "recognition_failed"` and `fatal: false` (the network, a Fish outage: listen again). A refused API key is also a 502, with `error: "fish_key_rejected"` and `fatal: true`: fix the key first. 502 is used for both, so a 401 only ever means the daemon's own token. No audio device or PortAudio is a 503 `audio_unavailable`. In the background loop these arrive as `error` events; a fatal one ends the loop.
+
+**Events.** `GET /v1/events` sends `event: <type>` and `data: <json>` frames, starting with `hello`, and a `: keepalive` comment every 15 s. Every event has `type`, `seq` and `at` (epoch seconds):
+
+| `type` | Fields |
+| --- | --- |
+| `hello` | `protocol` |
+| `state` | `state` |
+| `utterance` | `text`, `duration_s`, `session` (the floor holder) |
+| `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` |
+| `barge_in` | `heard`, `session` |
+| `listening`, `speaking` | (from the engine) |
+| `interim` | `text`, while the user is still speaking, when the recogniser streams |
+| `dropped` | `reason`, `chars`: speech heard and not answered |
+| `muted`, `armed`, `floor`, `voice` | the new value, and `listen_mode` for `armed` |
+| `error` | `code`, `message`, `fatal?` |
+| `overflow` | `dropped`: this client was too slow and missed that many events |
+
+Each client has a queue of 256 events; when it is full the oldest is dropped.
+
+## Config
+
+`daemon.toml` in `$XDG_CONFIG_HOME/fish-voice/` (`~/.config/fish-voice/`; `%APPDATA%\fish-voice` on Windows). Every key is optional and an unknown key is an error:
+
+```toml
+listen_mode = "toggle"   # or "always-on"
+voice_id = "your-fish-reference-id"   # used when FISH_VOICE_ID is not set
+idle_exit_s = 0          # exit after this many idle seconds; 0 never exits
+```
+
+The Fish key, base, models and the audio tunes come from the environment exactly as `fish-voice` reads them (`FISH_API_KEY`, `FISH_VOICE_ID`, and the `FISH_VOICE_*` settings in the [voice README](../voice/README.md)). Start the daemon from an environment that has them. `serve` and `start` take `--listen-mode` and `--idle-exit` to override the file.
+
+## Command line
+
+`fish-voice-daemon [--state-dir DIR] COMMAND`:
+
+| Command | Does |
+| --- | --- |
+| `serve` | Run in the foreground. SIGINT and SIGTERM exit cleanly |
+| `start` | Spawn a detached `serve` (its log is `daemon.log` in the state folder), wait until `/v1/status` answers, print the port |
+| `stop` | Stop speech and listening, ask the daemon to exit, wait until it has |
+| `status [--json]` | One line, or the raw status. Exit 1 when no daemon runs |
+| `say TEXT...` | Speak and wait. Exit 2 when it was cut off, 1 on an error |
+| `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
+| `doctor` | Check PortAudio, `FISH_API_KEY`, a voice id, `daemon.toml`, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
+
+## Python client
+
+```python
+from fish_audio_suite_daemon import DaemonClient
+
+client = DaemonClient.from_state()  # reads the state file
+reply = client.converse("Shall I run the tests?", session="repo-a", timeout_s=15)
+print(reply["listen"]["text"])
+for event in client.events():  # hello first, then each event
+    ...
+```
+
+`DaemonClient` has a method per route, raises `DaemonError` (with `status`, `code` and `fatal`) when a request fails or the daemon is not running, and uses `urllib` only.
+
+## Testing
+
+`Daemon` takes anything that fits the `EnginePort` protocol, so the tests drive a fake engine over real loopback sockets, with no audio and no network.

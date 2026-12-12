@@ -2,7 +2,8 @@
 
 Unofficial Fish Audio toolkit, not affiliated with Fish Audio. uv workspace: `packages/kit`
 (shared text, cue, error and caption logic, no dependencies), `proxy` (OpenAI-compatible
-server), `voice` (live voice library and `fish-voice`).
+server), `voice` (live voice library and `fish-voice`), `daemon` (per-user voice daemon and
+`fish-voice-daemon`, on voice).
 
 - Setup `just sync`. `just check` runs CI's Python gates (`just workflows` and `just build` cover
   workflows and wheels); one package: `uv run pytest packages/<name>`.

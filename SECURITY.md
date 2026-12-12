@@ -31,6 +31,9 @@ in scope. I will credit you in the fix unless you prefer not to be named.
 
 ## What is in scope
 
+- **The daemon** (`fish-audio-suite-daemon`):
+  - Any way to reach a daemon route without its bearer token, or from a browser page (the
+    `Origin` and `Host` checks), or to read the state file as another user.
 - **The proxy** (`fish-audio-suite-proxy`):
   - Any way to use the proxy without a valid client key when `FISH_PROXY_API_KEYS`
     is set, including header and bearer parsing edge cases.
