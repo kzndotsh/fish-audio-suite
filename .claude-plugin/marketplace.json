@@ -1,0 +1,17 @@
+{
+  "name": "fish-audio-suite",
+  "description": "Plugins from fish-audio-suite, an unofficial Fish Audio toolkit",
+  "owner": {
+    "name": "Logan Honeycutt",
+    "email": "admin@kzn.sh"
+  },
+  "plugins": [
+    {
+      "name": "fish-voice",
+      "source": "./plugins/fish-voice",
+      "description": "Talk to Claude Code out loud with Fish Audio: speak replies, hear you out, barge in at any time.",
+      "category": "productivity",
+      "keywords": ["voice", "speech", "tts", "asr", "fish-audio"]
+    }
+  ]
+}
