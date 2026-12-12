@@ -15,6 +15,8 @@ from fish_audio_suite_daemon.client import DaemonClient, DaemonError
 from fish_audio_suite_daemon.config import (
     ConfigError,
     DaemonConfig,
+    env_file_path,
+    env_file_problem,
     load_daemon_config,
     state_dir,
 )
@@ -53,6 +55,12 @@ def _parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=text)
         p.add_argument("--listen-mode", choices=LISTEN_MODES, help="override daemon.toml")
         p.add_argument("--idle-exit", type=float, metavar="S", help="override idle_exit_s")
+        p.add_argument(
+            "--env-file",
+            type=Path,
+            metavar="FILE",
+            help="load FISH_* values from this user-only dotenv file (overrides env_file)",
+        )
     sub.add_parser("stop", help="stop what it is doing, then shut the daemon down")
     hush = sub.add_parser(
         "hush", help="stop the speech and the listen in progress; the daemon keeps running"
@@ -85,12 +93,23 @@ def _config(args: argparse.Namespace) -> DaemonConfig:
         config = replace(config, listen_mode=args.listen_mode)
     if getattr(args, "idle_exit", None) is not None:
         config = replace(config, idle_exit_s=max(0.0, args.idle_exit))
+    if getattr(args, "env_file", None) is not None:
+        config = replace(config, env_file=args.env_file.expanduser().absolute())
     return config
 
 
 def _start(args: argparse.Namespace, directory: Path) -> int:
+    config = _config(args)
+    env_file = env_file_path(config)
+    if env_file is not None:  # say so here: the detached daemon would only log it
+        problem = env_file_problem(env_file)
+        if problem is not None:
+            raise ConfigError(problem)
     state, started = start_background(
-        directory, listen_mode=args.listen_mode, idle_exit_s=args.idle_exit
+        directory,
+        listen_mode=args.listen_mode,
+        idle_exit_s=args.idle_exit,
+        env_file=config.env_file if args.env_file is not None else None,
     )
     if started:
         print(f"started on port {state.port} (pid {state.pid})")

@@ -35,6 +35,7 @@ def test_everything_in_order_passes(
     assert [c.name for c in checks] == [
         "PortAudio (sounddevice)",
         "daemon.toml",
+        "env file",
         "FISH_API_KEY",
         "voice id",
         "state folder",
@@ -190,3 +191,73 @@ def test_doctor_makes_no_network_calls_beyond_the_local_daemon(
     monkeypatch.setattr(socket.socket, "connect", spy)
     doctor.run_checks(home / "state")
     assert attempts == []
+
+
+# -- the env file -----------------------------------------------------------------------------
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+
+
+def _env_file(home: Path, text: str = "FISH_API_KEY=from-file\n", mode: int = 0o600) -> Path:
+    folder = home / "config" / "fish-voice"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "daemon.env"
+    path.write_text(text)
+    path.chmod(mode)
+    return path
+
+
+def test_no_env_file_is_fine(home: Path) -> None:
+    check = _by_name(home / "state")["env file"]
+    assert check.ok
+    assert "none" in check.detail
+
+
+@posix_only
+def test_a_user_only_env_file_passes_and_supplies_the_key(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    path = _env_file(home)
+    checks = _by_name(home / "state")
+    assert checks["env file"].ok
+    assert str(path) in checks["env file"].detail
+    assert checks["FISH_API_KEY"].ok
+
+
+@posix_only
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o644])
+def test_an_env_file_others_can_read_fails_with_a_chmod_and_is_not_loaded(
+    home: Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    path = _env_file(home, mode=mode)
+    checks = _by_name(home / "state")
+    assert not checks["env file"].ok
+    assert f"chmod 600 {path}" in checks["env file"].fix
+    assert not checks["FISH_API_KEY"].ok  # a file it refuses supplies nothing
+
+
+def test_a_missing_named_env_file_fails_with_a_fix(home: Path) -> None:
+    folder = home / "config" / "fish-voice"
+    folder.mkdir(parents=True)
+    (folder / "daemon.toml").write_text('env_file = "missing.env"')
+    check = _by_name(home / "state")["env file"]
+    assert not check.ok
+    assert "missing.env" in check.detail
+    assert "daemon.toml" in check.fix
+
+
+@posix_only
+def test_an_env_file_that_is_not_text_fails_to_read(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    folder = home / "config" / "fish-voice"
+    folder.mkdir(parents=True)
+    path = folder / "daemon.env"
+    path.write_bytes(b"\xff\xfe\x00bad")
+    path.chmod(0o600)
+    checks = _by_name(home / "state")
+    assert not checks["env file (read)"].ok
+    assert not checks["FISH_API_KEY"].ok

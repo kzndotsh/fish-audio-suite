@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -10,8 +11,12 @@ import pytest
 from fish_audio_suite_daemon import DaemonConfig, load_daemon_config
 from fish_audio_suite_daemon.config import (
     CONFIG_FILENAME,
+    ENV_FILENAME,
     ConfigError,
     config_dir,
+    env_file_path,
+    env_file_problem,
+    load_env_file,
     state_dir,
     voice_config,
 )
@@ -139,3 +144,108 @@ def test_the_file_voice_fills_in_when_the_environment_has_none(
     monkeypatch.delenv("FISH_VOICE_ID", raising=False)
     assert voice_config(DaemonConfig(voice_id="from-file")).fish_voice_id == "from-file"
     assert voice_config(DaemonConfig()).fish_voice_id == ""
+
+
+# -- the env file -----------------------------------------------------------------------------
+
+posix_files = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+
+
+def test_env_file_in_the_config_is_a_path_relative_to_the_file(tmp_path: Path) -> None:
+    path = _file(tmp_path, 'env_file = "keys.env"')
+    assert load_daemon_config(path).env_file == tmp_path / "keys.env"
+    path = _file(tmp_path, 'env_file = "/etc/fish.env"')
+    assert load_daemon_config(path).env_file == Path("/etc/fish.env")
+
+
+def test_env_file_may_start_with_the_home_folder(tmp_path: Path) -> None:
+    path = _file(tmp_path, 'env_file = "~/keys.env"')
+    config = load_daemon_config(path, {"HOME": str(tmp_path / "home")})
+    assert config.env_file == tmp_path / "home" / "keys.env"
+
+
+@pytest.mark.parametrize("text", ["env_file = 3", 'env_file = ""'])
+def test_a_bad_env_file_setting_is_refused(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ConfigError, match="env_file must be a path"):
+        load_daemon_config(_file(tmp_path, text))
+
+
+def _private(path: Path, text: str = "", mode: int = 0o600) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+    return path
+
+
+def test_the_default_env_file_is_daemon_env_beside_daemon_toml_when_it_exists(
+    tmp_path: Path,
+) -> None:
+    env = {"XDG_CONFIG_HOME": str(tmp_path)}
+    assert env_file_path(DaemonConfig(), env) is None
+    _private(tmp_path / "fish-voice" / ENV_FILENAME)
+    assert env_file_path(DaemonConfig(), env) == tmp_path / "fish-voice" / ENV_FILENAME
+    named = DaemonConfig(env_file=tmp_path / "other.env")
+    assert env_file_path(named, env) == tmp_path / "other.env"
+
+
+@posix_files
+def test_the_env_file_loads_only_fish_values_and_never_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _private(
+        tmp_path / "d.env",
+        "FISH_API_KEY=from-file\nFISH_VOICE_ID=from-file\nPATH=/evil\nOTHER=1\n",
+    )
+    for name in ("FISH_API_KEY", "OTHER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FISH_VOICE_ID", "already-set")
+    before_path = os.environ["PATH"]
+    assert load_env_file(DaemonConfig(env_file=path)) == path
+    assert os.environ["FISH_API_KEY"] == "from-file"
+    assert os.environ["FISH_VOICE_ID"] == "already-set"
+    assert os.environ["PATH"] == before_path
+    assert "OTHER" not in os.environ
+
+
+@posix_files
+def test_voice_config_reads_the_key_from_the_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _private(tmp_path / "d.env", "FISH_API_KEY=key-from-file\n")
+    monkeypatch.delenv("FISH_API_KEY", raising=False)
+    assert voice_config(DaemonConfig(env_file=path)).fish_api_key == "key-from-file"
+
+
+@posix_files
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o644, 0o660])
+def test_an_env_file_others_can_read_is_refused(tmp_path: Path, mode: int) -> None:
+    path = _private(tmp_path / "d.env", "FISH_API_KEY=k\n", mode)
+    assert env_file_problem(path) is not None
+    with pytest.raises(ConfigError, match="can be read by other users"):
+        load_env_file(DaemonConfig(env_file=path))
+
+
+def test_a_missing_or_non_file_env_file_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_env_file(DaemonConfig(env_file=tmp_path / "absent.env"))
+    assert "not a file" in str(env_file_problem(tmp_path))
+
+
+@posix_files
+def test_an_env_file_that_is_not_text_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "d.env"
+    path.write_bytes(b"\xff\xfe\x00")
+    path.chmod(0o600)
+    with pytest.raises(ConfigError, match="as text"):
+        load_env_file(DaemonConfig(env_file=path))
+
+
+@posix_files
+def test_a_file_of_another_user_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _private(tmp_path / "d.env")
+    monkeypatch.setattr(os, "getuid", lambda: path.stat().st_uid + 1)
+    assert "owned by another user" in str(env_file_problem(path))
+
+
+def test_no_env_file_loads_nothing(tmp_path: Path) -> None:
+    assert load_env_file(DaemonConfig(), {"XDG_CONFIG_HOME": str(tmp_path)}) is None

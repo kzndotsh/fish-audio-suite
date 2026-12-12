@@ -52,6 +52,36 @@ After a change, run `/reload-plugins`. A daemon that is already running keeps it
 listening mode: stop it with `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh" stop` and it
 starts again on the next voice call.
 
+## 4b. A key for a daemon Claude Code did not start (optional)
+
+The plugin passes the key to a daemon that its MCP server starts. A daemon started any other way
+(by hand, at login as a user service, or by the hands-free mod's setup) has no key, unless it can
+read an env file. Offer to write one, `~/.config/fish-voice/daemon.env` (`%APPDATA%\fish-voice` on
+Windows), which the daemon reads on its own when it exists. Ask first, and skip this when the user
+only uses the MCP tools.
+
+The key is a secret: do not repeat it in your replies, and do not print it or the file with
+`echo`, `printf`, `cat` or `grep`. Never put it in a command line argument. When the user gives
+you the key and voice id, make the file private before the key goes into it, then fill it from a
+heredoc (or the Write tool) so the key is not in a command's arguments:
+
+```sh
+mkdir -p ~/.config/fish-voice && umask 077
+: > ~/.config/fish-voice/daemon.env && chmod 600 ~/.config/fish-voice/daemon.env
+cat > ~/.config/fish-voice/daemon.env <<'EOF'
+FISH_API_KEY=<the key>
+FISH_VOICE_ID=<the voice id>
+EOF
+```
+
+If the user would rather not paste the key into the conversation, create the file with only the
+`FISH_API_KEY=` and `FISH_VOICE_ID=` names (same steps) and tell them to open it and fill in the
+values. Then check only the mode, never the contents: `stat -c %a ~/.config/fish-voice/daemon.env`
+(`stat -f %Lp` on macOS) must print `600`. The daemon refuses a file that group or others can
+read, and the doctor says so with the `chmod` that fixes it. Run the doctor again (step 3): its
+`env file` line should pass, and the key and voice lines should pass in a shell that has neither.
+A running daemon does not re-read the file: stop it as in step 4.
+
 ## 5. Start and test
 
 Call `voice_status`. If the daemon is not running, call `speak` with "Voice is ready." That starts

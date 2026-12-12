@@ -11,9 +11,12 @@ from pathlib import Path
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError
 from fish_audio_suite_daemon.config import (
     CONFIG_FILENAME,
+    ENV_FILENAME,
     ConfigError,
     DaemonConfig,
     config_dir,
+    env_file_path,
+    env_file_problem,
     load_daemon_config,
     voice_config,
 )
@@ -71,11 +74,34 @@ def _config(env: Mapping[str, str] | None) -> tuple[Check, DaemonConfig]:
     return Check("daemon.toml", ok=True, detail=f"{path} ({found})"), config
 
 
-def _keys(config: DaemonConfig) -> list[Check]:
-    loaded = voice_config(config)
+def _env_file(config: DaemonConfig, env: Mapping[str, str] | None) -> Check:
+    path = env_file_path(config, env)
+    if path is None:
+        return Check("env file", ok=True, detail=f"none ({ENV_FILENAME} is not present)")
+    problem = env_file_problem(path)
+    if problem is None:
+        return Check("env file", ok=True, detail=f"{path} (user-only)")
+    quoted = shlex.quote(str(path))
+    if "can be read by other users" in problem:
+        fix = f"chmod 600 {quoted}  (the daemon refuses to read it until then)"
+    elif "owned by another user" in problem:
+        fix = f"use a file you own: install -m 600 /dev/null {quoted}, then put your FISH_* values in it"
+    else:
+        fix = f"create it (mode 0600) or remove env_file from {CONFIG_FILENAME}"
+    return Check("env file", ok=False, detail=problem, fix=fix)
+
+
+def _keys(config: DaemonConfig, *, load_file: bool) -> list[Check]:
+    unreadable: list[Check] = []
+    try:
+        loaded = voice_config(config, load_file=load_file)
+    except ConfigError as e:  # the permissions were fine, but the file is not text
+        unreadable = [Check("env file (read)", ok=False, detail=str(e), fix="save it as UTF-8")]
+        loaded = voice_config(config, load_file=False)
     key = loaded.fish_api_key.strip()
     voice = loaded.fish_voice_id.strip()
     return [
+        *unreadable,
         Check(
             "FISH_API_KEY",
             ok=bool(key),
@@ -131,10 +157,12 @@ def run_checks(directory: Path, env: Mapping[str, str] | None = None) -> list[Ch
         One per check, in the order they print.
     """
     config_check, config = _config(env)
+    env_check = _env_file(config, env)
     steps: list[Callable[[], list[Check]]] = [
         lambda: [_audio()],
         lambda: [config_check],
-        lambda: _keys(config),
+        lambda: [env_check],
+        lambda: _keys(config, load_file=env_check.ok),
         lambda: [_folder(directory)],
         lambda: [_daemon(directory)],
     ]
