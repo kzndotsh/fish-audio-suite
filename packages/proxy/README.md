@@ -124,6 +124,7 @@ Fish now serves OpenAI-compatible, OpenRouter-compatible and ElevenLabs-compatib
 - `whisper-1`, `gpt-4o-transcribe` and the like map to `transcribe-1`, not `transcribe-1-pro`, until Fish retires it on December 31, 2026 and serves them as `transcribe-2-pro`. A transcription's `language` field only echoes what you sent.
 - WAV responses carry a placeholder header with a wrong length. Trust the byte count, or ask for MP3 or Opus.
 - Synthesis defaults to `latency: "low"`; send `X-Fish-Latency: normal` for the best quality.
+- `X-Fish-Model` (or `model` in `provider.options.fish-audio`) picks the speech model on synthesis, and must be an exact Fish model name such as `s3-pro`; anything else is a 400. Other `provider.options.fish-audio` keys that are not TTS parameters are dropped and named in the `Fish-Ignored-Provider-Options` response header.
 
 ## Settings
 
@@ -136,7 +137,7 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_TTS_MODEL` | `s3-pro` | Also `s3-pro-free` at no cost under fair use, `s2.1-pro`, `s2-pro` and `drama-3` |
 | `FISH_PROXY_TTS_ALIASES` | none | `alias=model,alias=model` on top of the OpenAI names |
 | `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields but ignores `text_format`, `verbatim` and `keyterms`. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
-| `FISH_ASR_LANGUAGE` | omitted | |
+| `FISH_ASR_LANGUAGE` | omitted | A code (`en`, `yue`), a tag sent as its code (`en-US` as `en`), or an English name (`English`). `transcribe-1-pro` gets two-letter codes only; anything else is left out and Fish detects the language. A request's `language` overrides it when the model takes it; one it doesn't falls back to this setting |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal`. A request field `latency` overrides it. `s3-pro-free` does not offer `low`, so the proxy sends it `balanced` |
 | `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |
 | `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |

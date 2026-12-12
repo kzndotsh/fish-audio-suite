@@ -566,7 +566,7 @@ Speech:
 | `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's `TTSConfig` refuses more than 300. `s3-pro` chunks by itself |
 | `FISH_MIN_CHUNK_LENGTH` | `50`. 0 to 100 |
 | `FISH_SAMPLE_RATE` | `44100` |
-| `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language. A code such as `en`, or a tag such as `en-US`, which is sent as its code (`en`). With `FISH_VOICE_STT=fish-realtime` that code is sent only when it is one of the 52 Fish takes there (such as `en`, `ja` or `yue`); any other leaves Fish to detect the language |
+| `FISH_ASR_LANGUAGE` | omitted, so Fish detects the language. A code such as `en` or `yue`, a tag such as `en-US`, which is sent as its code (`en`), or an English name such as `English`. `transcribe-1-pro` gets only two-letter codes; a name or a three-letter code is left out there. With `FISH_VOICE_STT=fish-realtime` that code is sent only when it is one of the 52 Fish takes there (such as `en`, `ja` or `yue`); any other leaves Fish to detect the language |
 | `FISH_ASR_MODEL` | `transcribe-2-pro`, or `transcribe-1-pro`. Fish retires `transcribe-1` on December 31, 2026 and serves it as `transcribe-2-pro` from then on. Any other id uses the default |
 | `FISH_VOICE_PLAYBACK` | `sounddevice`, or `file`, `stdout`, `mpv`. Duplex exits 2 on `file`, an unknown name, or `mpv` when it is not on `PATH` |
 | `FISH_VOICE_DEVICE` | host default. A PortAudio index or name, used for both the mic and the speaker |

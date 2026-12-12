@@ -4,7 +4,7 @@ For every voice and TTS model it makes one Fish turn through `FishSpeaker`, the 
 `fish-voice` speaks with, and writes a WAV file to `tmp/`. The file name holds the voice
 id, the model and a timestamp, so you can play them one after another and compare:
 
-    tmp/20261004-123456_<voice id>_s2.1-pro.wav
+    tmp/20261004-123456_<voice id>_s3-pro.wav
 
 It also prints the time to the first audio, the total time and the length of each clip.
 
@@ -49,7 +49,7 @@ from fish_audio_suite_voice.config.dotenv import load_dotenv
 VOICES: tuple[str, ...] = ()
 
 # Fish TTS models to try with each voice.
-TTS_MODELS: tuple[str, ...] = ("s2.1-pro",)
+TTS_MODELS: tuple[str, ...] = ("s3-pro",)
 
 # What to say. Fish [cue] tags work in it. A long line shows more of a voice.
 TEXT = (
