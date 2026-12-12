@@ -193,10 +193,11 @@ class EventHub:
         tuple
             The events with a ``seq`` above ``after`` (oldest first), the latest ``seq``, and
             how many events the caller missed because they fell out of the replay window (0
-            when none). Returns at once when the hub is closed.
+            when none). Returns at once when the hub is closed, and when ``after`` is past the
+            latest ``seq`` (a cursor from an earlier daemon), so the caller can start again.
         """
         with self._news:
-            if not self._closed and self._seq <= after:
+            if not self._closed and self._seq == after:
                 self._news.wait(timeout)
             events = [e for e in self._recent if e["seq"] > after]
             first = self._recent[0]["seq"] if self._recent else self._seq + 1

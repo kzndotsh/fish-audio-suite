@@ -53,6 +53,14 @@ def test_poll_counts_what_fell_out_of_the_window() -> None:
     assert (seq, lost) == (REPLAY + 10, 10)
 
 
+def test_a_cursor_past_the_latest_seq_returns_at_once() -> None:
+    hub = EventHub()
+    hub.publish("tick")
+    started = time.monotonic()
+    assert hub.poll(40, 5) == ([], 1, 0)
+    assert time.monotonic() - started < 1
+
+
 def test_closing_the_hub_wakes_a_poll() -> None:
     hub = EventHub()
     got: list[Any] = []

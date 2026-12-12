@@ -48,7 +48,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `POST` | `/v1/arm`, `/v1/disarm` | `timeout_s?` (arm, toggle mode) | See below |
 | `POST` | `/v1/shutdown` | | The daemon exits after replying |
 | `GET` | `/v1/events` | | A Server-Sent Events stream |
-| `GET` | `/v1/events/poll` | query `after?`, `timeout_s?` (default 20, at most 25) | `{"events": [...], "seq", "lost"}`. For a client that cannot hold a stream open (a Claude Code mod, whose `fetch` returns only when the body is complete). Without `after` it returns at once with the latest `seq`, to start a cursor. With it, it returns the events after that `seq`, oldest first, waiting up to `timeout_s` when there are none. The daemon keeps the last 512 events; `lost` counts any that fell out of that window since `after` |
+| `GET` | `/v1/events/poll` | query `after?`, `timeout_s?` (default 20, at most 25) | `{"events": [...], "seq", "lost"}`. For a client that cannot hold a stream open (a Claude Code mod, whose `fetch` returns only when the body is complete). Without `after` it returns at once with the latest `seq`, to start a cursor. With it, it returns the events after that `seq`, oldest first, waiting up to `timeout_s` when there are none (an `after` past the latest `seq`, from an earlier daemon, returns at once). The daemon keeps the last 512 events; `lost` counts any that fell out of that window since `after` |
 
 **Floor.** Utterances heard in the background are addressed to the floor holder. The holder is the last session that claimed it with `/v1/floor`, or called `speak`, `listen` or `converse` with a `session`. A call without a `session` leaves it alone.
 
