@@ -279,6 +279,7 @@ class _Call:
     handle: CallHandle | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     stopped: bool = False
+    admitted: bool = False  # False when it was stopped while still waiting for its turn
 
 
 @dataclass(slots=True, eq=False)
@@ -482,19 +483,22 @@ class VoiceEngine:
             return False, False, None
         return True, handle is not None and hold.handle is handle, hold.until
 
-    def _wait_turn(self, call: _Call, wait_s: float | None) -> None:
+    def _wait_turn(self, call: _Call, wait_s: float | None) -> bool:
         # Admitted when nothing runs and the engine is not kept for another handle's listen.
+        # A call stopped while it waits gives up its place at once, with nothing run.
         deadline = None if wait_s is None else time.monotonic() + wait_s
         with self._signal:
             while True:
                 if self._closed:  # also: closed while this call waited
                     raise RuntimeError("the voice engine is closed")
+                if call.stopped:
+                    return False
                 kept, mine, until = self._hold_for(call.handle)
                 if not self._running and (not kept or mine):
                     if mine:
                         self._hold = None
                     self._running = True
-                    return
+                    return True
                 limits = [] if until is None else [until]
                 if deadline is not None:
                     limits.append(deadline)
@@ -518,7 +522,10 @@ class VoiceEngine:
                 call.cancel.set()
             self._calls.add(call)
         try:
-            self._wait_turn(call, wait_s)
+            if not self._wait_turn(call, wait_s):
+                yield call  # stopped before its turn: the caller returns without running
+                return
+            call.admitted = True
             try:
                 with self._signal:
                     self._state = state
@@ -575,6 +582,8 @@ class VoiceEngine:
         if timeout_s is not None and timeout_s < 0:
             raise ValueError("timeout_s must not be negative")
         with self._turn("listening", handle=call) as turn:
+            if not turn.admitted:  # stopped while it waited: the mic was never touched
+                return None
             return self._listen(turn.cancel, timeout_s)
 
     def _listen(self, cancel: threading.Event, timeout_s: float | None) -> Utterance | None:
@@ -675,6 +684,8 @@ class VoiceEngine:
         if then_listen and call is None:
             raise ValueError("then_listen needs a call handle for the listen to share")
         with self._turn("speaking", handle=call) as turn:
+            if not turn.admitted:  # stopped while it waited: nothing was said
+                return SpeakResult(completed=False, heard="", interrupted_by="stop")
             return self._speak(text, turn, barge_in=barge_in, then_listen=then_listen)
 
     def _speak(
@@ -780,6 +791,8 @@ class VoiceEngine:
             raise ValueError("wait_s must not be negative")
         try:
             with self._turn("speaking", wait_s, call) as turn:
+                if not turn.admitted:
+                    return False
                 sink = make_sink(
                     self._config.playback,
                     sample_rate=sample_rate,
