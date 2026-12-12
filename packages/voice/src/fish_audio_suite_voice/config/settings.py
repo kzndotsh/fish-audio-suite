@@ -123,6 +123,9 @@ class VoiceCliConfig:
     hear_tone : bool
         Keep the tone Fish ASR hears in the voice (``[laughter]``) and give the model a short
         note about it for that turn. Experimental, and off by default.
+    show_cues : bool
+        Show each reply's cues and tags (``[warm]``, ``<whisper>``, ``<break>``) in the
+        full-screen app's chat, styled apart from the words. Off by default.
     history_turns : int
         User and assistant pairs kept in the chat history.
     history_cue_turns : int or None
@@ -183,6 +186,7 @@ class VoiceCliConfig:
     stt: SttTune = field(default_factory=SttTune)
     turn: TurnTune = field(default_factory=TurnTune)
     hear_tone: bool = False
+    show_cues: bool = False
     history_turns: int = DEFAULT_HISTORY_TURNS
     history_cue_turns: int | None = None
     repeat_window_s: float = DEFAULT_REPEAT_WINDOW_S
@@ -380,6 +384,7 @@ def load_config() -> VoiceCliConfig:
         stt=stt,
         turn=TurnTune.from_env(),
         hear_tone=read_flag("FISH_VOICE_HEAR_TONE", default=False),
+        show_cues=read_flag("FISH_VOICE_SHOW_CUES", default=False),
         history_turns=_HISTORY_TURNS.read(),
         history_cue_turns=_history_cue_turns(),
         repeat_window_s=_REPEAT_WINDOW.read(),

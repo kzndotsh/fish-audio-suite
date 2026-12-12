@@ -106,6 +106,8 @@ class _Harness:
         chat_dir: Path | None = None,
         shape: Callable[[str], str] | None = None,
         editor: str = "vi",
+        *,
+        show_cues: bool = False,
     ) -> None:
         self.bus = EventBus()
         self.session = DuplexSession()
@@ -120,6 +122,7 @@ class _Harness:
             chat_dir=chat_dir,
             shape=shape,
             editor=editor,
+            show_cues=show_cues,
         )
         self.app.notify = lambda message, **_kwargs: self.toasts.append(str(message))
 
@@ -266,6 +269,39 @@ def test_the_pane_shows_every_turn_as_it_was_heard_and_marks_hidden_and_edited_o
             "you: three\nai: a better third.\nedited",
         ]
         assert [row.has_class("hidden") for row in harness.rows()] == [False, True, False]
+
+    _drive(harness, scenario)
+
+
+def test_show_cues_draws_each_reply_with_its_cues_and_tags() -> None:
+    harness = _Harness(show_cues=True)
+    record = Record("be brief")
+    record.add_user_line("one")
+    record.add_reply("[warm] Okay. <break> <whisper>There</whisper> it is.", interrupted=False)
+
+    async def scenario(pilot: Pilot[int]) -> None:
+        await _show(pilot, harness, _shown(record))
+        assert harness.lines() == [
+            "you: one\nai: [warm] Okay. <break> <whisper>There</whisper> it is."
+        ]
+
+    _drive(harness, scenario)
+
+
+def test_show_cues_dims_the_words_not_heard_yet_and_the_cues_among_them() -> None:
+    harness = _Harness(show_cues=True)
+
+    async def scenario(pilot: Pilot[int]) -> None:
+        pane = harness.pane
+        pane.show_reply("[warm] Okay. <break> There [soft] it is.")
+        pane.show_heard(len("Okay. <break> There"))
+        await pilot.pause()
+        content = pane._reply_content()
+        assert content.plain == "[warm] Okay. <break> There [soft] it is."
+        unheard = [content.plain[s.start : s.end] for s in content.spans if "dim" in str(s.style)]
+        assert unheard == ["[soft]", "it is."]
+        pane.end_playback()
+        assert not [s for s in pane._reply_content().spans if "dim" in str(s.style)]
 
     _drive(harness, scenario)
 

@@ -43,6 +43,18 @@ def test_the_directed_prompt_offers_its_paired_tags_and_no_fixed_cue_list() -> N
     assert not any(f"[{name}]" in DIRECTED_SYSTEM_PROMPT for name in FISH_EMOTIONS)
 
 
+def test_the_directed_prompt_asks_for_pauses_as_directions_and_never_a_break_tag() -> None:
+    # Drama 3 takes a pause as a free direction where it falls; <break> is scrubbed as HTML.
+    rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("A pause"))
+    assert "short pause or long pause" in rule
+    # Pauses add nuance to a call, so they are asked for often, each with when it fits.
+    assert "use them often" in DIRECTED_SYSTEM_PROMPT
+    assert any(s.startswith("A short pause is") for s in DIRECTED_SYSTEM_PROMPT.split(". "))
+    assert any(s.startswith("A long pause is") for s in DIRECTED_SYSTEM_PROMPT.split(". "))
+    never = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if "<break>" in s)
+    assert never.startswith("Never write <break>")
+
+
 def test_the_directed_prompt_asks_for_short_directions() -> None:
     # The voice starts only once the first sentence, its direction included, is written.
     rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("Write directions"))

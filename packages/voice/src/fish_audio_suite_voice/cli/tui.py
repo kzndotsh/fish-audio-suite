@@ -423,6 +423,9 @@ class VoiceApp(App[int]):
     editor : str, optional
         The command Ctrl+E hands a line being edited to, with any arguments
         (``config.settings.editor_from_env``). ``vi`` by default.
+    show_cues : bool, optional
+        Show each reply's cues and tags in the chat, styled apart from its words
+        (``FISH_VOICE_SHOW_CUES``). Off by default: a reply is shown as it is heard.
     """
 
     TITLE: str | None = _APP_NAME
@@ -454,8 +457,10 @@ class VoiceApp(App[int]):
         chat_dir: Path | None = None,
         shape: Callable[[str], str] | None = None,
         editor: str = "vi",
+        show_cues: bool = False,
     ) -> None:
         super().__init__()
+        self._show_cues = show_cues
         self._models = models
         self._editor = editor
         self._runner = runner
@@ -492,7 +497,11 @@ class VoiceApp(App[int]):
                 Content("? keys").stylize(Style.from_meta({"@click": "app.keys"})), id="keys-hint"
             )
         yield Conversation(
-            id="conversation", send=self._live.send, hold_mic=self._hold_mic, editor=self._editor
+            id="conversation",
+            send=self._live.send,
+            hold_mic=self._hold_mic,
+            editor=self._editor,
+            show_cues=self._show_cues,
         )
         yield Static(
             f"Terminal too small. Make it at least {_MIN_SIZE[0]}x{_MIN_SIZE[1]}, or Ctrl+Q to quit.",

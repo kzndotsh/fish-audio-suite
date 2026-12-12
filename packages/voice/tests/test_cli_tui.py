@@ -132,10 +132,12 @@ class _FakeApp:
         chat_dir: Path | None = None,
         shape: Callable[[str], str] | None = None,
         editor: str = "vi",
+        show_cues: bool = False,
     ) -> None:
         self.runner = runner
         self.shape = shape
         self.editor = editor
+        self.show_cues = show_cues
         self.live = live
         self.session = session
         self.info = info
@@ -185,9 +187,18 @@ def _patch_session(monkeypatch: pytest.MonkeyPatch, calls: dict[str, Any]) -> No
     monkeypatch.setattr(cli, "forward_logs", lambda: lambda: calls.setdefault("stopped", True))
 
 
+def test_fish_voice_show_cues_reaches_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FISH_VOICE_SHOW_CUES", "1")
+    c = _configured(monkeypatch)
+    _patch_session(monkeypatch, {})
+    assert asyncio.run(run_tui(c, debug=DebugLevel.OFF)) == 0
+    assert _FakeApp.instances[0].show_cues is True
+
+
 def test_run_tui_gives_the_session_to_the_app_with_the_console_off(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.delenv("FISH_VOICE_SHOW_CUES", raising=False)
     c = _configured(monkeypatch)
     monkeypatch.delenv("VISUAL", raising=False)
     monkeypatch.setenv("EDITOR", "nano -w")
@@ -196,6 +207,7 @@ def test_run_tui_gives_the_session_to_the_app_with_the_console_off(
     assert asyncio.run(run_tui(c, debug=DebugLevel.EVENTS)) == 0
     app = _FakeApp.instances[0]
     assert app.editor == "nano -w"  # what Ctrl+E opens a line being edited in
+    assert app.show_cues is False  # FISH_VOICE_SHOW_CUES is off by default
     assert "voice123" in app.info
     assert "model" in app.info
     # The title line names the chat model and the TTS model, not the provider or voice.
