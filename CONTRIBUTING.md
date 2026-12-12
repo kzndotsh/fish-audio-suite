@@ -1,8 +1,8 @@
 # Contributing
 
-Thanks for helping. This is a uv workspace of three packages under `packages/`:
-`kit` (shared text and error code), `proxy` (the OpenAI-compatible server) and
-`voice` (the live voice client). Read the [invariants in ARCHITECTURE.md](docs/ARCHITECTURE.md#9-invariants)
+Thanks for helping. This is a uv workspace of four packages under `packages/`:
+`kit` (shared text and error code), `proxy` (the OpenAI-compatible server),
+`voice` (the live voice client) and `daemon` (the per-user voice daemon). Read the [invariants in ARCHITECTURE.md](docs/ARCHITECTURE.md#9-invariants)
 first: the rules most easily broken, each with its reason.
 
 ## Set up
@@ -113,9 +113,10 @@ release. A deprecated name keeps working and emits `DeprecationWarning`, with
 `stacklevel=2` so the warning points at the caller, and the message names the
 replacement and the version that deprecated it. A renamed environment variable
 keeps its old name the same way and logs a warning that names the new one.
-Proxy and voice pin the kit releases that cannot break them: one minor before 1.0.0
-and one major from 1.0.0. When a kit change breaks proxy or voice, bump that range in
-the same change, and release the three packages together.
+Proxy, voice and the daemon pin the kit releases that cannot break them, and the daemon pins
+the voice release the same way: one minor before 1.0.0 and one major from 1.0.0. When a kit
+change breaks proxy, voice or the daemon, or a voice change breaks the daemon, bump that range
+in the same change, and release the four packages together.
 
 ## Releases and release notes
 
@@ -142,6 +143,7 @@ and the changelog prints it before the subject:
 | `kit` | `packages/kit` |
 | `proxy` | `packages/proxy` |
 | `voice` | `packages/voice`; add a sub-scope when it helps, such as `voice/tts` |
+| `daemon` | `packages/daemon` |
 | `examples` | `examples/` |
 | `scripts` | `scripts/` and the `justfile` recipes that run them |
 | `packaging` | Binaries, installers and license notices under `packaging/` |

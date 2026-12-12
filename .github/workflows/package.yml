@@ -353,7 +353,7 @@ jobs:
               f"packages/{pkg}/pyproject.toml": tomllib.loads(
                   pathlib.Path("packages", pkg, "pyproject.toml").read_text()
               )["project"]["version"]
-              for pkg in ("kit", "proxy", "voice")
+              for pkg in ("kit", "proxy", "voice", "daemon")
           }
           found["packaging/briefcase/pyproject.toml"] = tomllib.loads(
               pathlib.Path("packaging/briefcase/pyproject.toml").read_text()

@@ -40,6 +40,7 @@ SCOPES = (
     "kit",
     "proxy",
     "voice",
+    "daemon",
     "examples",
     "scripts",
     "packaging",

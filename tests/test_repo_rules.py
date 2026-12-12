@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 KIT_SRC = ROOT / "packages" / "kit" / "src"
 KIT_PACKAGE = KIT_SRC / "fish_audio_suite_kit"
 VOICE_SRC = ROOT / "packages" / "voice" / "src" / "fish_audio_suite_voice"
+DAEMON_SRC = ROOT / "packages" / "daemon" / "src" / "fish_audio_suite_daemon"
 
 
 def _modules(base: Path) -> list[Path]:
@@ -129,9 +130,7 @@ def test_the_justfile_and_the_ci_action_use_the_same_coverage_floors() -> None:
 
     just = floors(ROOT / "justfile")
     action = floors(ROOT / ".github" / "actions" / "gates" / "action.yml")
-    assert len(just) == 4, (
-        f"expected a total and three package floors in the justfile, found {just}"
-    )
+    assert len(just) == 5, f"expected a total and four package floors in the justfile, found {just}"
     assert just == action, f"coverage floors differ: justfile {just}, gates action {action}"
 
 
@@ -151,7 +150,7 @@ def test_proxy_and_voice_import_kit_only_through_its_root() -> None:
     """A submodule or private kit import breaks the curated, golden-checked API."""
     offenders = [
         f"{path.relative_to(ROOT)}:{line} imports {module}"
-        for package in ("proxy", "voice")
+        for package in ("proxy", "voice", "daemon")
         for path in _modules(ROOT / "packages" / package)
         if ".venv" not in path.parts
         for module, line in _imports(path)
@@ -194,7 +193,7 @@ def test_proxy_and_voice_shape_cues_through_one_cue_style() -> None:
     """Shape with ``CueStyle``, so the flags and the step order cannot differ between callers."""
     offenders = [
         f"{path.relative_to(ROOT)}:{where}"
-        for package in ("proxy", "voice")
+        for package in ("proxy", "voice", "daemon")
         for path in _modules(ROOT / "packages" / package / "src")
         for where in _loose_cue_flags(path)
     ]
@@ -227,7 +226,7 @@ def test_every_license_copy_matches_the_root_license() -> None:
     # Each package's wheel must hold its own copy (PEP 639 keeps license files inside the
     # package). Copy the root LICENSE over the one named. The installers copy it in CI.
     root = (ROOT / "LICENSE").read_bytes()
-    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice")]
+    copies = [ROOT / "packages" / name / "LICENSE" for name in ("kit", "proxy", "voice", "daemon")]
     assert [path for path in copies if path.read_bytes() != root] == []
 
 
@@ -355,7 +354,11 @@ def _layer_rows(contract_id: str) -> list[list[str]]:
 
 @pytest.mark.parametrize(
     ("contract_id", "package"),
-    [("voice-direction", VOICE_SRC), ("kit-layers", KIT_PACKAGE)],
+    [
+        ("voice-direction", VOICE_SRC),
+        ("kit-layers", KIT_PACKAGE),
+        ("daemon-direction", DAEMON_SRC),
+    ],
 )
 def test_every_module_sits_in_exactly_one_row_of_its_layers_contract(
     contract_id: str, package: Path
@@ -381,7 +384,7 @@ def test_every_module_sits_in_exactly_one_row_of_its_layers_contract(
     )
 
 
-PACKAGE_SOURCES = [ROOT / "packages" / name / "src" for name in ("kit", "proxy", "voice")]
+PACKAGE_SOURCES = [ROOT / "packages" / name / "src" for name in ("kit", "proxy", "voice", "daemon")]
 _ENV_MODULES = (
     ROOT / "packages" / "kit" / "src" / "fish_audio_suite_kit" / "config" / "env.py",
     VOICE_SRC / "config" / "env.py",
@@ -406,7 +409,7 @@ _READERS = _env_readers()
 
 
 def _source_modules(*names: str) -> list[Path]:
-    wanted = names or ("kit", "proxy", "voice")
+    wanted = names or ("kit", "proxy", "voice", "daemon")
     return [path for name in wanted for path in _modules(ROOT / "packages" / name / "src")]
 
 
@@ -574,10 +577,10 @@ def _scripts(name: str) -> object:
     return module
 
 
-def test_proxy_and_voice_pin_the_current_kit_minor() -> None:
+def test_proxy_voice_and_the_daemon_pin_the_current_kit_minor() -> None:
     """Fix with ``just release-prep``: it moves the kit range with the version."""
     expected = _scripts("release_prep").kit_range(_kit_version())  # type: ignore[attr-defined]
-    for name in ("proxy", "voice"):
+    for name in ("proxy", "voice", "daemon"):
         path = ROOT / "packages" / name / "pyproject.toml"
         deps = tomllib.loads(path.read_text(encoding="utf-8"))["project"]["dependencies"]
         pins = [d.replace(" ", "") for d in deps if d.startswith("fish-audio-suite-kit")]
@@ -586,8 +589,18 @@ def test_proxy_and_voice_pin_the_current_kit_minor() -> None:
         )
 
 
-def test_the_workspace_has_exactly_three_distributions() -> None:
-    """The workspace ships three distributions, never a fourth, and none declares an OTel SDK."""
+def test_the_daemon_pins_the_current_voice_minor() -> None:
+    """Fix with ``just release-prep``: it moves the voice range the daemon needs with the version."""
+    expected = _scripts("release_prep").kit_range(_kit_version())  # type: ignore[attr-defined]
+    path = ROOT / "packages" / "daemon" / "pyproject.toml"
+    deps = tomllib.loads(path.read_text(encoding="utf-8"))["project"]["dependencies"]
+    pins = [d.replace(" ", "") for d in deps if d.startswith("fish-audio-suite-voice")]
+    assert len(pins) == 1
+    assert pins[0].endswith(expected), f"{path.relative_to(ROOT)} must require voice{expected}"
+
+
+def test_the_workspace_has_exactly_four_distributions() -> None:
+    """The workspace ships four distributions, never a fifth, and none declares an OTel SDK."""
     names: set[str] = set()
     otel: list[str] = []
     members = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"][
@@ -605,9 +618,12 @@ def test_the_workspace_has_exactly_three_distributions() -> None:
             for r in requirements
             if r.lower().startswith("opentelemetry")
         ]
-    assert names == {"fish-audio-suite-kit", "fish-audio-suite-proxy", "fish-audio-suite-voice"}, (
-        f"the workspace ships exactly kit, proxy and voice; found {sorted(names)}"
-    )
+    assert names == {
+        "fish-audio-suite-kit",
+        "fish-audio-suite-proxy",
+        "fish-audio-suite-voice",
+        "fish-audio-suite-daemon",
+    }, f"the workspace ships exactly kit, proxy, voice and the daemon; found {sorted(names)}"
     assert not otel, "no package declares an OpenTelemetry dependency:\n" + "\n".join(otel)
 
 
@@ -1085,7 +1101,7 @@ def test_no_kit_regex_is_copied() -> None:
         kit_verbose |= verbose
     offenders = [
         f"{path.relative_to(ROOT)}:{line} copies a kit regex: {literal}"
-        for path in _source_modules("proxy", "voice")
+        for path in _source_modules("proxy", "voice", "daemon")
         for literal, line in _string_literals(path).items()
         if _copied(literal, kit_exact, kit_verbose)
     ]

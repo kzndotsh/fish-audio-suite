@@ -65,7 +65,7 @@ jobs:
           tag = os.environ["TAG"]
           wanted = tag.removeprefix("v")
           bad = []
-          for pkg in ("kit", "proxy", "voice"):
+          for pkg in ("kit", "proxy", "voice", "daemon"):
               path = pathlib.Path("packages") / pkg / "pyproject.toml"
               version = tomllib.loads(path.read_text())["project"]["version"]
               if version != wanted:

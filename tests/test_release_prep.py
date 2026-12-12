@@ -39,13 +39,20 @@ def test_the_kit_range_follows_what_may_break(version: str, expected: str) -> No
     assert _script().kit_range(version) == expected
 
 
-@pytest.mark.parametrize("name", ["proxy", "voice"])
+@pytest.mark.parametrize("name", ["proxy", "voice", "daemon"])
 def test_a_package_gets_the_new_version_and_kit_range(name: str) -> None:
     text = (ROOT / "packages" / name / "pyproject.toml").read_text()
     project = tomllib.loads(_script().set_project_version(text, "0.2.0"))["project"]
     assert project["version"] == "0.2.0"
     kit = [dep for dep in project["dependencies"] if dep.startswith("fish-audio-suite-kit")]
     assert kit == ["fish-audio-suite-kit>=0.2,<0.3"]
+
+
+def test_the_daemon_gets_the_new_voice_range_with_its_extras() -> None:
+    text = (ROOT / "packages" / "daemon" / "pyproject.toml").read_text()
+    project = tomllib.loads(_script().set_project_version(text, "0.3.0"))["project"]
+    assert "fish-audio-suite-voice[speakers,vad,aec]>=0.3,<0.4" in project["dependencies"]
+    assert "fish-audio-suite-kit>=0.3,<0.4" in project["dependencies"]
 
 
 def test_kit_keeps_its_own_name_and_gets_the_new_version() -> None:
@@ -104,11 +111,11 @@ def test_a_failed_relock_puts_every_file_back(
         shutil.copy(source, target)
         copies.append(target)
     # Windows line endings in one file: the rollback must give back the same bytes.
-    copies[5].write_bytes(copies[5].read_bytes().replace(b"\n", b"\r\n"))
+    copies[6].write_bytes(copies[6].read_bytes().replace(b"\n", b"\r\n"))
     monkeypatch.setattr(script, "ROOT", tmp_path)
-    monkeypatch.setattr(script, "PACKAGES", copies[:3])
-    monkeypatch.setattr(script, "BRIEFCASE", copies[3])
-    monkeypatch.setattr(script, "CHANGELOG", copies[5])
+    monkeypatch.setattr(script, "PACKAGES", copies[:4])
+    monkeypatch.setattr(script, "BRIEFCASE", copies[4])
+    monkeypatch.setattr(script, "CHANGELOG", copies[6])
     originals = {path: path.read_bytes() for path in copies}
 
     def failing_lock(*_args: object, **_kwargs: object) -> None:
