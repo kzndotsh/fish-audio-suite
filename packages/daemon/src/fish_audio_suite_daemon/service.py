@@ -463,8 +463,9 @@ class DaemonService:
         Parameters
         ----------
         muted : bool
-            True to stop listening: a listen in progress ends, ``listen`` returns at once with
-            no text and the always-on loop pauses. Speaking is not affected.
+            True to stop listening: a listen in progress ends, a toggle ``arm`` is disarmed,
+            ``listen`` returns at once with no text and the always-on loop pauses. Speaking is
+            not affected.
 
         Returns
         -------
@@ -534,7 +535,8 @@ class DaemonService:
         Parameters
         ----------
         timeout_s : float or None, optional
-            Toggle mode only: stop listening after this many seconds without an utterance.
+            Toggle mode only: stop listening after this many seconds without an utterance,
+            time paused for a foreground call included. Ignored in ``always-on`` mode.
 
         Returns
         -------
@@ -562,8 +564,9 @@ class DaemonService:
         if toggled:
             self.disarm()
             return {"armed": False, "listen_mode": mode, "toggled_off": True}
-        deadline = None if timeout_s is None else self._clock() + timeout_s
-        worker = _Worker(one_shot=mode == "toggle", deadline=deadline)
+        one_shot = mode == "toggle"
+        deadline = None if timeout_s is None or not one_shot else self._clock() + timeout_s
+        worker = _Worker(one_shot=one_shot, deadline=deadline)
         with self._cond:
             if self._worker is not None:  # another request armed first
                 return {"armed": True, "listen_mode": mode}
@@ -622,6 +625,10 @@ class DaemonService:
                 return
             with self._cond:
                 while self._paused(worker) and not worker.stop.is_set():
+                    if worker.one_shot and self._muted:
+                        return  # muting ends a toggle listen, as arming while muted is refused
+                    if worker.deadline is not None and self._clock() >= worker.deadline:
+                        return
                     self._cond.wait(LISTEN_SLICE_S)
                 if worker.stop.is_set():
                     return
