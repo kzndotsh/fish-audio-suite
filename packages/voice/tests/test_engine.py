@@ -576,3 +576,11 @@ def test_play_closes_the_sink_when_it_fails_to_start(monkeypatch: pytest.MonkeyP
         engine.play(b"\0\0", sample_rate=24_000)
     assert sink.calls == [("start", None), ("finish", False)]
     assert engine.state == "idle"
+
+
+def test_play_refuses_a_negative_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+    with pytest.raises(ValueError, match="wait_s"):
+        engine.play(b"\0\0", sample_rate=24_000, wait_s=-1)
+    assert sink.calls == []
