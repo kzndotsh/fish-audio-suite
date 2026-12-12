@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -67,6 +68,23 @@ def test_the_installer_gets_the_new_version_and_pins_that_voice() -> None:
     briefcase = tomllib.loads(_script().set_briefcase_version(text, "0.2.0"))["tool"]["briefcase"]
     assert briefcase["version"] == "0.2.0"
     assert briefcase["app"]["fish-voice"]["requires"] == ["fish-audio-suite-voice[cli,tui]==0.2.0"]
+
+
+def test_the_plugin_gets_the_new_version_and_ref() -> None:
+    script = _script()
+    manifest = (ROOT / "plugins" / "fish-voice" / ".claude-plugin" / "plugin.json").read_text()
+    assert json.loads(script.set_plugin_version(manifest, "0.3.0"))["version"] == "0.3.0"
+    mcp = (ROOT / "plugins" / "fish-voice" / ".mcp.json").read_text()
+    refs = script.set_plugin_ref(mcp, "0.3.0")
+    args = json.loads(refs)["mcpServers"]["voice"]["args"]
+    specs = [a for a in args if "git+" in a]
+    assert len(specs) == 3
+    assert all("@v0.3.0#subdirectory=packages/" in a for a in specs)
+    assert "v0.2.0" not in refs
+    wrapper = (ROOT / "plugins" / "fish-voice" / "scripts" / "fish-voice-daemon.sh").read_text()
+    moved = script.set_plugin_ref(wrapper, "0.3.0")
+    assert "\nREF=v0.3.0\n" in moved
+    assert moved.count("v0.") == 1
 
 
 def test_the_changelog_keeps_what_users_see_and_calls_out_breaking_changes() -> None:

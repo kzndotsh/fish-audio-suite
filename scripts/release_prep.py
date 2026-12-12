@@ -2,7 +2,8 @@ r"""Prepare a release: set the version everywhere and draft its changelog sectio
 
     uv run python scripts/release_prep.py 0.2.0         # or: just release-prep 0.2.0
 
-It sets the new version in the four packages and the Briefcase installer, moves the kit
+It sets the new version in the four packages, the Briefcase installer and the Claude Code
+plugin (its manifest, and the git ref the plugin installs the daemon from), moves the kit
 range that proxy, voice and the daemon depend on, and the voice range the daemon depends on, relocks, and writes a CHANGELOG.md section from the
 Conventional Commits since the last `v*` tag: features, fixes, performance work and
 breaking changes, with the rest left out. It commits nothing. Read and edit the section,
@@ -27,6 +28,11 @@ PACKAGES = [
     ROOT / "packages" / name / "pyproject.toml" for name in ("kit", "proxy", "voice", "daemon")
 ]
 BRIEFCASE = ROOT / "packaging" / "briefcase" / "pyproject.toml"
+PLUGIN = ROOT / "plugins" / "fish-voice"
+PLUGIN_MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
+# The files that name the release the plugin installs: the MCP server config, and the wrapper
+# its hooks run.
+PLUGIN_REFS = [PLUGIN / ".mcp.json", PLUGIN / "scripts" / "fish-voice-daemon.sh"]
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -131,6 +137,44 @@ def set_briefcase_version(text: str, version: str) -> str:
     )
 
 
+def set_plugin_version(text: str, version: str) -> str:
+    """Set the plugin manifest's version.
+
+    Parameters
+    ----------
+    text : str
+        plugins/fish-voice/.claude-plugin/plugin.json.
+    version : str
+        The new version.
+
+    Returns
+    -------
+    str
+        The file with its ``"version"`` set.
+    """
+    return re.sub(r'(?m)^(\s*"version": )"[^"]+"', rf'\1"{version}"', text, count=1)
+
+
+def set_plugin_ref(text: str, version: str) -> str:
+    """Point the plugin at the git tag of the release it ships with.
+
+    Parameters
+    ----------
+    text : str
+        ``.mcp.json`` or ``scripts/fish-voice-daemon.sh`` of the plugin.
+    version : str
+        The new version, without the ``v``.
+
+    Returns
+    -------
+    str
+        The file with every ``@vX.Y.Z#`` in a git URL and the ``REF=vX.Y.Z`` line set to
+        ``v{version}``.
+    """
+    text = re.sub(r"(?m)^REF=v\d+\.\d+\.\d+$", f"REF=v{version}", text)
+    return re.sub(r"(git\+https://[^\s\"@]+)@v\d+\.\d+\.\d+#", rf"\1@v{version}#", text)
+
+
 def changelog_section(version: str, subjects: list[str]) -> str:
     """Draft the changelog section for ``version`` from commit subjects.
 
@@ -207,12 +251,15 @@ def main() -> int:
         return 2
     # Every file this run touches, as it was, so a failure part way leaves none of them
     # half-bumped and the same command can simply be run again.
-    touched = [*PACKAGES, BRIEFCASE, ROOT / "uv.lock", CHANGELOG]
+    touched = [*PACKAGES, BRIEFCASE, PLUGIN_MANIFEST, *PLUGIN_REFS, ROOT / "uv.lock", CHANGELOG]
     before = {path: path.read_bytes() for path in touched}  # bytes: line endings kept
     try:
         for path in PACKAGES:
             path.write_text(set_project_version(path.read_text(), new))
         BRIEFCASE.write_text(set_briefcase_version(BRIEFCASE.read_text(), new))
+        PLUGIN_MANIFEST.write_text(set_plugin_version(PLUGIN_MANIFEST.read_text(), new))
+        for path in PLUGIN_REFS:
+            path.write_text(set_plugin_ref(path.read_text(), new))
         subprocess.run(["uv", "lock"], cwd=ROOT, check=True)  # noqa: S607 - uv from PATH, as in CI
         text = CHANGELOG.read_text()
         first = text.index("\n## ")
@@ -223,9 +270,7 @@ def main() -> int:
             path.write_bytes(data)
         print("Failed; every file is back as it was.")
         raise
-    print(
-        f"Set {new} in {len(PACKAGES) + 1} files, relocked, and drafted its CHANGELOG.md section."
-    )
+    print(f"Set {new} in {len(touched) - 2} files, relocked, and drafted its CHANGELOG.md section.")
     print("Next: edit the section, commit on a branch, merge the pull request, then:")
     print(f"  git tag v{new} && git push origin v{new}")
     return 0
