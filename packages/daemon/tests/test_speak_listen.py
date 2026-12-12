@@ -67,6 +67,21 @@ def test_speak_without_waiting_answers_202_and_reports_an_event(running: Running
     assert done["heard"] == "later"
 
 
+def test_speak_done_names_the_session_that_spoke_even_after_the_floor_moved(
+    running: Running,
+) -> None:
+    gate = threading.Event()
+    running.engine.hold_speech = gate
+    stream = running.client.events(idle_timeout_s=5)
+    next(stream)
+    running.client.speak("from a", session="repo-a", wait=False)
+    running.client.claim_floor("repo-b")
+    gate.set()
+    done = next(e for e in stream if e["type"] == "speak_done")
+    stream.close()
+    assert done["session"] == "repo-a"
+
+
 def test_a_background_speech_failure_is_an_error_event(running: Running) -> None:
     running.engine.spoken.put(OSError("no speaker"))
     stream = running.client.events(idle_timeout_s=5)
