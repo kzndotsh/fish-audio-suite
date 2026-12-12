@@ -74,3 +74,17 @@ def test_an_earcon_is_dropped_while_a_foreground_call_runs(running: Running) -> 
     gate.set()
     # Once the speech is over a sound plays again.
     eventually(lambda: running.client.play("done") and running.engine.played)
+
+
+def test_an_earcon_publishes_the_speaking_state_and_the_return_to_idle(running: Running) -> None:
+    stream = running.client.events(idle_timeout_s=5)
+    next(stream)
+    running.client.play("done")
+    states: list[str] = []
+    for event in stream:
+        if event["type"] == "state":
+            states.append(event["state"])
+            if event["state"] == "idle":
+                break
+    stream.close()
+    assert states == ["speaking", "idle"]
