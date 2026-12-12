@@ -43,10 +43,9 @@ def _bin(tmp_path: Path, *names: str) -> tuple[Path, Path]:
         stub = folder / name
         stub.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(log))}\n')
         stub.chmod(0o755)
-    for tool in ("sh", "sed", "head"):  # the Interrupt hook reads its session id with these
-        found = shutil.which(tool)
-        assert found is not None
-        (folder / tool).symlink_to(found)
+    shell = shutil.which("sh")
+    assert shell is not None
+    (folder / "sh").symlink_to(shell)
     return folder, log
 
 
@@ -117,23 +116,24 @@ def _interrupt_command() -> str:
 
 
 @posix
-def test_the_interrupt_hook_hushes_only_the_session_it_fired_in(tmp_path: Path) -> None:
-    folder, log = _bin(tmp_path, "uvx")
+def test_the_interrupt_hook_hands_its_input_to_hush_to_read_the_session(tmp_path: Path) -> None:
+    # The daemon's CLI parses the hook's JSON (hush --hook-stdin), not sed: the wrapper must
+    # pass stdin through to it untouched.
+    folder, log = _bin(tmp_path)
+    stub = folder / "uvx"
+    stub.write_text(
+        f'#!/bin/sh\necho "$@" >> {shlex.quote(str(log))}\ncat >> {shlex.quote(str(log))}\n'
+    )
+    stub.chmod(0o755)
+    cat = shutil.which("cat")
+    assert cat is not None
+    (folder / "cat").symlink_to(cat)
     event = json.dumps({"hook_event_name": "Interrupt", "session_id": "abc-123", "cwd": "/w"})
     done = _run(_interrupt_command(), folder, event)
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
-    assert log.read_text().strip().endswith("fish-voice-daemon hush --session abc-123")
-
-
-@posix
-@pytest.mark.parametrize("stdin", ["", "not json", '{"parent_session_id": "x"}'])
-def test_the_interrupt_hook_hushes_everything_when_it_has_no_session_id(
-    tmp_path: Path, stdin: str
-) -> None:
-    folder, log = _bin(tmp_path, "uvx")
-    done = _run(_interrupt_command(), folder, stdin)
-    assert done.returncode == 0
-    assert log.read_text().strip().endswith("fish-voice-daemon hush")
+    first, rest = log.read_text().split("\n", 1)
+    assert first.endswith("fish-voice-daemon hush --hook-stdin")
+    assert json.loads(rest)["session_id"] == "abc-123"
 
 
 def _monitor_command() -> str:

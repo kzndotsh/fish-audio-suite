@@ -99,7 +99,7 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | `start` | Spawn a detached `serve` (its log is `daemon.log` in the state folder), wait until `/v1/status` answers, print the port |
 | `stop` | Stop speech and listening, ask the daemon to exit, wait until it has |
 | `status [--json]` | One line, or the raw status. Exit 1 when no daemon runs |
-| `hush [--session S]` | Stop the speech and the listen in progress, and end a toggle listen, but leave the daemon running. With `--session` it stops only session `S`'s calls (see `/v1/stop`); the plugin's Interrupt hook passes the session it fired in. Exit 0 when none runs, and quickly (0.3 s timeout), so a hook can run it |
+| `hush [--session S] [--hook-stdin]` | Stop the speech and the listen in progress, and end a toggle listen, but leave the daemon running. With `--session` it stops only session `S`'s calls (see `/v1/stop`). `--hook-stdin` takes the session from the `session_id` of a Claude Code hook's JSON on stdin, as the plugin's Interrupt hook does; input that is not JSON, has no `session_id`, or does not arrive within a second hushes everything. Exit 0 when none runs, and quickly (0.3 s timeout), so a hook can run it |
 | `play SOUND` | Play an earcon (`ready`, `done`, `attention`, `error`) through the daemon, so the echo canceller hears it. Exit 0 when no daemon runs, or it is slow (0.3 s timeout), so a hook never fails or waits |
 | `say [--session S] [--final] TEXT...` | Speak and wait. `--final` skips it when session `S` spoke during the turn (see `final` above). Exit 2 when it was cut off, 1 on an error |
 | `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
