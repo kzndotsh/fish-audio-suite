@@ -10,7 +10,7 @@ import eval_cue_tags
 import pytest
 from chat_fakes import install_chat
 
-from fish_audio_suite_kit import ChatMessage
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.prompt import DEFAULT_SYSTEM_PROMPT
 
 

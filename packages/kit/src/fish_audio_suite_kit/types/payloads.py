@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from typing import NotRequired, TypedDict
 
-from fish_audio_suite_kit.types.literals import ChatRole
-
 __all__ = [
     "AsrBody",
     "AsrSegment",
     "AsrWord",
-    "ChatMessage",
     "OpenAIErrorBody",
     "OpenAIErrorDetail",
 ]
@@ -70,10 +67,3 @@ class OpenAIErrorBody(TypedDict):
     """An OpenAI-style error response: ``{"error": {...}}``."""
 
     error: OpenAIErrorDetail
-
-
-class ChatMessage(TypedDict):
-    """One chat message in the shape OpenAI-style APIs take."""
-
-    role: ChatRole
-    content: str

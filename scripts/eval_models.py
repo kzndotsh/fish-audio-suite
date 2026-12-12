@@ -41,7 +41,6 @@ from typing import Any, cast
 from loguru import logger
 
 from fish_audio_suite_kit import (
-    ChatMessage,
     CueStyle,
     SuiteDefaults,
     is_tts_junk,
@@ -49,6 +48,7 @@ from fish_audio_suite_kit import (
 from fish_audio_suite_voice.config.dotenv import load_dotenv
 from fish_audio_suite_voice.config.settings import prompt_from_file
 from fish_audio_suite_voice.llm.client import open_chat_backend
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.prompt import default_system_prompt
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.logutil.setup import configure_voice_logging

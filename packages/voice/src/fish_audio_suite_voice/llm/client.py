@@ -25,7 +25,6 @@ from typing import Any, Final, Protocol
 import httpx
 
 from fish_audio_suite_kit import (
-    ChatMessage,
     bearer,
     cue_pattern,
     ends_sentence,
@@ -33,6 +32,7 @@ from fish_audio_suite_kit import (
     utf8_text,
 )
 from fish_audio_suite_voice.cli.wording import short_model
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.transports import (
     ChatCall,
     ChatChunk,

@@ -114,7 +114,6 @@ from fish_audio_suite_kit.types.literals import (
     AsrFormat,
     AsrModel,
     AudioFormat,
-    ChatRole,
     FishLatency,
     TtsModel,
 )
@@ -122,7 +121,6 @@ from fish_audio_suite_kit.types.payloads import (
     AsrBody,
     AsrSegment,
     AsrWord,
-    ChatMessage,
     OpenAIErrorBody,
     OpenAIErrorDetail,
 )
@@ -154,8 +152,6 @@ __all__ = [
     "AsrWord",
     "AudioFormat",
     "CaptionCue",
-    "ChatMessage",
-    "ChatRole",
     "CleanTranscript",
     "CueMode",
     "CueStyle",

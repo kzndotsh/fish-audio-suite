@@ -20,9 +20,13 @@ from session_fakes import (
 )
 from voice_fakes import install_gate
 
-from fish_audio_suite_kit import ChatMessage, normalize_cues, scrub_tts
+from fish_audio_suite_kit import (
+    normalize_cues,
+    scrub_tts,
+)
 from fish_audio_suite_voice.asr.pipeline import HeardLine, hear_line
 from fish_audio_suite_voice.config.tune import TurnTune
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.session.conversation import Conversation, HistoryView
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 

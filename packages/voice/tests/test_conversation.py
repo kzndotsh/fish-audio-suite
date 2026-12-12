@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.config.settings import DEFAULT_HISTORY_TURNS
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.prompt import DEFAULT_SYSTEM_PROMPT
 from fish_audio_suite_voice.session.conversation import Conversation, HistoryView
 

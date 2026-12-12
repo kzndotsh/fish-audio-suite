@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from session_fakes import FakeBackend, make_ctx
 
-from fish_audio_suite_kit import ChatMessage
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.reply import collect_reply, start_speculation
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.llm.transports import ChatEmptyReplyError

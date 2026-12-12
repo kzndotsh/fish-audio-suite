@@ -29,11 +29,11 @@ from session_fakes import (
 )
 from voice_fakes import FakeGate, ScriptedMic, install_gate, install_vad, set_tts
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import ListenTune
 from fish_audio_suite_voice.llm import reply
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.transports import ChatUnusableError
 from fish_audio_suite_voice.logutil.setup import configure_voice_logging
 from fish_audio_suite_voice.session.duplex import duplex_turns
