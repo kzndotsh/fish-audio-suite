@@ -694,6 +694,24 @@ def test_a_stop_of_everything_releases_the_hold(monkeypatch: pytest.MonkeyPatch)
     assert engine.speak("Another session").interrupted_by == "barge_in"  # not blocked
 
 
+def test_a_stop_as_the_speech_ends_leaves_no_hold_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The stop lands while the barge-in result is being put together, after the engine looked
+    # at whether the call was stopped: the engine must not stay kept for a stopped handle.
+    engine, _ = _barge_in_engine(monkeypatch)
+    handle = CallHandle()
+    real = engine_module.strip_cue_tags
+
+    def strip_and_stop(text: str) -> str:
+        engine.stop(call=handle)
+        return real(text)
+
+    monkeypatch.setattr(engine_module, "strip_cue_tags", strip_and_stop)
+    engine.speak("Hello there", call=handle, then_listen=True)
+    monkeypatch.setattr(engine_module, "strip_cue_tags", real)
+    assert handle.stopped
+    assert engine._hold is None  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_hold_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _ = _barge_in_engine(monkeypatch)
     monkeypatch.setattr(engine_module, "_HOLD_S", 0.05)
