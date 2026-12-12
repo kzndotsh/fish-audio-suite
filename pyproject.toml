@@ -321,7 +321,7 @@ forbidden_modules = [
 
 [[tool.importlinter.contracts]]
 id = "voice-direction"
-name = "voice imports point down: the CLI, the session and the screen, a turn, capture and speech, adapters, turn and audio logic, then settings, events and logging"
+name = "voice imports point down: the CLI, the session and the screen, a turn, the headless engine, capture and speech, adapters, turn and audio logic, then settings, events and logging"
 type = "layers"
 containers = ["fish_audio_suite_voice"]
 # Each row may import the rows below it, never the rows above. Modules in one row may
@@ -330,6 +330,7 @@ layers = [
     "cli.main",
     "session.duplex : cli.tui : cli.history_pane : cli.turn_editor : cli.chat_screens : cli.diagnostics",
     "llm.reply : asr.pipeline : asr.streaming : session.inputs",
+    "engine",
     "capture.listen : capture.barge_in : tts.speaker : session.state : llm.speculate : tts.turn : llm.eager_voice : tts.held_sink",
     "capture.mic : tts.live_socket : tts.websocket : llm.client : tts.playback : llm.transports : asr.backends : asr.fish_realtime : asr.turn_stream : asr.transcribe : capture.aec : session.chat_store : tts.speaker_line",
     "asr.outcome : asr.result : asr.turn_check : capture.scoring : capture.energy_floor : capture.vad : tts.text : tts.played_text : tts.audio_chain : tts.declick : tts.loudness : tts.duck : tts.reply_mark : tts.room_tone : tts.call_character",

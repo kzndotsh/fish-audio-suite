@@ -1,0 +1,547 @@
+"""A headless voice engine: listen for one utterance, speak text, stop. No LLM, no screen.
+
+``VoiceEngine`` is the library's small public surface for a host that owns the conversation
+(a daemon driven by Claude Code, say) and only needs ears and a mouth. It wires the same
+parts the duplex loop does: one session mic with its echo canceller, VAD endpointing
+(``capture.listen.record_utterance``), Fish batch speech to text, the same judging of what was
+heard, ``FishSpeaker``, and the barge-in gate with the text-heard tracking behind it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import math
+import threading
+import wave
+from collections.abc import AsyncIterator, Callable, Iterable
+from contextlib import ExitStack
+from dataclasses import dataclass
+from typing import Final, Literal, Self
+
+import httpx
+
+from fish_audio_suite_kit import is_tts_junk, strip_cue_tags
+from fish_audio_suite_voice.asr.outcome import classify_transcript
+from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
+from fish_audio_suite_voice.asr.transcribe import asr_client, transcribe_clip
+from fish_audio_suite_voice.capture.aec import EchoCanceller
+from fish_audio_suite_voice.capture.barge_in import BargeGate
+from fish_audio_suite_voice.capture.listen import record_utterance
+from fish_audio_suite_voice.capture.mic import Mic, SessionMic
+from fish_audio_suite_voice.capture.pcm import FRAME_MS
+from fish_audio_suite_voice.config.settings import VoiceCliConfig, sink_latency
+from fish_audio_suite_voice.logutil.debug import debug, warn
+from fish_audio_suite_voice.session.events import (
+    EVENTS,
+    Event,
+    Heard,
+    Listening,
+    Speaking,
+    dropped,
+)
+from fish_audio_suite_voice.session.state import session_speaker
+from fish_audio_suite_voice.tts.playback import make_sink
+from fish_audio_suite_voice.tts.reply_mark import ReplyMark
+from fish_audio_suite_voice.tts.speaker import FishSpeaker
+from fish_audio_suite_voice.tts.websocket import TtsResult
+
+__all__ = [
+    "EngineState",
+    "FishTranscriber",
+    "SpeakResult",
+    "Transcriber",
+    "Utterance",
+    "VoiceEngine",
+]
+
+type EngineState = Literal["idle", "listening", "speaking"]
+"""What the engine is doing: nothing, waiting for or hearing an utterance, or speaking."""
+
+type Transcriber = Callable[[bytes, threading.Event], Transcript | NoTurn]
+"""Turns one recorded clip (a mono WAV) into words, or says why there are none.
+
+The second argument is set when the engine is stopped, so a slow recogniser can give up and
+return ``NoTurn("stopped")``. A streaming recogniser can replace the batch one behind this seam.
+"""
+
+_BARGE_JOIN_S: Final = 1.0
+_WAV_HEADER_BYTES: Final = 44
+
+
+@dataclass(frozen=True, slots=True)
+class Utterance:
+    """One thing the user said.
+
+    Attributes
+    ----------
+    text : str
+        The transcript, cleaned the way the duplex loop cleans it.
+    duration_s : float
+        Length of the recorded clip, in seconds.
+    asr_ms : float
+        How long speech recognition took after the speech ended.
+    over_reply : bool
+        Whether it began as a barge-in over a reply, so it started before ``listen`` was called.
+    tone : tuple of str
+        How the voice sounded (``laughter``, ``tired``). Empty unless ``hear_tone`` is on.
+    """
+
+    text: str
+    duration_s: float
+    asr_ms: float
+    over_reply: bool = False
+    tone: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SpeakResult:
+    """How one ``speak`` call ended.
+
+    Attributes
+    ----------
+    completed : bool
+        True when all of the text was spoken.
+    heard : str
+        The text the listener heard, without cues: all of it when completed, else the part
+        played before the interruption.
+    interrupted_by : {"barge_in", "stop"} or None
+        What cut the speech off. None when it was not cut off.
+    interruption : BargeIn or None
+        The speech that tripped barge-in. The engine's next ``listen`` starts from it, so the
+        words that interrupted are not lost. None unless ``interrupted_by`` is ``"barge_in"``.
+    error : str or None
+        Why speech failed (Fish refused or the socket dropped). None otherwise.
+    """
+
+    completed: bool
+    heard: str
+    interrupted_by: Literal["barge_in", "stop"] | None = None
+    interruption: BargeIn | None = None
+    error: str | None = None
+
+
+class FishTranscriber:
+    """Fish batch speech to text, over one HTTP client kept open on a private event loop.
+
+    Parameters
+    ----------
+    config : VoiceCliConfig
+        The Fish key, base, ASR model and language hint.
+
+    Notes
+    -----
+    Calling it with a clip and a stop event matches ``Transcriber``. The loop starts on the
+    first call and ``close`` ends it; a later call starts it again.
+    """
+
+    def __init__(self, config: VoiceCliConfig) -> None:
+        self._config = config
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._client: httpx.AsyncClient | None = None
+
+    def _ensure(self) -> tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]:
+        with self._lock:
+            if self._loop is None or self._client is None:
+                loop = asyncio.new_event_loop()
+                thread = threading.Thread(target=loop.run_forever, name="voice-asr", daemon=True)
+                thread.start()
+                self._loop, self._thread, self._client = loop, thread, asr_client()
+            return self._loop, self._client
+
+    def __call__(self, wav: bytes, cancel: threading.Event) -> Transcript | NoTurn:
+        """Hear one clip with Fish ASR.
+
+        Parameters
+        ----------
+        wav : bytes
+            One utterance as a mono WAV.
+        cancel : threading.Event
+            Once set, stop waiting and give up.
+
+        Returns
+        -------
+        Transcript or NoTurn
+            As ``asr.transcribe.transcribe_clip``.
+        """
+        loop, client = self._ensure()
+        future = asyncio.run_coroutine_threadsafe(
+            transcribe_clip(wav, self._config, cancel=cancel, client=client), loop
+        )
+        while True:
+            try:
+                return future.result(timeout=0.05)
+            except TimeoutError:
+                if cancel.is_set():  # a request in flight is not cut short, but we stop waiting
+                    future.cancel()
+                    return NoTurn("stopped")
+
+    def close(self) -> None:
+        """End the private loop and close the HTTP client. Harmless when already closed."""
+        with self._lock:
+            loop, thread, client = self._loop, self._thread, self._client
+            self._loop = self._thread = self._client = None
+        if loop is None or thread is None or client is None:
+            return
+        with contextlib.suppress(Exception):
+            asyncio.run_coroutine_threadsafe(client.aclose(), loop).result(timeout=5)
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=5)
+        loop.close()
+
+
+async def _pieces(chunks: Iterable[str], cancel: threading.Event) -> AsyncIterator[str]:
+    """Read a blocking iterable of text without blocking the TTS loop it is spoken on."""
+    iterator = iter(chunks)
+    while not cancel.is_set():
+        piece = await asyncio.to_thread(next, iterator, None)
+        if piece is None:
+            return
+        yield piece
+
+
+def _clip_seconds(wav: bytes) -> float:
+    try:
+        with wave.open(io.BytesIO(wav)) as clip:
+            return clip.getnframes() / clip.getframerate()
+    except (wave.Error, EOFError):
+        return max(0, len(wav) - _WAV_HEADER_BYTES) / 32_000
+
+
+class VoiceEngine:
+    """Listen and speak without an LLM, a history or a screen.
+
+    Parameters
+    ----------
+    config : VoiceCliConfig
+        The settings, usually ``config.settings.load_config()``. The Fish key, voice, TTS and
+        ASR models, ``listen``, ``barge``, ``aec`` and ``tts`` tunes, and ``playback`` are used.
+    device : str or int or None, optional
+        PortAudio device for the speaker, and for the mic when ``mic`` is not given. The host
+        default when None.
+    mic : Mic or None, optional
+        The input to hear through. A ``SessionMic`` (with echo cancellation from ``config.aec``)
+        opens on first use when omitted. An injected mic is not closed by ``close``.
+    speaker : FishSpeaker or None, optional
+        The speaker. Built from ``config`` when omitted.
+    transcriber : Transcriber or None, optional
+        Turns a clip into words. Fish batch ASR when omitted.
+
+    Notes
+    -----
+    ``listen`` and ``speak`` are serialized: a second call waits for the first. ``stop`` is the
+    exception, and may be called from any thread at any time. Events go to the process-wide
+    ``session.events.EVENTS`` bus as in the duplex loop, so one process runs one engine; use
+    ``subscribe`` to receive them. The engine is a context manager, and ``close`` releases the
+    mic and the speech recogniser.
+
+    Examples
+    --------
+    >>> from fish_audio_suite_voice import VoiceEngine  # doctest: +SKIP
+    >>> from fish_audio_suite_voice.config.settings import load_config  # doctest: +SKIP
+    >>> with VoiceEngine(load_config()) as engine:  # doctest: +SKIP
+    ...     said = engine.listen(timeout_s=10)
+    ...     if said is not None:
+    ...         engine.speak(f"You said {said.text}")
+    """
+
+    def __init__(
+        self,
+        config: VoiceCliConfig,
+        *,
+        device: str | int | None = None,
+        mic: Mic | None = None,
+        speaker: FishSpeaker | None = None,
+        transcriber: Transcriber | None = None,
+    ) -> None:
+        self._config = config
+        self._device = device
+        self._stack = ExitStack()
+        self._mic: Mic = mic or self._stack.enter_context(
+            SessionMic(device, EchoCanceller(config.aec))
+        )
+        self._speaker = speaker or session_speaker(config)
+        if transcriber is None:
+            fish = FishTranscriber(config)
+            self._stack.callback(fish.close)
+            transcriber = fish
+        self._transcribe: Transcriber = transcriber
+        self._latency = sink_latency(config.output_latency, full_screen=False)
+        self._busy = threading.Lock()  # one listen or speak at a time
+        self._signal = threading.Lock()  # guards the fields stop() reads
+        self._state: EngineState = "idle"
+        self._active: threading.Event | None = None
+        self._stopped = False
+        self._closed = False
+        self._carry: BargeIn | None = None
+
+    def __enter__(self) -> Self:
+        """Return the engine."""
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        """Close the engine."""
+        self.close()
+
+    @property
+    def state(self) -> EngineState:
+        """What the engine is doing now: ``idle``, ``listening`` or ``speaking``."""
+        return self._state
+
+    @property
+    def voice_id(self) -> str:
+        """The Fish voice replies are spoken in."""
+        return self._speaker.voice_id
+
+    def set_voice(self, voice_id: str) -> None:
+        """Speak in another Fish voice, from the next ``speak`` on.
+
+        Parameters
+        ----------
+        voice_id : str
+            A Fish voice (reference model) id.
+
+        Raises
+        ------
+        ValueError
+            If ``voice_id`` is blank.
+        """
+        if not voice_id.strip():
+            raise ValueError("voice_id must not be blank")
+        self._speaker.voice_id = voice_id.strip()
+
+    def subscribe(self, callback: Callable[[Event], None]) -> Callable[[], None]:
+        """Send the session's events to ``callback``.
+
+        Parameters
+        ----------
+        callback : Callable
+            Called with each event, on the thread that raised it, so it must return quickly.
+
+        Returns
+        -------
+        Callable
+            Call it to stop.
+        """
+        return EVENTS.subscribe(callback)
+
+    def stop(self) -> None:
+        """End the speech or the listen in progress at once. Safe from any thread.
+
+        Notes
+        -----
+        It never waits for the engine's lock. Does nothing when the engine is idle. A
+        ``listen`` that was stopped returns None, and a ``speak`` returns with
+        ``interrupted_by="stop"``.
+        """
+        with self._signal:
+            self._stopped = True
+            active = self._active
+        if active is not None:
+            active.set()
+
+    def close(self) -> None:
+        """Stop what is running and release the mic (if the engine opened it) and the recogniser.
+
+        Notes
+        -----
+        Calling it twice is harmless. Afterwards ``listen`` and ``speak`` raise ``RuntimeError``.
+        """
+        self._closed = True
+        self.stop()
+        with self._busy:
+            self._stack.close()
+
+    def _begin(self, state: EngineState) -> threading.Event:
+        if self._closed:
+            raise RuntimeError("the voice engine is closed")
+        cancel = threading.Event()
+        with self._signal:
+            self._stopped = False
+            self._active = cancel
+            self._state = state
+        return cancel
+
+    def _end(self) -> None:
+        with self._signal:
+            self._active = None
+            self._state = "idle"
+
+    def listen(self, timeout_s: float | None = None) -> Utterance | None:
+        """Wait for the user to say something and return it.
+
+        Parameters
+        ----------
+        timeout_s : float or None, optional
+            Give up if speech has not started after this many seconds (rounded up to whole
+            30 ms frames). None waits as long as it takes, until ``stop``. Does not limit an
+            utterance once it has started, nor a speech that began over the last reply.
+
+        Returns
+        -------
+        Utterance or None
+            What was said, with its timing. None on timeout, ``stop``, a clip too short to be
+            speech, or words that are dropped as a hallucination, a filler or (after a
+            barge-in) a lone "yeah". A failed Fish request is logged and also gives None.
+
+        Raises
+        ------
+        ValueError
+            If ``timeout_s`` is negative.
+        RuntimeError
+            If the engine is closed.
+        PortAudioMissingError
+            If PortAudio cannot be loaded for the mic.
+
+        Notes
+        -----
+        After a ``speak`` that was barged in on, this starts from the speech that interrupted
+        it. Quit words such as "bye" are returned as text: ending a session is the host's call.
+        """
+        if timeout_s is not None and timeout_s < 0:
+            raise ValueError("timeout_s must not be negative")
+        with self._busy:
+            cancel = self._begin("listening")
+            try:
+                return self._listen(cancel, timeout_s)
+            finally:
+                self._end()
+
+    def _listen(self, cancel: threading.Event, timeout_s: float | None) -> Utterance | None:
+        carried, self._carry = self._carry, None
+        give_up = None if timeout_s is None else math.ceil(timeout_s * 1000 / FRAME_MS)
+        EVENTS.emit(Listening())
+        wav = record_utterance(
+            self._mic,
+            cancel,
+            carried=carried,
+            tune=self._config.listen,
+            give_up_frames=None if carried is not None else give_up,
+        )
+        if wav is None or cancel.is_set():
+            debug("engine.listen no utterance (timeout, stop or too short)")
+            return None
+        heard = self._transcribe(wav, cancel)
+        if not isinstance(heard, Transcript):
+            if heard.reason in ("again", "fatal"):
+                warn(f"[engine] speech recognition failed ({heard.reason})")
+            return None
+        over_reply = carried is not None
+        verdict = classify_transcript(heard.text, "", stale=False, over_reply=over_reply)
+        if verdict not in ("ok", "quit"):
+            dropped(verdict, heard.text)
+            return None
+        EVENTS.emit(Heard(heard.text, heard.asr_ms))
+        return Utterance(
+            heard.text,
+            duration_s=_clip_seconds(wav),
+            asr_ms=heard.asr_ms,
+            over_reply=over_reply,
+            tone=heard.tone,
+        )
+
+    def speak(self, text: str | Iterable[str], *, barge_in: bool = True) -> SpeakResult:
+        """Speak text, or a stream of text pieces, and wait until it is over.
+
+        Parameters
+        ----------
+        text : str or Iterable of str
+            What to say, or the pieces of a reply as they arrive (a streamed reply). A stream
+            starts speaking after its first sentence. Cues such as ``[laughing]`` are shaped
+            as for ``FishSpeaker``.
+        barge_in : bool, optional
+            Stop when the user talks over the speech. On by default.
+
+        Returns
+        -------
+        SpeakResult
+            Whether it finished, what was heard, and what cut it off.
+
+        Raises
+        ------
+        RuntimeError
+            If the engine is closed.
+        PortAudioMissingError
+            If PortAudio cannot be loaded for the speaker.
+        OSError
+            If the playback sink cannot open or write.
+
+        Notes
+        -----
+        A barge-in keeps the speech that caused it, and the next ``listen`` starts from it.
+        Text that is only narration or punctuation is skipped and counts as completed with
+        nothing heard. An iterable is read on a worker thread, so it may block between pieces.
+        """
+        with self._busy:
+            cancel = self._begin("speaking")
+            try:
+                return self._speak(text, cancel, barge_in=barge_in)
+            finally:
+                self._end()
+
+    def _speak(
+        self, text: str | Iterable[str], cancel: threading.Event, *, barge_in: bool
+    ) -> SpeakResult:
+        config = self._config
+        prepared = ""
+        if isinstance(text, str):
+            prepared = config.cue_style.shape(text)
+            if cancel.is_set():
+                return SpeakResult(completed=False, heard="", interrupted_by="stop")
+            if is_tts_junk(prepared, drop_narration=config.drop_narration):
+                debug("engine.speak skipped junk text")
+                return SpeakResult(completed=True, heard="")
+        mark = ReplyMark()
+        gate = (
+            BargeGate(mic=self._mic, tune=config.barge, listen=config.listen, playing=mark.playing)
+            if barge_in
+            else None
+        )
+        thread = gate.start_after_bleed(cancel) if gate is not None else None
+        sink = make_sink(
+            config.playback,
+            sample_rate=config.tts.sample_rate,
+            device=self._device,
+            cancel=cancel,
+            aec=self._mic.aec,
+            latency=self._latency,
+            reply_mark=mark,
+        )
+
+        def first_audio() -> None:
+            EVENTS.emit(Speaking())
+
+        try:
+            if isinstance(text, str):
+                result = self._speaker.speak_shaped(
+                    prepared, sink, cancel=cancel, on_first_audio=first_audio
+                )
+            else:
+                result = self._speaker.speak_stream(
+                    _pieces(text, cancel), sink, cancel=cancel, on_first_audio=first_audio
+                )
+        finally:
+            # The barge watch reads the mic until this is set, and the next listen reads it too.
+            cancel.set()
+            if thread is not None:
+                thread.join(timeout=_BARGE_JOIN_S)
+        return self._outcome(result, gate)
+
+    def _outcome(self, result: TtsResult, gate: BargeGate | None) -> SpeakResult:
+        clip = gate.clip() if gate is not None else None
+        with self._signal:
+            stopped = self._stopped
+        heard = " ".join(strip_cue_tags(result.spoken_so_far).split())
+        if result.cancelled and clip is not None and not stopped:
+            self._carry = clip
+            return SpeakResult(
+                completed=False, heard=heard, interrupted_by="barge_in", interruption=clip
+            )
+        if result.cancelled or stopped:
+            return SpeakResult(completed=False, heard=heard, interrupted_by="stop")
+        if result.error_message is not None:
+            return SpeakResult(completed=False, heard=heard, error=result.error_message)
+        return SpeakResult(completed=True, heard=heard)
