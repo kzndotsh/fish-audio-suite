@@ -119,6 +119,62 @@ llm ▸  [quick, light] Pretty much instant, right? Hope that passes the test.
 >
 > For a reply that is still streaming, use `FishSpeaker.speak_stream` from the voice package: it also holds back half-finished spans such as an open `**` or a URL that has not ended. The [kit README](packages/kit/README.md) lists every helper, including the ASR ones (`scrub_asr`, `is_asr_hallucination`) and caption output (`format_as_srt`).
 
+## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/terminal/ffffff" alt="claude-code-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/terminal/000000" alt="claude-code"></a>&nbsp;&nbsp;Using fish-voice with Claude Code
+
+Talk to Claude Code out loud: it speaks in a Fish voice, hears you, and stops when you talk over it. You need [uv](https://docs.astral.sh/uv/), PortAudio on Linux (`sudo apt install libportaudio2`), a Fish API key and a voice id.
+
+#### <img height="14" src="https://octicons-col.vercel.app/rocket/22D3EE">&nbsp;&nbsp;Quick Start
+
+> 1. In Claude Code, add the marketplace and install the plugin, then fill in the key and voice when it asks:
+>
+>    ```text
+>    /plugin marketplace add kzndotsh/fish-audio-suite
+>    /plugin install fish-voice@fish-audio-suite
+>    ```
+>
+> 2. Run `/fish-voice:setup`. It checks uv and PortAudio, runs the doctor, starts the daemon and plays a spoken test. It can also write `~/.config/fish-voice/daemon.env`, a private file that gives the key to a daemon Claude Code did not start.
+> 3. Ask Claude something. In a terminal session the hands-free mod speaks as Claude writes and listens without a tool call.
+
+#### <img height="14" src="https://octicons-col.vercel.app/keyboard/22D3EE">&nbsp;&nbsp;Hands-Free Keys
+
+> • **`meta+h`** (Alt+H, or Option+H when your terminal sends Option as Meta): open the microphone; press again to close it. With the default `toggle` listening it opens for one utterance.<br />
+> • **`meta+k`**: stop the speech and keep Claude quiet for the rest of the turn.<br />
+> • **Talking over Claude** stops the speech at once. Opening with "stop", "wait" or "actually ..." also ends the turn.<br />
+> • **`/fish`** runs at once, even while Claude works: `/fish on | off | mute | unmute | talk | stop | status | voice <id>`.
+>
+> Keys need a terminal session and Claude Code 2.1.333 or later. Where mods do not run (WSL and SSH sessions in Desktop, `claude -p`) the MCP tools still work, and the plugin has an [opt-in monitor](plugins/fish-voice/README.md#without-the-mod-wsl-and-ssh-sessions) that brings in what you say.
+
+#### <img height="14" src="https://octicons-col.vercel.app/gear/22D3EE">&nbsp;&nbsp;Plugin Settings
+
+Change them in `/plugin` (Installed, fish-voice, Configure options), then run `/reload-plugins`. A running daemon keeps the values it started with: `fish-voice-daemon stop` (the setup skill does it) and the next voice call starts a new one.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `fish_api_key`, `voice_id` | required | The Fish key (kept in the system credential store) and the voice Claude speaks in |
+| `listen_mode` | `toggle` | `toggle`: the mic opens only when asked, by the talk key or by Claude. `always-on`: the daemon keeps listening |
+| `speak_mode` | `all` | `all`: Claude narrates and sums up. `final`: the last answer of a turn is read aloud. `off`: only when asked |
+| `barge_in` | `stop-audio` | `stop-audio`: talking over Claude stops the audio and joins the turn. `abort-turn`: it ends the turn |
+| `talk_key`, `stop_key` | `meta+h`, `meta+k` | The hands-free keys. A key needs `ctrl` or `meta`, or is F1 to F24 |
+
+Speech to text is Fish's only: there is no Whisper option. The [plugin README](plugins/fish-voice/README.md) has the details, and [`fish-voice-daemon service install`](packages/daemon/README.md#command-line) keeps the daemon up from login.
+
+#### <img height="14" src="https://octicons-col.vercel.app/tools/22D3EE">&nbsp;&nbsp;When It Does Not Work
+
+Run `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh" doctor` (or `fish-voice-daemon doctor`): it checks each item below offline and prints a `fix:` line for each failure.
+
+| Symptom | Likely cause and fix |
+| --- | --- |
+| Nothing is spoken, and a tool says audio is unavailable | PortAudio or an audio device is missing. Linux: `sudo apt install libportaudio2`. Check the doctor's `PortAudio` and `audio devices` lines |
+| "Fish rejected the API key" | The key is wrong or revoked. Fix the `fish_api_key` setting, then stop the daemon so it restarts with it |
+| The key works in Claude Code but a daemon started by hand or at login says it is not set | That daemon has no plugin settings. Write `~/.config/fish-voice/daemon.env` (`FISH_API_KEY=...`, mode 0600; `/fish-voice:setup` does it). A group- or world-readable file is refused, and the doctor prints the `chmod 600` |
+| Earcons and the end-of-turn reading never play | The hooks run `uvx` offline and need the MCP server to have started once. Check the doctor's `uvx` line, then use `/mcp` to see that the `voice` server started |
+| The keys do nothing | Keys need a terminal session on Claude Code 2.1.333 or later. On macOS send Option as Meta. In WSL or SSH sessions no mod runs: use the monitor above |
+| The band says `muted` | `/fish unmute`. Muting stops only listening, never another session's speech |
+| A second session cut off the first | Stopping (Esc, `/fish stop`, the stop tool) ends only the session it came from. Upgrade both the plugin and the daemon so they agree on the version, and stop the old daemon |
+| Speech sounds thin, or listening starts late, with a Bluetooth headset | Its microphone switches it to phone-call quality. Use a wired or built-in microphone. The doctor names the devices in use |
+| macOS never hears you | Allow the app that started the daemon under System Settings > Privacy & Security > Microphone, then restart the daemon |
+| After Esc the status line says `type anything to resume voice` | Claude Code refuses plugin-started work after Esc until you type. Type anything |
+
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/sync/ffffff" alt="loop-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/sync/000000" alt="loop"></a>&nbsp;&nbsp;The Voice Loop
 
 ```mermaid
