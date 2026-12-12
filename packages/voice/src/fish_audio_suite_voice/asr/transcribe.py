@@ -269,7 +269,7 @@ async def hear_clip(
     config : VoiceCliConfig
         The key, base, language hint, model and whether to keep the tone.
     cancel : threading.Event
-        The quit flag. Once it is set the clip is ``stopped``, whatever the request did.
+        The quit flag. Once it is set the clip is ``stopped``, unless Fish answers with an error it does not retry, which still raises.
     client : httpx.AsyncClient
         The session's ASR client.
 
