@@ -464,3 +464,100 @@ def test_listen_still_raises_a_recognition_failure_without_a_stop(
     )
     with engine, pytest.raises(RecognitionError):
         engine.listen()
+
+
+class _RecordingSink:
+    """A sink that notes what the engine does with it."""
+
+    def __init__(self, *, audio_format: str = "pcm") -> None:
+        self.audio_format = audio_format
+        self.calls: list[tuple[str, Any]] = []
+
+    def start(self) -> None:
+        self.calls.append(("start", None))
+
+    def write(self, chunk: bytes) -> None:
+        self.calls.append(("write", chunk))
+
+    def finish(self, *, kill: bool = False) -> None:
+        self.calls.append(("finish", kill))
+
+    def bytes_played(self) -> int:
+        return 0
+
+
+def _play_engine(
+    monkeypatch: pytest.MonkeyPatch, sink: _RecordingSink
+) -> tuple[VoiceEngine, list[dict[str, Any]]]:
+    engine, _, _ = _engine(monkeypatch)
+    made: list[dict[str, Any]] = []
+
+    def build(name: str, **kwargs: Any) -> _RecordingSink:
+        made.append({"name": name, **kwargs})
+        return sink
+
+    monkeypatch.setattr(engine_module, "make_sink", build)
+    return engine, made
+
+
+def test_play_writes_the_pcm_through_the_speaker_sink(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, made = _play_engine(monkeypatch, sink)
+    assert engine.play(b"\x01\x00" * 8, sample_rate=44_100) is True
+    assert sink.calls == [("start", None), ("write", b"\x01\x00" * 8), ("finish", False)]
+    assert made[0]["sample_rate"] == 44_100
+    assert engine.state == "idle"
+
+
+def test_play_reports_a_stop_and_kills_the_sink(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+    write = sink.write
+
+    def stopped_write(chunk: bytes) -> None:
+        write(chunk)
+        engine.stop()
+
+    monkeypatch.setattr(sink, "write", stopped_write)
+    assert engine.play(b"\0\0", sample_rate=24_000) is False
+    assert sink.calls[-1] == ("finish", True)
+
+
+def test_play_skips_a_sink_that_does_not_take_pcm(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink(audio_format="mp3")
+    engine, _ = _play_engine(monkeypatch, sink)
+    assert engine.play(b"\0\0", sample_rate=24_000) is False
+    assert sink.calls == []
+
+
+def test_play_gives_up_when_the_engine_stays_busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+    engine._busy.acquire()
+    try:
+        assert engine.play(b"\0\0", sample_rate=24_000, wait_s=0.01) is False
+    finally:
+        engine._busy.release()
+    assert sink.calls == []
+    assert engine.play(b"\0\0", sample_rate=24_000) is True  # the failed wait left nothing locked
+
+
+def test_play_refuses_a_closed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _ = _play_engine(monkeypatch, _RecordingSink())
+    engine.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.play(b"\0\0", sample_rate=24_000)
+
+
+def test_play_closes_the_sink_when_a_write_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    sink = _RecordingSink()
+    engine, _ = _play_engine(monkeypatch, sink)
+
+    def broken(_chunk: bytes) -> None:
+        raise OSError("device gone")
+
+    monkeypatch.setattr(sink, "write", broken)
+    with pytest.raises(OSError, match="device gone"):
+        engine.play(b"\0\0", sample_rate=24_000)
+    assert sink.calls[-1] == ("finish", False)
+    assert engine.state == "idle"

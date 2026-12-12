@@ -81,10 +81,11 @@ with VoiceEngine(load_config()) as engine:
 - `VoiceEngine(config, *, device=None, mic=None, speaker=None, transcriber=None)`: the last three are injected collaborators for tests. It is a context manager; `close()` releases the recogniser and the mic, when the engine opened it.
 - `listen(timeout_s=None) -> Utterance | None`: blocks for one utterance. None on timeout, `stop()`, a too-short clip, or words dropped as a hallucination, a filler or a lone "yeah" said over a reply. Quit words such as "bye" are returned as text. When speech was recorded but Fish speech to text failed it raises `RecognitionError`, whose `fatal` is True when Fish refused the API key (fix the key before listening again) and False for a network or Fish failure worth another try.
 - `speak(text_or_chunks, *, barge_in=True) -> SpeakResult`: speaks a string, or an iterable of text pieces (a streamed reply). `SpeakResult` has `completed`, `heard` (the text played, without cues), `interrupted_by` (`"barge_in"`, `"stop"` or None), `interruption` (the `BargeIn` clip) and `error`. After a barge-in the next `listen()` starts from the clip that interrupted, so no words are lost; another `speak()` first drops the clip.
+- `play(pcm, *, sample_rate, wait_s=1.5) -> bool`: plays a short sound (mono 16-bit PCM, such as an earcon) through the same sink as `speak`, so the echo canceller hears it. It waits at most `wait_s` for a `listen` or `speak` to end and returns False when it gave up, was stopped, or the sink does not take PCM (mpv). It never watches for barge-in.
 - `stop()`: safe from any thread and never waits on the engine's lock; ends at once every `listen` or `speak` called before it, including one still waiting for the lock.
 - `set_voice(voice_id)`, and read-only `voice_id` and `state` (`"idle"`, `"listening"`, `"speaking"`). `subscribe(callback)` forwards the events on `session.events.EVENTS`, which one process shares: run one engine per process.
 
-`listen` and `speak` are serialized with a lock. Streaming speech recognition is not used yet; the `Transcriber` callable is the seam where it will go.
+`listen`, `speak` and `play` are serialized with a lock. Streaming speech recognition is not used yet; the `Transcriber` callable is the seam where it will go.
 
 ### Echo and barge-in
 
