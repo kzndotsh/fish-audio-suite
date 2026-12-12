@@ -35,6 +35,7 @@ jobs:
       deps: ${{ steps.filter.outputs.deps }}
       nix: ${{ steps.filter.outputs.nix }}
       docker: ${{ steps.filter.outputs.docker }}
+      mod: ${{ steps.filter.outputs.mod }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +72,9 @@ jobs:
               - "flake.nix"
               - "flake.lock"
               - "nix/**"
+            mod:
+              - *ci
+              - "plugins/**"
             docker:
               - *deps
               - "packages/**"
@@ -265,6 +269,28 @@ jobs:
         run: uvx twine check --strict dist/*
       - name: Check wheel contents
         run: python3 scripts/check_wheels.py dist
+  mod:
+    # The hands-free mod's tests run under `claude plugin test`, which needs the claude CLI.
+    # The runner's own Node installs it, at one pinned version, so the tests do not move
+    # with a release. The mod's own validation runs with them.
+    name: Hands-free mod
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.mod == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the claude CLI
+        run: npm install --global @anthropic-ai/claude-code@2.1.346
+      - name: Validate the plugin and test the mod
+        run: |
+          claude plugin validate plugins/fish-voice
+          cd plugins/fish-voice && claude plugin test
   nix:
     name: Nix
     needs: changes
@@ -338,7 +364,7 @@ jobs:
     # The one check branch protection requires. Skipped jobs pass; a failed or cancelled
     # one fails it. Changes must succeed, or every job it gates would read as skipped.
     name: CI ok
-    needs: [changes, python, lowest, other-os, commits, workflows, build, nix, docker]
+    needs: [changes, python, lowest, other-os, commits, workflows, mod, build, nix, docker]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 2

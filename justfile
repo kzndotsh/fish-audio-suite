@@ -65,6 +65,11 @@ audit:
     uv export --frozen --all-packages --no-emit-workspace --extra cli --extra mcp --group dev --group test --output-file "${TMPDIR:-/tmp}/fish-audit-requirements.txt"
     uvx pip-audit==2.10.1 --requirement "${TMPDIR:-/tmp}/fish-audit-requirements.txt" --disable-pip --progress-spinner off
 
+# The hands-free mod: the claude CLI validates the plugin and runs the mod's tests (no session, no network).
+mod:
+    claude plugin validate plugins/fish-voice
+    cd plugins/fish-voice && claude plugin test
+
 # Build the four wheels and check their metadata and the data files they ship.
 build:
     uv build --all --clear --out-dir dist
