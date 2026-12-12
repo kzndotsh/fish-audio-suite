@@ -48,14 +48,16 @@ def find_running(directory: Path) -> StateFile | None:
         None when there is no state file or nothing answers, which is a stale file.
     """
     state = read_state(directory)
-    if state is None:
-        return None
+    return state if state is not None and _answers(state) else None
+
+
+def _answers(state: StateFile) -> bool:
     try:
         DaemonClient.from_file(state, timeout_s=2.0).status()
     except DaemonError as e:
         # A daemon that answers 401 or speaks another protocol is still a daemon.
-        return state if e.code in {"unauthorized", "protocol"} else None
-    return state
+        return e.code in {"unauthorized", "protocol"}
+    return True
 
 
 class Daemon:
@@ -121,9 +123,13 @@ class Daemon:
         AlreadyRunningError
             If another daemon answers, or wins the race to write the state file.
         """
-        if find_running(self._directory) is not None:
-            raise AlreadyRunningError("a voice daemon is already running")
-        remove_state(self._directory)  # a stale file: nothing answers behind it
+        existing = read_state(self._directory)
+        if existing is not None:
+            if _answers(existing):
+                raise AlreadyRunningError("a voice daemon is already running")
+            # Stale: nothing answers behind it. Remove only that file, never one a daemon
+            # starting at the same moment has just published.
+            remove_state(self._directory, pid=existing.pid, token=existing.token)
         token = secrets.token_urlsafe(32)
         server = DaemonHttpServer(self.service, token, keepalive_s=self._keepalive_s)
         state = StateFile(

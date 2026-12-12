@@ -120,6 +120,33 @@ def test_remove_state_only_removes_its_own_file_when_given_a_pid(tmp_path: Path)
     remove_state(tmp_path)
 
 
+def test_remove_state_keeps_a_file_with_another_token(tmp_path: Path) -> None:
+    publish_state(tmp_path, _state(1))
+    remove_state(tmp_path, pid=1, token="other")
+    assert read_state(tmp_path) is not None
+    remove_state(tmp_path, token="tok")
+    assert read_state(tmp_path) is None
+
+
+def test_start_never_removes_the_file_of_a_daemon_that_started_meanwhile(
+    tmp_path: Path, socket_enabled: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish_state(tmp_path, _state(1))  # stale: nothing answers on its port
+    rival = StateFile(1, 4343, "rival-token", 2, "x")
+
+    def stale_but_a_rival_publishes(_state: StateFile) -> bool:
+        remove_state(tmp_path)
+        publish_state(tmp_path, rival)
+        return False
+
+    monkeypatch.setattr("fish_audio_suite_daemon.runner._answers", stale_but_a_rival_publishes)
+    daemon = Daemon(FakeEngine(), DaemonConfig(), tmp_path)
+    with pytest.raises(AlreadyRunningError):
+        daemon.start()
+    daemon.close()
+    assert read_state(tmp_path) == rival
+
+
 def test_an_unreadable_state_file_reads_as_none(tmp_path: Path) -> None:
     (tmp_path / STATE_FILENAME).write_text("{not json")
     assert read_state(tmp_path) is None
