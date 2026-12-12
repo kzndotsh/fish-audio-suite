@@ -1,4 +1,8 @@
 {
+  "description": "Earcons, the end-of-turn reading, and the hands-free mod",
+  "modules": [
+    "./hands-free.js"
+  ],
   "hooks": {
     "Notification": [
       {
