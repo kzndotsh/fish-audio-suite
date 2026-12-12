@@ -81,6 +81,10 @@ def test_unknown_routes_are_404_and_wrong_methods_405(running: Running) -> None:
     assert running.raw("PUT", "/v1/speak", {})[0] == 405
     assert running.raw("DELETE", "/v1/status")[0] == 405
     assert running.raw("POST", "/v1/events", {})[0] == 405
+    assert running.raw("PATCH", "/v1/speak", {})[0] == 405
+    assert running.raw("OPTIONS", "/v1/status")[0] == 405
+    # The other verbs pass the same checks before their 405.
+    assert running.raw("PATCH", "/v1/speak", {}, token="wrong")[0] == 401
 
 
 def test_a_query_string_does_not_change_the_route(running: Running) -> None:
@@ -128,6 +132,10 @@ def test_a_bad_content_length_is_a_400(running: Running) -> None:
         ("/v1/listen", {"timeout_s": -1}),
         ("/v1/listen", {"timeout_s": "soon"}),
         ("/v1/listen", {"timeout_s": True}),
+        ("/v1/listen", {"timeout_s": float("nan")}),
+        ("/v1/listen", {"timeout_s": float("inf")}),
+        ("/v1/listen", {"timeout_s": 10**400}),
+        ("/v1/arm", {"timeout_s": float("nan")}),
         ("/v1/converse", {"text": "hi", "listen": "no"}),
         ("/v1/mute", {}),
         ("/v1/mute", {"muted": "yes"}),

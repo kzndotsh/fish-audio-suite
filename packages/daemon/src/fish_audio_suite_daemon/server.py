@@ -6,6 +6,7 @@ import contextlib
 import hmac
 import json
 import logging
+import math
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Final
@@ -43,9 +44,14 @@ def _seconds(body: Body, name: str) -> float | None:
     value = body.get(name)
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+    seconds = None
+    if not isinstance(value, bool) and isinstance(value, int | float):
+        with contextlib.suppress(OverflowError):  # an integer too large for a float
+            seconds = float(value)
+    # NaN and infinity come through json.loads, and NaN would compare as no timeout at all.
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
         raise ServiceError(400, "bad_request", f"{name} must be a number of seconds, 0 or more")
-    return float(value)
+    return seconds
 
 
 def _status(service: DaemonService, _body: Body) -> tuple[int, Body]:
@@ -133,6 +139,14 @@ class _Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         """Refuse a DELETE, after the same checks."""
         self._handle("DELETE")
+
+    def do_PATCH(self) -> None:
+        """Refuse a PATCH, after the same checks."""
+        self._handle("PATCH")
+
+    def do_OPTIONS(self) -> None:
+        """Refuse an OPTIONS, after the same checks."""
+        self._handle("OPTIONS")
 
     # -- plumbing ------------------------------------------------------------------------
 
