@@ -32,7 +32,6 @@ Claude Code asks for these when you enable the plugin. Change them later in `/pl
 | `voice_id` | a Fish voice reference id | The voice Claude speaks in |
 | `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: an `arm` (a talk key, or a client of the daemon's `/v1/arm`) starts a background listener that keeps going until `disarm`, instead of one listen. The plugin never arms the daemon itself, so it changes nothing on its own. Applies when the daemon starts |
 | `speak_mode` | `all` (default), `final`, `off` | `all`: Claude narrates short progress lines and sums up. `final`: a hook reads the last answer of each turn aloud, and Claude speaks only to ask. `off`: Claude speaks only when asked or when it needs an answer |
-
 | `barge_in` | `stop-audio` (default), `abort-turn` | Hands-free mod only. `stop-audio`: talking over Claude stops the speech and your words join the turn; a stop phrase or a change of task also ends the turn. `abort-turn`: talking over Claude always ends the turn |
 | `talk_key`, `stop_key` | a key such as `meta+h` (defaults `meta+h`, `meta+k`) | Hands-free mod only: the keys that open the microphone and stop the speech. `meta` is Alt, or Option when your terminal sends Option as Meta. A chord such as `ctrl+x v` also works |
 
@@ -77,7 +76,8 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
 
 **Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
 spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
-the words are sent again when you type (they join your turn) or when the next turn completes.
+the words are sent again when you type (they join your turn). A notification, a scheduled prompt
+or another session's message does not count as typing.
 Ending a turn by voice goes through `$.turn.abort`, which is not meant to cause the lockout.
 
 **Limits.** Keys need a terminal and Claude Code 2.1.333 or later, and a 50 ms budget. Only text
