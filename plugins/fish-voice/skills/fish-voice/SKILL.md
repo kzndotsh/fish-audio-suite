@@ -16,7 +16,8 @@ and the transcription.
   need an answer: a question, a choice, a go-ahead. It is the only call that hands the turn to
   the user. Set `listen=false` to say something without waiting.
 - **`speak(message)`**: say something and carry on at once. Use it for a short progress line
-  before long work, and for the result when you finish. It never waits for the speech.
+  before long work, and for the result when you finish, when `speak_mode` allows (see below). It
+  never waits for the speech.
 - **`listen()`**: wait for what the user says next, without speaking first. Use it when you have
   already asked on screen.
 - **`stop()`**: cut off speech or a listen. **`voice_status()`**: is the daemon up, which voice,
@@ -33,7 +34,9 @@ the transcript is what they said over you. Treat it as their answer and do not r
 - Put code, diffs, paths, URLs, tables, logs and long lists on screen, and say what they are:
   "I've put the patch on screen. It renames the helper and fixes the two callers."
 - Before long work, say one short line ("Running the tests."), then work. Do not narrate each tool
-  call. When you finish, say what happened, not how.
+  call. When you finish, say what happened, not how. These progress lines and results are for
+  `speak_mode` `all`; with `final` or `off`, follow the server's instructions on what to say
+  unprompted.
 - Ask one question at a time. Offer the likely choice: "Shall I run the tests?" beats "What next?".
 
 ## Listening modes
