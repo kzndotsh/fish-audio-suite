@@ -17,7 +17,7 @@ From a Claude Code session:
 ```
 
 Or from your shell: `claude plugin marketplace add kzndotsh/fish-audio-suite`, then
-`claude plugin install fish-voice@fish-audio-suite`. Claude Code asks for the four
+`claude plugin install fish-voice@fish-audio-suite`. Claude Code asks for the
 [settings](#settings) when the plugin is enabled. Then run `/fish-voice:setup`: it checks uv and
 PortAudio, runs the doctor, and starts the daemon with a spoken test.
 
@@ -33,9 +33,60 @@ Claude Code asks for these when you enable the plugin. Change them later in `/pl
 | `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: an `arm` (a talk key, or a client of the daemon's `/v1/arm`) starts a background listener that keeps going until `disarm`, instead of one listen. The plugin never arms the daemon itself, so it changes nothing on its own. Applies when the daemon starts |
 | `speak_mode` | `all` (default), `final`, `off` | `all`: Claude narrates short progress lines and sums up. `final`: a hook reads the last answer of each turn aloud, and Claude speaks only to ask. `off`: Claude speaks only when asked or when it needs an answer |
 
+| `barge_in` | `stop-audio` (default), `abort-turn` | Hands-free mod only. `stop-audio`: talking over Claude stops the speech and your words join the turn; a stop phrase or a change of task also ends the turn. `abort-turn`: talking over Claude always ends the turn |
+| `talk_key`, `stop_key` | a key such as `meta+h` (defaults `meta+h`, `meta+k`) | Hands-free mod only: the keys that open the microphone and stop the speech. `meta` is Alt, or Option when your terminal sends Option as Meta. A chord such as `ctrl+x v` also works |
+
 A daemon that is already running keeps the key, voice and listening mode it started with. Stop it
 with `sh "$CLAUDE_PLUGIN_ROOT/scripts/fish-voice-daemon.sh" stop` (the setup skill does this for you),
 and the next voice call starts a new one. STT is Fish-only: there is no Whisper option.
+
+## Hands-free mode
+
+The plugin carries a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md) that makes
+voice work without tool calls. It needs Claude Code 2.1.333 or later (for keys) and a terminal
+session, and it quietly does nothing in `claude -p` runs, in the SDK, or where mods are turned
+off (for example by an organization's managed settings), where the MCP tools above still work.
+It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up between sessions.
+
+- **Speaks as Claude writes** (`speak_mode` `all`). Claude's text goes to the daemon a sentence
+  at a time while it streams, in the main conversation only. Code blocks and tables are left
+  out ("The details are on screen."). With `final` the mod leaves speaking to the Stop hook, and
+  with `off` nothing is spoken unasked. The mod tells the daemon it speaks everything, so the MCP
+  `speak` tool and the Stop hook stay quiet for that session and nothing is said twice.
+- **Hears you without a tool call.** What you say becomes a prompt: your own words when Claude is
+  idle, and added to the running turn when Claude is working. With `listen_mode` `toggle` you press
+  the talk key first; with `always-on` the daemon listens in the background.
+- **Talking over Claude.** The speech stops at once. By default Claude carries on and reads your
+  words at its next step. If you open with a stop phrase (`stop`, `wait`, `hold on`, `cancel`,
+  `never mind`, `no`, `not that`) or a change of task (`actually`, `instead`, `don't`, `change of
+  plan`), the turn is ended and your words, if there are more than the stop phrase, start the next
+  one. A bare stop phrase sends nothing. With `barge_in` `abort-turn` any talking over Claude ends
+  the turn. The phrase lists are in `hooks/lib/phrases.js`.
+- **Band and status.** A row above the prompt shows `voice idle`, `listening`, `speaking` or
+  `muted`, what is being heard, and Mute and Stop buttons. The same state is mirrored on the status
+  line under the prompt, because you can collapse the band (the mod cannot reopen it). The status
+  line shows nothing while voice is idle.
+- **Keys** (terminal only, key presses only): `meta+h` opens the microphone and a second press
+  closes it (it cuts off Claude's speech first when it is speaking); `meta+k` stops the speech and
+  keeps Claude quiet for the rest of the turn. Both are settings. There is no hold to talk:
+  Claude Code's key events carry no release. The built-in `/voice` dictation holds Space and does
+  not clash.
+- **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
+  works, and starts no turn: `/fish on`, `off`, `mute`, `unmute`, `talk`, `stop`, `status` and
+  `voice <id>`. `off` also silences the daemon and detaches, so the MCP tools speak again.
+
+**Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
+spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
+the words are sent again when you type (they join your turn) or when the next turn completes.
+Ending a turn by voice goes through `$.turn.abort`, which is not meant to cause the lockout.
+
+**Limits.** Keys need a terminal and Claude Code 2.1.333 or later, and a 50 ms budget. Only text
+Claude writes in the main conversation is spoken, not subagents' or thinking. A mod cannot read the
+folder's permissions, so unlike the MCP server it checks only that the state folder is not a link.
+`@file` mentions in spoken words are not expanded. Spoken prompts arrive from the plugin, so hooks
+see them as the plugin's, and a prompt entered into a running turn is framed as the plugin's
+message. The mod reads the daemon's state file, so it connects once a daemon is running, retrying
+after 1 s, 2 s, and so on up to 30 s.
 
 ## How it works
 
@@ -75,6 +126,10 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
   code on screen. **Skill** `setup` (`/fish-voice:setup`). **Output style** `voice`, opt in with
   `/output-style voice`: conversational, one short line before tool calls, code on screen with a
   spoken summary.
+
+Test the mod with `just mod` (or `claude plugin validate plugins/fish-voice` and, in
+`plugins/fish-voice`, `claude plugin test`): no session, network or audio. The tests cannot press a
+key, so the key hooks share their functions with `/fish talk` and `/fish stop`, which they drive.
 
 ## The pinned release
 

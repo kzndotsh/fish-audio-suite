@@ -47,6 +47,14 @@ plugin (a talk key) starts a background listener that the daemon publishes event
 `listen`, so ask with `converse` when you want an answer. `speak_mode` (`all`, `final`, `off`)
 decides how much you speak unprompted. The server's instructions tell you the current one.
 
+## Hands-free mod
+
+When the plugin's hands-free mod is attached, your written text is spoken as you write it, and
+what the user says arrives as their next message with no tool call. Then `speak` does nothing (it
+says so), so just write short, speakable sentences. Use `converse` only for a question that needs
+the answer before you go on. An interruption by voice may arrive as a message in the middle of your
+turn: treat it as the user speaking.
+
 ## When voice fails
 
 If a voice tool errors (no daemon, Fish rejected the key, no audio device), tell the user once in
