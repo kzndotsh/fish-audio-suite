@@ -347,7 +347,8 @@ class _StreamShaper:
         if event is None:
             return
         if self._flush_pending:
-            yield from self._resolve_pending(event.text)
+            # The piece as written: a carried mood may be put in front of the event's text.
+            yield from self._resolve_pending(piece)
         yield event
         self._since_flush += 1
         if not self._flushed_early:
