@@ -1,0 +1,291 @@
+"""The HTTP layer: bearer auth, host and origin checks, JSON routes and the event stream."""
+
+from __future__ import annotations
+
+import contextlib
+import hmac
+import json
+import logging
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Final
+
+from fish_audio_suite_daemon.protocol import KEEPALIVE_S, MAX_BODY_BYTES, PROTOCOL
+from fish_audio_suite_daemon.service import DaemonService, ServiceError
+
+__all__ = ["DaemonHttpServer"]
+
+_log = logging.getLogger(__name__)
+
+type Body = dict[str, Any]
+type Route = Callable[[DaemonService, Body], tuple[int, Body]]
+
+
+def _text(body: Body, name: str) -> str:
+    value = body.get(name)
+    if not isinstance(value, str):
+        raise ServiceError(400, "bad_request", f"{name} must be a string")
+    return value
+
+
+def _opt_text(body: Body, name: str) -> str | None:
+    return None if body.get(name) is None else _text(body, name)
+
+
+def _flag(body: Body, name: str, *, default: bool) -> bool:
+    value = body.get(name, default)
+    if not isinstance(value, bool):
+        raise ServiceError(400, "bad_request", f"{name} must be true or false")
+    return value
+
+
+def _seconds(body: Body, name: str) -> float | None:
+    value = body.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        raise ServiceError(400, "bad_request", f"{name} must be a number of seconds, 0 or more")
+    return float(value)
+
+
+def _status(service: DaemonService, _body: Body) -> tuple[int, Body]:
+    return 200, service.status()
+
+
+def _speak(service: DaemonService, body: Body) -> tuple[int, Body]:
+    wait = _flag(body, "wait", default=True)
+    result = service.speak(_text(body, "text"), session=_opt_text(body, "session"), wait=wait)
+    return (200 if wait else 202), result
+
+
+def _listen(service: DaemonService, body: Body) -> tuple[int, Body]:
+    timeout_s = _seconds(body, "timeout_s")
+    return 200, service.listen(session=_opt_text(body, "session"), timeout_s=timeout_s)
+
+
+def _converse(service: DaemonService, body: Body) -> tuple[int, Body]:
+    return 200, service.converse(
+        _text(body, "text"),
+        session=_opt_text(body, "session"),
+        listen=_flag(body, "listen", default=True),
+        timeout_s=_seconds(body, "timeout_s"),
+    )
+
+
+def _mute(service: DaemonService, body: Body) -> tuple[int, Body]:
+    if "muted" not in body:
+        raise ServiceError(400, "bad_request", "muted must be true or false")
+    return 200, service.set_muted(_flag(body, "muted", default=False))
+
+
+ROUTES: Final[dict[tuple[str, str], Route]] = {
+    ("GET", "/v1/status"): _status,
+    ("POST", "/v1/speak"): _speak,
+    ("POST", "/v1/listen"): _listen,
+    ("POST", "/v1/converse"): _converse,
+    ("POST", "/v1/stop"): lambda s, _b: (200, s.stop()),
+    ("POST", "/v1/mute"): _mute,
+    ("POST", "/v1/voice"): lambda s, b: (200, s.set_voice(_text(b, "voice_id"))),
+    ("POST", "/v1/floor"): lambda s, b: (200, s.claim_floor(_text(b, "session"))),
+    ("POST", "/v1/arm"): lambda s, b: (200, s.arm(timeout_s=_seconds(b, "timeout_s"))),
+    ("POST", "/v1/disarm"): lambda s, _b: (200, s.disarm()),
+    ("POST", "/v1/shutdown"): lambda s, _b: (200, s.request_shutdown()),
+}
+EVENTS_PATH: Final = "/v1/events"
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "fish-voice-daemon"
+
+    def version_string(self) -> str:
+        """Name the daemon and nothing else: no Python version in the ``Server`` header."""
+        return self.server_version
+
+    @property
+    def _daemon(self) -> DaemonHttpServer:
+        server = self.server
+        if not isinstance(server, DaemonHttpServer):
+            raise TypeError("the handler belongs to a DaemonHttpServer")
+        return server
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base signature
+        _log.debug(format, *args)
+
+    def do_GET(self) -> None:
+        """Answer a GET."""
+        self._handle("GET")
+
+    def do_POST(self) -> None:
+        """Answer a POST."""
+        self._handle("POST")
+
+    def do_PUT(self) -> None:
+        """Refuse a PUT, after the same checks."""
+        self._handle("PUT")
+
+    def do_DELETE(self) -> None:
+        """Refuse a DELETE, after the same checks."""
+        self._handle("DELETE")
+
+    # -- plumbing ------------------------------------------------------------------------
+
+    def _send(self, status: int, body: Body, headers: dict[str, str] | None = None) -> None:
+        payload = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _fail(self, status: int, code: str, message: str, *, fatal: bool = False) -> None:
+        extra = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+        self._send(status, {"error": code, "message": message, "fatal": fatal}, extra)
+
+    def _guard(self) -> bool:
+        """Apply the origin, host and token checks. Send the refusal and say False on failure."""
+        if self.headers.get("Origin") is not None:
+            self._fail(403, "forbidden_origin", "browser requests are not accepted")
+            return False
+        if self.headers.get("Host", "") not in self._daemon.allowed_hosts:
+            self._fail(403, "forbidden_host", "the Host header must be 127.0.0.1 or localhost")
+            return False
+        header = self.headers.get("Authorization", "")
+        scheme, _, given = header.partition(" ")
+        expected = self._daemon.token.encode("utf-8")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(
+            given.strip().encode("utf-8"), expected
+        ):
+            self._fail(401, "unauthorized", "a valid bearer token is required")
+            return False
+        return True
+
+    def _read_body(self) -> Body | None:
+        """Read a JSON object body. Send the refusal and return None when it is not one."""
+        raw_length = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_length)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self._fail(400, "bad_request", "Content-Length must be a number")
+            return None
+        if length > MAX_BODY_BYTES:
+            self._fail(413, "too_large", f"the body may be at most {MAX_BODY_BYTES} bytes")
+            return None
+        if length == 0:
+            return {}
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            self._fail(400, "bad_json", "the body is not valid JSON")
+            return None
+        if not isinstance(body, dict):
+            self._fail(400, "bad_json", "the body must be a JSON object")
+            return None
+        return body  # pyright: ignore[reportUnknownVariableType]
+
+    def _handle(self, method: str) -> None:
+        if not self._guard():
+            return
+        path = self.path.partition("?")[0]
+        service = self._daemon.service
+        service.touch()
+        if method == "GET" and path == EVENTS_PATH:
+            self._stream()
+            return
+        route = ROUTES.get((method, path))
+        if route is None:
+            known = path == EVENTS_PATH or any(p == path for _, p in ROUTES)
+            if known:
+                self._fail(405, "method_not_allowed", f"{method} is not allowed on {path}")
+            else:
+                self._fail(404, "not_found", f"no route {path}")
+            return
+        body = self._read_body() if method == "POST" else {}
+        if body is None:
+            return
+        try:
+            status, result = route(service, body)
+        except ServiceError as e:
+            self._fail(e.status, e.code, str(e), fatal=e.fatal)
+        except Exception:  # noqa: BLE001 - one bad request must not end the daemon
+            _log.exception("unhandled error on %s %s", method, path)
+            self._fail(500, "internal", "the daemon failed on this request")
+        else:
+            self._send(status, result)
+
+    def _stream(self) -> None:
+        subscription = self._daemon.service.hub.subscribe()
+        try:
+            with contextlib.suppress(OSError):  # the client went away
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(self._frame({"type": "hello", "protocol": PROTOCOL}))
+                self.wfile.flush()
+                while not subscription.closed:
+                    event = subscription.get(self._daemon.keepalive_s)
+                    self.wfile.write(self._frame(event) if event else b": keepalive\n\n")
+                    self.wfile.flush()
+        finally:
+            subscription.close()
+            self.close_connection = True
+
+    @staticmethod
+    def _frame(event: Body) -> bytes:
+        return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
+
+
+class DaemonHttpServer(ThreadingHTTPServer):
+    """A loopback HTTP server for one ``DaemonService``.
+
+    Parameters
+    ----------
+    service : DaemonService
+        What the routes call.
+    token : str
+        The bearer token every request must carry.
+    port : int, optional
+        The port to bind on 127.0.0.1. 0 picks a free one.
+    keepalive_s : float, optional
+        How often an idle event stream sends a comment line.
+
+    Attributes
+    ----------
+    service : DaemonService
+        As the parameter.
+    token : str
+        As the parameter.
+    keepalive_s : float
+        As the parameter.
+    allowed_hosts : frozenset of str
+        The ``Host`` header values that are accepted, which block DNS rebinding.
+    """
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        service: DaemonService,
+        token: str,
+        *,
+        port: int = 0,
+        keepalive_s: float = KEEPALIVE_S,
+    ) -> None:
+        super().__init__(("127.0.0.1", port), _Handler)
+        self.service: DaemonService = service
+        self.token: str = token
+        self.keepalive_s: float = keepalive_s
+        bound = self.server_address[1]
+        self.allowed_hosts: frozenset[str] = frozenset({f"127.0.0.1:{bound}", f"localhost:{bound}"})
+
+    @property
+    def port(self) -> int:
+        """The port the server is bound to."""
+        return int(self.server_address[1])
