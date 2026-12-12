@@ -303,9 +303,10 @@ def test_a_cut_empties_the_queue_at_once_and_the_bed_plays_on() -> None:
     stream.pull_s(0.5)
     line.begin_reply()
     line.write_reply((np.ones(4410) * 5000).astype(np.int16).tobytes())
-    started = time.monotonic()
+    started = time.perf_counter()  # monotonic() ticks every ~16 ms on Windows
     line.end_reply(kill=True)
-    assert time.monotonic() - started < 0.01
+    # Nothing pulls the queue here, so a cut that waited for it would block, not run late.
+    assert time.perf_counter() - started < 0.05
     after = _pcm(stream.pull_s(0.1))
     assert abs(np.median(after)) < 50  # none of the cut reply is heard
 
