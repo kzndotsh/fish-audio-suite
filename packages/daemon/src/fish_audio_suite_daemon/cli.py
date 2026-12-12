@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from fish_audio_suite_daemon import user_service
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError
 from fish_audio_suite_daemon.config import (
     ConfigError,
@@ -83,6 +84,22 @@ def _parser() -> argparse.ArgumentParser:
     say.add_argument("text", nargs="+")
     listen = sub.add_parser("listen", help="print one thing the user says")
     listen.add_argument("--timeout", type=float, metavar="S", help="give up after S seconds")
+    service = sub.add_parser(
+        "service", help="run the daemon as a user service (systemd on Linux, launchd on macOS)"
+    )
+    actions = service.add_subparsers(dest="action", required=True)
+    install = actions.add_parser("install", help="write the unit or plist, enable it and start it")
+    install.add_argument(
+        "--print", action="store_true", help="show the unit or plist, and install nothing"
+    )
+    install.add_argument(
+        "--env-file",
+        type=Path,
+        metavar="FILE",
+        help="the user-only dotenv file the service loads (default: daemon.env in the config folder)",
+    )
+    actions.add_parser("uninstall", help="stop the service and remove its file")
+    actions.add_parser("status", help="say whether the service is installed and running")
     sub.add_parser("doctor", help="check this machine, with a fix for each problem")
     return parser
 
@@ -182,8 +199,35 @@ def _doctor(directory: Path) -> int:
     return 1 if failed else 0
 
 
+def _service(args: argparse.Namespace) -> int:
+    action: str = args.action
+    service = user_service.plan(env_file=getattr(args, "env_file", None), state_dir=args.state_dir)
+    if service.kind == "unsupported":
+        print(
+            "fish-voice-daemon: a user service is not supported on this platform yet "
+            "(Linux uses systemd, macOS launchd)",
+            file=sys.stderr,
+        )
+        return 1
+    if action == "status":
+        found = user_service.status(service)
+        print(found.detail)
+        return 0 if found.installed else 1
+    if action == "uninstall":
+        print(user_service.uninstall(service))
+        return 0
+    if args.print:
+        print(f"would write {service.path}", file=sys.stderr)
+        print(user_service.render(service), end="")
+        return 0
+    print(user_service.install(service))
+    return 0
+
+
 def _run(args: argparse.Namespace, directory: Path) -> int:
     command: str = args.command
+    if command == "service":
+        return _service(args)
     if command == "serve":
         from fish_audio_suite_daemon.runner import serve  # noqa: PLC0415 - heavy: audio libraries
 
@@ -232,6 +276,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         return _run(args, args.state_dir or state_dir())
-    except (DaemonError, ConfigError, OSError) as e:
+    except (DaemonError, ConfigError, user_service.ServiceError, OSError) as e:
         print(f"fish-voice-daemon: {e}", file=sys.stderr)
         return 1

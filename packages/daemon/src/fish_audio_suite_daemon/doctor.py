@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from fish_audio_suite_daemon import user_service
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError
 from fish_audio_suite_daemon.config import (
     CONFIG_FILENAME,
@@ -60,6 +61,20 @@ def _audio() -> Check:
             "brew install portaudio) and the voice speakers extra",
         )
     return Check(name, ok=True, detail="importable")
+
+
+def _service(env: Mapping[str, str] | None) -> Check:
+    service = user_service.plan(env)
+    name = "user service"
+    if service.path is None:
+        return Check(name, ok=True, detail="not supported on this platform yet")
+    if service.path.exists():
+        return Check(name, ok=True, detail=f"installed: {service.path}")
+    return Check(
+        name,
+        ok=True,
+        detail="not installed (optional: fish-voice-daemon service install starts the daemon at login)",
+    )
 
 
 def _config(env: Mapping[str, str] | None) -> tuple[Check, DaemonConfig]:
@@ -164,6 +179,7 @@ def run_checks(directory: Path, env: Mapping[str, str] | None = None) -> list[Ch
         lambda: [env_check],
         lambda: _keys(config, load_file=env_check.ok),
         lambda: [_folder(directory)],
+        lambda: [_service(env)],
         lambda: [_daemon(directory)],
     ]
     return [check for step in steps for check in step()]

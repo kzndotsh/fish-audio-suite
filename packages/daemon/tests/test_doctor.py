@@ -39,6 +39,7 @@ def test_everything_in_order_passes(
         "FISH_API_KEY",
         "voice id",
         "state folder",
+        "user service",
         "daemon",
     ]
     assert all(c.ok and not c.fix for c in checks), checks
