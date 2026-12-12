@@ -376,15 +376,24 @@ def test_an_idle_limit_of_zero_closes_the_connection_after_every_turn() -> None:
     assert len(fish.sockets) == 2
 
 
-def test_a_session_near_fishs_hour_limit_is_replaced_before_a_turn() -> None:
+def test_a_session_near_fishs_three_hour_limit_is_replaced_before_a_turn() -> None:
     fish = _Fish()
     now = [0.0]
+    chat: list[ContextLine] = []
+
+    async def turn(index: int, text: str, at: float) -> None:
+        now[0] = at
+        await _committed_turn(session, fish, index, text)
+        chat.append(ContextLine("user", text))
+
+    # Turns come often enough that the idle limit never closes the socket.
+    session = _session(fish, lambda: list(chat), idle_s=5000, clock=lambda: now[0])
 
     async def run() -> None:
-        session = _session(fish, list, idle_s=3000, clock=lambda: now[0])
-        await _committed_turn(session, fish, 0, "one")
-        now[0] = 3400.0
-        await _committed_turn(session, fish, 0, "two")
+        await turn(0, "one", 0.0)
+        await turn(1, "two", 3400.0)  # past the old one-hour limit: the socket is kept
+        await turn(2, "three", 7000.0)
+        await turn(0, "four", 10600.0)  # near three hours: replaced before the turn
         await session.close()
 
     asyncio.run(run())

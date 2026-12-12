@@ -482,10 +482,12 @@ def fish_asr_request(
     -------
     FishAsrRequest
         Timestamps are asked for when the reply format is ``verbose_json``,
-        ``srt`` or ``vtt``, or any granularity is set. The language is reduced
-        to its ISO 639-1 code (``en-US`` becomes ``en``) and left out when
-        neither the client nor ``FISH_ASR_LANGUAGE`` gives one Fish accepts, such
-        as ``English``; Fish then detects it. The pro-model fields are sent only to
+        ``srt`` or ``vtt``, or any granularity is set. A locale is sent
+        as its primary code (``en-US`` becomes ``en``). ``transcribe-2-pro`` also
+        gets a three-letter code (``yue``) or an English name (``English``);
+        other models get two-letter codes only. A client hint the model does not
+        take falls back to ``FISH_ASR_LANGUAGE``; with neither, the field is left
+        out and Fish detects the language. The pro-model fields are sent only to
         ``FISH_ASR_MODEL_IDS``, and dropping them for a custom model is logged.
 
     Notes
@@ -497,8 +499,8 @@ def fish_asr_request(
     form: dict[str, str | list[str]] = {"ignore_timestamps": "false" if timed else "true"}
     # A newline in a form value would start another part, so each hint is cut
     # at its first control character.
-    lang = asr_language_hint(_one_line(inbound.language, "")) or asr_language_hint(
-        _one_line(settings.defaults.asr_language, "")
+    lang = asr_language_hint(_one_line(inbound.language, ""), model) or asr_language_hint(
+        _one_line(settings.defaults.asr_language, ""), model
     )
     if lang:
         form["language"] = lang

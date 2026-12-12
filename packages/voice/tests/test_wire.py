@@ -10,7 +10,9 @@ from typing import Any, cast
 import httpx
 import ormsgpack
 import pytest
-from fishaudio.exceptions import RateLimitError, ValidationError, WebSocketError
+from fishaudio.exceptions import RateLimitError, WebSocketError
+from fishaudio.types import TTSConfig
+from pydantic import ValidationError
 from wire_helpers import (
     RecordingSink,
     ScriptedSocket,
@@ -28,6 +30,7 @@ from fish_audio_suite_kit import (
     FishLatency,
     SuiteDefaults,
 )
+from fish_audio_suite_voice.tts.live_socket import FishBusyError
 from fish_audio_suite_voice.tts.playback import MpvSink, PlaybackSink
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.text import WholeText, text_events
@@ -243,8 +246,15 @@ def test_turn_failure_classifies_socket_validation_and_groups() -> None:
         cancel=cancel,
     )
     assert busy.retry is True
+    named_busy = turn_failure(
+        FishBusyError("WebSocket stream failed: try later"),
+        sent_text="hello",
+        got_audio=False,
+        cancel=cancel,
+    )
+    assert named_busy.retry is True
     invalid = turn_failure(
-        ValidationError("bad voice"),
+        _config_error(),
         sent_text="hello",
         got_audio=False,
         cancel=cancel,
@@ -756,3 +766,12 @@ def test_a_turn_with_no_audio_has_no_first_chunk() -> None:
     result, _socket = asyncio.run(play_stream(nothing(), RecordingSink(), threading.Event()))
     assert result.got_audio is False
     assert result.first_chunk_chars is None
+
+
+def _config_error() -> ValidationError:
+    """Return the error a TTSConfig value the SDK refuses raises, before any request."""
+    try:
+        TTSConfig.model_validate({"latency": "bogus"})
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("TTSConfig accepted an unknown latency")

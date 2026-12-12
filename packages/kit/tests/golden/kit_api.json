@@ -142,7 +142,7 @@
     "TTS_RANGES": "TtsRanges[len=?]",
     "TurnJudgement": "class(finished: bool, reason: TurnReason) -> None fields=['finished', 'reason']",
     "__version__": "str",
-    "asr_language_hint": "def(value: str) -> str",
+    "asr_language_hint": "def(value: str, model: str = ) -> str",
     "asr_tone": "def(text: str) -> tuple[str, ...]",
     "bearer": "def(key: str) -> str",
     "chunk_length_hi": "def(fish_base: str) -> int",

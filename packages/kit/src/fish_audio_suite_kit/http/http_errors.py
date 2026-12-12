@@ -449,13 +449,38 @@ def _read_message(value: Any, depth: int = 0) -> tuple[str | None, bool]:
     return (text or None), False
 
 
+# Fish lists at most 20 field errors on a 422; a longer list is cut to this many.
+_FIELD_ERRORS_MAX: Final = 20
+
+
+def _field_errors(value: Any) -> str | None:
+    # A 422 can add ``errors``: [{field, in, code, message}]. Each names its field.
+    if not isinstance(value, list):
+        return None
+    parts: list[str] = []
+    for item in cast(list[Any], value)[:_FIELD_ERRORS_MAX]:
+        entry = _as_dict(item)
+        if entry is None:
+            continue
+        msg = entry.get("message")
+        if not isinstance(msg, str) or not msg.strip():
+            continue
+        field = entry.get("field")
+        name = field.strip() if isinstance(field, str) else ""
+        parts.append(f"{name}: {msg.strip()}" if name else msg.strip())
+    return "; ".join(parts) or None
+
+
 def _message_of(data: dict[str, Any]) -> Any:
     saw_object = False
+    fields = _field_errors(data.get("errors"))
     for key in ("message", "detail"):
         found, saw = _read_message(data.get(key))
         saw_object = saw_object or saw
         if found:
-            return found
+            return f"{found} ({fields})" if fields else found
+    if fields:
+        return fields
     found, saw = _read_message(_nested_message(data.get("error")))
     if found:
         return found
@@ -580,6 +605,9 @@ def parse_fish_error(
     'Insufficient credits'
     >>> parse_fish_error(500, b"").message
     'HTTP 500'
+    >>> field = {"field": "page_size", "in": "query", "message": "Must be at least 1"}
+    >>> parse_fish_error(422, {"message": "Invalid request", "errors": [field]}).message
+    'Invalid request (page_size: Must be at least 1)'
     >>> body = {"message": "too long", "code": "audio_too_long", "request_id": "req-1"}
     >>> found = parse_fish_error(400, body)
     >>> found.code, found.request_id

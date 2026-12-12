@@ -161,9 +161,11 @@ async def fish_asr(
     base : str
         Fish origin without a trailing slash.
     language : str, optional
-        Hint, reduced to its ISO 639-1 code (``en-US`` is sent as ``en``).
-        Empty, or a value with no such code, omits the field so Fish detects
-        the language. Fish may still return ``zh`` on noise.
+        Hint, reduced to its primary code (``en-US`` is sent as ``en``). For
+        ``transcribe-2-pro`` a three-letter code (``yue``) or an English name
+        (``English``) is sent too; other models get two-letter codes only.
+        Empty, or a value the model does not take, omits the field so Fish
+        detects the language. Fish may still return ``zh`` on noise.
     model : str, optional
         Fish ASR model id. Empty uses the ``SuiteDefaults`` model.
     extra_headers : dict or None, optional
@@ -195,16 +197,17 @@ async def fish_asr(
     so a dead host fails before the read budget. A 429 or 5xx waits with
     jitter and honours ``Retry-After``.
     """
+    asr_model = model or SuiteDefaults().asr_model
     headers = {
         "Authorization": bearer(api_key),
-        "model": model or SuiteDefaults().asr_model,
+        "model": asr_model,
         **(extra_headers or {}),
     }
     files = {"audio": ("utterance.wav", audio_wav, "audio/wav")}
     form: dict[str, str] = {}
-    # A newline in the language value starts another multipart part, and Fish
-    # may answer 400 to a hint that is not a two-letter code.
-    lang = asr_language_hint(cut_at_control(language.strip()).strip())
+    # A newline in the language value starts another multipart part, and only
+    # transcribe-2-pro takes a hint that is not a two-letter code.
+    lang = asr_language_hint(cut_at_control(language.strip()).strip(), asr_model)
     if lang:
         form["language"] = lang
     async with AsyncExitStack() as stack:

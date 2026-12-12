@@ -223,23 +223,34 @@ def _gzip_repetitive(text: str) -> bool:
 
 
 _LANGUAGE_SUBTAG_RE: Final = re.compile(r"[-_]")
+# A language code ``transcribe-2-pro`` takes: ISO 639-1 or 639-3.
+_OPEN_CODE_RE: Final = re.compile(r"[a-z]{2,3}")
+# An English language name ``transcribe-2-pro`` takes, such as ``english`` or ``tagalog``.
+_OPEN_NAME_RE: Final = re.compile(r"[a-z][a-z ]{3,34}")
+# The ASR model that takes any language hint and ignores one it does not know.
+_OPEN_HINT_MODEL: Final = "transcribe-2-pro"
 
 
-def asr_language_hint(value: str) -> str:
-    """Reduce a language tag to the ISO 639-1 code Fish ASR accepts.
+def asr_language_hint(value: str, model: str = "") -> str:
+    """Reduce a language hint to one the Fish ASR model takes.
 
     Parameters
     ----------
     value : str
         A language hint as a client or the environment wrote it, such as
-        ``en``, ``EN``, ``en-US`` or ``zh_CN``.
+        ``en``, ``EN``, ``en-US``, ``zh_CN``, ``yue`` or ``English``.
+    model : str, optional
+        The ASR model the hint goes to. Default ``""``, read as a model that
+        takes only two-letter codes.
 
     Returns
     -------
     str
-        The primary subtag in lowercase when it is exactly two ASCII letters,
-        otherwise ``""``. Fish may answer 400 to ``en-US`` or ``English``, and
-        an empty hint lets it detect the language instead.
+        The primary subtag in lowercase when it is two ASCII letters, or for
+        ``transcribe-2-pro`` also three (an ISO 639-3 code such as ``yue``).
+        For ``transcribe-2-pro`` an English language name of ASCII letters and
+        spaces is kept too, in lowercase. That model ignores a hint it does not
+        know. Otherwise ``""``, and Fish detects the language.
 
     Examples
     --------
@@ -249,11 +260,22 @@ def asr_language_hint(value: str) -> str:
     'zh'
     >>> asr_language_hint("English")
     ''
+    >>> asr_language_hint("English", "transcribe-2-pro")
+    'english'
+    >>> asr_language_hint("yue-HK", "transcribe-2-pro")
+    'yue'
+    >>> asr_language_hint("Klingon!", "transcribe-2-pro")
+    ''
     """
-    primary = _LANGUAGE_SUBTAG_RE.split(value.strip().lower(), maxsplit=1)[0]
+    text = value.strip().lower()
+    primary = _LANGUAGE_SUBTAG_RE.split(text, maxsplit=1)[0]
     if len(primary) == 2 and primary.isascii() and primary.isalpha():
         return primary
-    return ""
+    if model.strip().lower() != _OPEN_HINT_MODEL:
+        return ""
+    if _OPEN_CODE_RE.fullmatch(primary):
+        return primary
+    return text if _OPEN_NAME_RE.fullmatch(text) else ""
 
 
 def scrub_asr(text: str, *, strip_speakers: bool = True, strip_cues: bool = False) -> str:

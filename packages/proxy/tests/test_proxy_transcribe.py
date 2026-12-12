@@ -476,14 +476,16 @@ def test_fish_send_sets_the_read_timeout_on_that_request_only() -> None:
         ("en-US", "", "en"),
         ("EN", "", "en"),
         ("zh_CN", "", "zh"),
-        ("English", "", None),
+        ("English", "", "english"),
+        ("yue-HK", "", "yue"),
         ("", "", None),
         ("", "ja-JP", "ja"),
-        ("English", "de", "de"),
+        ("English", "de", "english"),
+        ("Klingon!", "de", "de"),
         ("en\r\nx", "", "en"),
     ],
 )
-def test_the_language_hint_sent_to_fish_is_a_two_letter_code(
+def test_the_language_hint_sent_to_fish_is_one_transcribe_2_pro_takes(
     monkeypatch: pytest.MonkeyPatch, client_hint: str, env_hint: str, sent: str | None
 ) -> None:
     monkeypatch.setenv("FISH_ASR_LANGUAGE", env_hint)
