@@ -95,6 +95,7 @@ class EventHub:
         self._lock = threading.Lock()
         self._subscriptions: list[Subscription] = []
         self._seq = 0
+        self._closed = False
 
     @property
     def clients(self) -> int:
@@ -113,11 +114,15 @@ class EventHub:
         Returns
         -------
         Subscription
-            It receives the events published from now on.
+            It receives the events published from now on. After ``close`` it is closed
+            already, so a client that connects during shutdown returns at once.
         """
         subscription = Subscription(self, size)
         with self._lock:
-            self._subscriptions.append(subscription)
+            if not self._closed:
+                self._subscriptions.append(subscription)
+                return subscription
+        subscription.close()
         return subscription
 
     def discard(self, subscription: Subscription) -> None:
@@ -156,8 +161,9 @@ class EventHub:
         return event
 
     def close(self) -> None:
-        """Close every subscription, so each waiting client returns."""
+        """Close every subscription, so each waiting client returns, and refuse new ones."""
         with self._lock:
+            self._closed = True
             targets = tuple(self._subscriptions)
         for subscription in targets:
             subscription.close()

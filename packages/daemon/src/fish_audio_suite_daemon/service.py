@@ -476,9 +476,12 @@ class DaemonService:
             changed = self._muted != muted
             self._muted = muted
             interrupt = muted and self._listening > 0
+            toggle = muted and self._worker is not None and self._worker.one_shot
             self._cond.notify_all()
         if interrupt:
             self._engine.stop()
+        if toggle:  # before answering, so a status or an arm right after sees it disarmed
+            self.disarm()
         if changed:
             self.hub.publish("muted", muted=muted)
         self._refresh_state()

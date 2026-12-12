@@ -126,9 +126,8 @@ def test_arm_in_toggle_mode_listens_once_and_publishes_the_utterance(running: Ru
     stream.close()
     assert running.client.status()["armed"] is False
     # One listen: it ended with the utterance and listened for nothing more.
-    count = len(running.engine.listen_calls)
     assert running.engine.state == "idle"
-    assert len(running.engine.listen_calls) == count
+    assert len(running.engine.listen_calls) == 1
 
 
 def test_a_second_arm_in_toggle_mode_stops_the_listen(running: Running) -> None:
@@ -162,7 +161,11 @@ def test_muting_ends_a_toggle_listen(running: Running) -> None:
     running.client.arm()
     eventually(lambda: running.engine.state == "listening")
     running.client.mute(True)
-    eventually(lambda: running.client.status()["armed"] is False)
+    # Disarmed before mute answers: no wait, and an arm right after is refused.
+    assert running.client.status()["armed"] is False
+    with pytest.raises(DaemonError) as raised:
+        running.client.arm()
+    assert raised.value.code == "muted"
 
 
 def test_a_toggle_timeout_runs_out_while_a_foreground_call_holds_the_mic(

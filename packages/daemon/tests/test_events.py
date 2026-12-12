@@ -85,6 +85,10 @@ def test_closing_the_hub_closes_every_subscription() -> None:
     hub.close()
     assert all(sub.closed for sub in subs)
     assert hub.clients == 0
+    late = hub.subscribe()  # a client that connects during shutdown
+    assert late.closed
+    assert hub.clients == 0
+    assert late.get(5.0) is None  # returns at once instead of waiting
 
 
 def test_the_stream_starts_with_hello_then_delivers_events_in_order(running: Running) -> None:
