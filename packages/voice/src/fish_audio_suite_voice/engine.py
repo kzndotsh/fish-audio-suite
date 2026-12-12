@@ -626,6 +626,8 @@ class VoiceEngine:
 
         Raises
         ------
+        ValueError
+            If ``wait_s`` is negative.
         RuntimeError
             If the engine is closed.
         PortAudioMissingError
@@ -639,6 +641,8 @@ class VoiceEngine:
         heard. It does not watch for barge-in, and it leaves the carried-over speech of an
         earlier barge-in alone.
         """
+        if wait_s < 0:
+            raise ValueError("wait_s must not be negative")
         try:
             with self._turn("speaking", wait_s) as call:
                 sink = make_sink(
