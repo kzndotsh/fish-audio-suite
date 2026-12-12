@@ -60,7 +60,12 @@ def _status(service: DaemonService, _body: Body) -> tuple[int, Body]:
 
 def _speak(service: DaemonService, body: Body) -> tuple[int, Body]:
     wait = _flag(body, "wait", default=True)
-    result = service.speak(_text(body, "text"), session=_opt_text(body, "session"), wait=wait)
+    result = service.speak(
+        _text(body, "text"),
+        session=_opt_text(body, "session"),
+        wait=wait,
+        final=_flag(body, "final", default=False),
+    )
     return (200 if wait else 202), result
 
 

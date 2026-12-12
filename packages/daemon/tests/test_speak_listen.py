@@ -9,6 +9,7 @@ import pytest
 from daemon_helpers import Running, eventually, said
 
 from fish_audio_suite_daemon import DaemonError
+from fish_audio_suite_daemon import service as service_module
 from fish_audio_suite_voice import RecognitionError, SpeakResult
 
 
@@ -209,3 +210,64 @@ def test_a_failed_listen_is_not_a_failure_of_the_next_one(running: Running) -> N
         running.client.listen()
     running.engine.heard.put(said("again"))
     assert running.client.listen()["text"] == "again"
+
+
+# -- the final speech: the plugin's Stop hook in speak_mode "final" ---------------------------
+
+
+def test_a_final_speech_is_spoken_when_the_session_has_not_spoken(running: Running) -> None:
+    result = running.client.speak("All done.", session="repo-a", final=True)
+    assert "skipped" not in result
+    assert running.engine.speak_calls == ["All done."]
+
+
+def test_a_final_speech_is_skipped_once_after_the_session_spoke_or_conversed(
+    running: Running,
+) -> None:
+    running.client.converse("Which file?", session="repo-a", listen=False)
+    skipped = running.client.speak("Which file?", session="repo-a", final=True)
+    assert skipped["skipped"] is True
+    assert skipped["completed"] is True
+    # The next turn starts afresh, and another session's speech does not count.
+    running.client.speak("Running the tests.", session="repo-b", wait=True)
+    running.client.speak("Fixed it.", session="repo-a", final=True)
+    running.client.speak("Tests green.", session="repo-a")
+    no_wait = running.client.speak("Tests green.", session="repo-a", wait=False, final=True)
+    assert no_wait == {"accepted": True, "skipped": True}
+    assert running.engine.speak_calls == [
+        "Which file?",
+        "Running the tests.",
+        "Fixed it.",
+        "Tests green.",
+    ]
+
+
+def test_a_stop_forgets_who_spoke_since_an_interrupted_turn_has_no_stop_hook(
+    running: Running,
+) -> None:
+    running.client.speak("Looking.", session="repo-a")
+    running.client.stop()
+    running.client.speak("Here it is.", session="repo-a", final=True)
+    assert running.engine.speak_calls == ["Looking.", "Here it is."]
+
+
+def test_a_final_speech_without_a_session_is_always_spoken(running: Running) -> None:
+    running.client.speak("One.")
+    running.client.speak("Two.", final=True)
+    assert running.engine.speak_calls == ["One.", "Two."]
+
+
+def test_the_memory_of_who_spoke_is_bounded(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service_module, "_MAX_SPOKE", 2)
+    for name in ("a", "b", "c"):
+        running.client.speak("Hi.", session=name)
+    assert running.client.speak("Bye.", session="a", final=True).get("skipped") is None
+    assert running.client.speak("Bye.", session="c", final=True)["skipped"] is True
+
+
+def test_final_must_be_a_flag(running: Running) -> None:
+    status, body = running.post("/v1/speak", {"text": "Hi", "final": "yes"})
+    assert status == 400
+    assert "final" in body["message"]

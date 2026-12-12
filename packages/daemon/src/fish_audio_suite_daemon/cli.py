@@ -62,6 +62,12 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="show what the daemon is doing")
     status.add_argument("--json", action="store_true", help="print the raw status")
     say = sub.add_parser("say", help="speak text through the daemon")
+    say.add_argument("--session", help="the Claude Code session that speaks")
+    say.add_argument(
+        "--final",
+        action="store_true",
+        help="the end of the session's turn: skip it when the session spoke during the turn",
+    )
     say.add_argument("text", nargs="+")
     listen = sub.add_parser("listen", help="print one thing the user says")
     listen.add_argument("--timeout", type=float, metavar="S", help="give up after S seconds")
@@ -171,7 +177,7 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
     if command == "status":
         return _status(client, raw=args.json)
     if command == "say":
-        result = client.speak(" ".join(args.text))
+        result = client.speak(" ".join(args.text), session=args.session, final=args.final)
         if result["error"]:
             print(result["error"], file=sys.stderr)
             return 1

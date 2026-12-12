@@ -41,7 +41,10 @@ class FakeClient(DaemonClient):
             raise reply
         return reply
 
-    def speak(self, text: str, *, session: str | None = None, wait: bool = True) -> Any:
+    def speak(
+        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+    ) -> Any:
+        del final
         return self._answer("speak", text=text, session=session, wait=wait)
 
     def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Any:
