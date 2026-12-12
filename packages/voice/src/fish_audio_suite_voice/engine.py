@@ -432,8 +432,9 @@ class VoiceEngine:
         ``speak`` that was called before it, the one running and any waiting for it, even one
         that has not reached the mic or the speaker yet. With ``call`` it ends the calls that
         carry that handle, and marks the handle stopped, so a later call given it ends at once.
-        Either way it also releases the engine kept for a ``speak(then_listen=True)``. Does
-        nothing when the engine is idle. A ``listen`` that was stopped returns None, and a
+        Either way it also releases the engine kept for a ``speak(then_listen=True)`` (without
+        ``call``, that speech's handle is marked stopped too, so its listen ends at once). On
+        an idle engine that is all it does. A ``listen`` that was stopped returns None, and a
         ``speak`` returns with ``interrupted_by="stop"``.
         """
         with self._signal:
