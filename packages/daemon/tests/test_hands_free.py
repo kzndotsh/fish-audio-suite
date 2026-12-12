@@ -147,6 +147,44 @@ def test_stop_ends_a_stream_and_later_pieces_do_not_speak(running: Running) -> N
     assert running.engine.speak_calls == ["Long answer, "]
 
 
+def test_a_piece_for_a_stopped_stream_is_dropped_before_it_is_retired(running: Running) -> None:
+    client = running.client
+    running.engine.hold_speech = threading.Event()
+    client.speak_stream(session="s1", stream="t:0", text="Hi ")
+    service = running.daemon.service
+    service._streams["s1", "t:0"].cancelled.set()  # as stop() leaves it, before the retire
+    assert client.speak_stream(session="s1", stream="t:0", text="more")["active"] is False
+    running.engine.hold_speech.set()
+
+
+def test_streams_speak_in_the_order_they_opened(running: Running) -> None:
+    client = running.client
+    running.engine.hold_speech = threading.Event()
+    for n in range(4):
+        client.speak_stream(session="s1", stream=f"t:{n}", text=f"Step {n}. ", end=True)
+    running.engine.hold_speech.set()
+    eventually(lambda: len(running.engine.speak_calls) == 4)
+    assert running.engine.speak_calls == [f"Step {n}. " for n in range(4)]
+
+
+def test_the_words_that_cut_a_stream_off_are_heard_before_the_next_stream_speaks(
+    running: Running,
+) -> None:
+    running.engine.hold_speech = threading.Event()
+    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+    running.engine.heard.put(said("wait"))
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="Hello there. ", end=True)
+    client.speak_stream(session="s1", stream="t:1", text="Next step. ", end=True)
+    running.engine.hold_speech.set()
+    eventually(lambda: len(running.engine.speak_calls) == 2)
+    eventually(lambda: len(_events(running, "speak_done")) == 2)
+    (heard,) = _events(running, "utterance")
+    second = _events(running, "speak_done")[1]
+    assert heard["text"] == "wait"
+    assert heard["seq"] < second["seq"]
+
+
 def test_a_stream_that_goes_quiet_ends_by_itself(running: Running) -> None:
     running.daemon.service._stream_idle_s = 0.05
     running.client.speak_stream(session="s1", stream="t:0", text="Hello ")
