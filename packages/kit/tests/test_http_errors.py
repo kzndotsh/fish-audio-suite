@@ -62,6 +62,26 @@ def test_fish_validation_array_uses_the_field_messages() -> None:
     )
 
 
+def test_fish_field_errors_name_each_field() -> None:
+    body = {
+        "status": 422,
+        "message": "Invalid request",
+        "errors": [
+            {"field": "page_size", "in": "query", "code": "too_small", "message": "Must be >= 1"},
+            {"field": "", "in": "body", "code": "missing", "message": "text is required"},
+            {"field": "voice", "message": ""},
+            "nope",
+        ],
+    }
+    assert parse_fish_error(422, body).message == (
+        "Invalid request (page_size: Must be >= 1; text is required)"
+    )
+    only = {"status": 422, "errors": [{"field": "speed", "message": "Must be <= 2"}]}
+    assert parse_fish_error(422, only).message == "speed: Must be <= 2"
+    plain = {"status": 422, "message": "Phone call refused", "errors": []}
+    assert parse_fish_error(422, plain).message == "Phone call refused"
+
+
 def test_one_validation_object_uses_the_field_message() -> None:
     body = {"detail": {"loc": ["body", "input"], "msg": "field required", "type": "missing"}}
     assert parse_fish_error(422, body).message == "field required"
