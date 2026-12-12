@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "voice": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "fish-audio-suite-daemon[mcp] @ git+https://github.com/kzndotsh/fish-audio-suite@v0.2.0#subdirectory=packages/daemon",
+        "--with",
+        "fish-audio-suite-kit @ git+https://github.com/kzndotsh/fish-audio-suite@v0.2.0#subdirectory=packages/kit",
+        "--with",
+        "fish-audio-suite-voice[speakers,vad,aec] @ git+https://github.com/kzndotsh/fish-audio-suite@v0.2.0#subdirectory=packages/voice",
+        "fish-voice-mcp"
+      ],
+      "env": {
+        "FISH_API_KEY": "${user_config.fish_api_key}",
+        "FISH_VOICE_ID": "${user_config.voice_id}",
+        "FISH_VOICE_DAEMON_LISTEN_MODE": "${user_config.listen_mode}",
+        "FISH_VOICE_SPEAK_MODE": "${user_config.speak_mode}"
+      }
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "fish-voice",
+  "version": "0.2.0",
+  "description": "Talk to Claude Code out loud with Fish Audio: speak replies, hear you out, barge in at any time. Earcons and hooks included.",
+  "author": {
+    "name": "Logan Honeycutt",
+    "email": "admin@kzn.sh"
+  },
+  "homepage": "https://github.com/kzndotsh/fish-audio-suite/tree/main/plugins/fish-voice",
+  "repository": "https://github.com/kzndotsh/fish-audio-suite",
+  "license": "MIT",
+  "keywords": ["voice", "speech", "tts", "asr", "fish-audio", "accessibility"],
+  "network": {
+    "hosts": ["api.fish.audio", "github.com", "pypi.org", "files.pythonhosted.org"]
+  },
+  "userConfig": {
+    "fish_api_key": {
+      "type": "string",
+      "title": "Fish Audio API key",
+      "description": "Your key from fish.audio. It is used for speech and for speech to text, and stays out of settings.json.",
+      "sensitive": true,
+      "required": true
+    },
+    "voice_id": {
+      "type": "string",
+      "title": "Fish voice id",
+      "description": "The reference id of the Fish voice Claude speaks in: the last part of a voice's URL on fish.audio.",
+      "required": true
+    },
+    "listen_mode": {
+      "type": "string",
+      "title": "Listening",
+      "description": "toggle: the microphone opens only when Claude asks you something. always-on: the daemon keeps listening in the background. Applies when the daemon starts.",
+      "options": ["toggle", "always-on"],
+      "default": "toggle"
+    },
+    "speak_mode": {
+      "type": "string",
+      "title": "What Claude speaks",
+      "description": "all: Claude narrates and sums up. final: the last answer of each turn is read aloud for you. off: only when you ask, or Claude needs an answer.",
+      "options": ["all", "final", "off"],
+      "default": "all"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "fish-voice-dev": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--quiet",
+        "--package",
+        "fish-audio-suite-daemon",
+        "--extra",
+        "mcp",
+        "fish-voice-mcp"
+      ]
+    }
+  }
+}
