@@ -1,0 +1,161 @@
+"""``doctor``: each check, its fix line, and no network."""
+
+from __future__ import annotations
+
+import socket
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+from daemon_helpers import Running
+
+from fish_audio_suite_daemon import doctor
+from fish_audio_suite_daemon.cli import main
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("FISH_API_KEY", "key")
+    monkeypatch.setenv("FISH_VOICE_ID", "voice")
+    return tmp_path
+
+
+def _by_name(directory: Path) -> dict[str, doctor.Check]:
+    return {check.name: check for check in doctor.run_checks(directory)}
+
+
+def test_everything_in_order_passes(
+    home: Path, running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    checks = doctor.run_checks(running.directory)
+    assert [c.name for c in checks] == [
+        "PortAudio (sounddevice)",
+        "daemon.toml",
+        "FISH_API_KEY",
+        "voice id",
+        "state folder",
+        "daemon",
+    ]
+    assert all(c.ok and not c.fix for c in checks), checks
+
+
+def test_a_missing_api_key_and_voice_each_fail_with_a_fix(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    monkeypatch.delenv("FISH_VOICE_ID")
+    checks = _by_name(home / "state")
+    assert not checks["FISH_API_KEY"].ok
+    assert "export FISH_API_KEY" in checks["FISH_API_KEY"].fix
+    assert not checks["voice id"].ok
+    assert "FISH_VOICE_ID" in checks["voice id"].fix
+    assert "daemon.toml" in checks["voice id"].fix
+
+
+def test_a_voice_id_in_daemon_toml_satisfies_the_check(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FISH_VOICE_ID")
+    folder = home / "config" / "fish-voice"
+    folder.mkdir(parents=True)
+    (folder / "daemon.toml").write_text('voice_id = "from-file"')
+    checks = _by_name(home / "state")
+    assert checks["voice id"].ok
+    assert checks["voice id"].detail == "from-file"
+    assert checks["daemon.toml"].ok
+
+
+def test_a_broken_config_file_fails_with_a_fix(home: Path) -> None:
+    folder = home / "config" / "fish-voice"
+    folder.mkdir(parents=True)
+    (folder / "daemon.toml").write_text("listen_mode = 'push'")
+    check = _by_name(home / "state")["daemon.toml"]
+    assert not check.ok
+    assert "listen_mode" in check.detail
+    assert check.fix.startswith("fix or delete")
+
+
+def test_missing_portaudio_fails_with_install_advice(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(_name: str) -> None:
+        raise OSError("PortAudio library not found\nmore detail")
+
+    monkeypatch.setattr(doctor.importlib, "import_module", missing)
+    check = _by_name(home / "state")["PortAudio (sounddevice)"]
+    assert not check.ok
+    assert check.detail == "PortAudio library not found"
+    assert "libportaudio2" in check.fix
+    monkeypatch.setattr(
+        doctor.importlib, "import_module", lambda _n: (_ for _ in ()).throw(ImportError())
+    )
+    assert _by_name(home / "state")["PortAudio (sounddevice)"].detail == "ImportError"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_an_open_state_folder_fails_with_chmod(home: Path) -> None:
+    folder = home / "state"
+    folder.mkdir()
+    folder.chmod(0o755)
+    check = _by_name(folder)["state folder"]
+    assert not check.ok
+    assert check.fix == f"chmod 700 {folder}"
+    folder.chmod(0o700)
+    assert _by_name(folder)["state folder"].ok
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+
+
+def test_a_missing_state_folder_is_fine_it_will_be_created(home: Path) -> None:
+    check = _by_name(home / "state")["state folder"]
+    assert check.ok
+    assert "will be created" in check.detail
+
+
+def test_no_daemon_fails_with_the_start_command(home: Path) -> None:
+    check = _by_name(home / "state")["daemon"]
+    assert not check.ok
+    assert check.fix == "run: fish-voice-daemon start"
+
+
+def test_the_command_prints_a_line_per_check_and_a_fix_per_failure(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    assert main(["--state-dir", str(home / "state"), "doctor"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert "ok    PortAudio (sounddevice): importable" in lines
+    assert "FAIL  FISH_API_KEY: not set" in lines
+    assert lines[lines.index("FAIL  FISH_API_KEY: not set") + 1].startswith("      fix: export")
+    assert sum(line.startswith("      fix:") for line in lines) == 2  # the key and the daemon
+
+
+def test_the_command_exits_0_when_everything_passes(
+    home: Path,
+    running: Running,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    assert main(["--state-dir", str(running.directory), "doctor"]) == 0
+    assert "FAIL" not in capsys.readouterr().out
+
+
+def test_doctor_makes_no_network_calls_beyond_the_local_daemon(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # pytest-socket blocks every outbound connection in this suite; a check that tried one
+    # would raise. This test pins that none reaches past the loopback daemon probe.
+    attempts: list[object] = []
+    real = socket.socket.connect
+
+    def spy(self: socket.socket, address: object) -> None:
+        attempts.append(address)
+        real(self, address)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket.socket, "connect", spy)
+    doctor.run_checks(home / "state")
+    assert attempts == []

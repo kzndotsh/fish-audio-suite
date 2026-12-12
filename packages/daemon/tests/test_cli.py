@@ -1,0 +1,283 @@
+"""The ``fish-voice-daemon`` command against a daemon on a real socket."""
+
+from __future__ import annotations
+
+import json
+import runpy
+import signal
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from daemon_helpers import FakeEngine, Running, said
+
+from fish_audio_suite_daemon import cli, runner
+from fish_audio_suite_daemon.cli import main
+from fish_audio_suite_daemon.config import DaemonConfig
+from fish_audio_suite_daemon.state import STATE_FILENAME, read_state
+from fish_audio_suite_voice import SpeakResult
+
+
+def _run(running: Running | Path, *args: str) -> int:
+    directory = running.directory if isinstance(running, Running) else running
+    return main(["--state-dir", str(directory), *args])
+
+
+def test_status_prints_one_line(running: Running, capsys: pytest.CaptureFixture[str]) -> None:
+    running.client.claim_floor("repo-a")
+    assert _run(running, "status") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("idle  pid ")
+    assert "mode toggle" in out
+    assert "voice voice-1" in out
+    assert "floor repo-a" in out
+
+
+def test_status_json_prints_the_raw_status(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(running, "status", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == running.client.status()
+
+
+def test_status_without_a_daemon_fails_with_a_message(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(tmp_path, "status") == 1
+    assert "not running" in capsys.readouterr().err
+
+
+def test_say_speaks_through_the_daemon(running: Running) -> None:
+    assert _run(running, "say", "hello", "there") == 0
+    assert running.engine.speak_calls == ["hello there"]
+
+
+def test_say_exits_2_when_cut_off_and_1_on_an_error(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    running.engine.spoken.put(SpeakResult(False, "hel", "barge_in"))
+    assert _run(running, "say", "hello") == 2
+    running.engine.spoken.put(SpeakResult(False, "", error="Fish refused"))
+    assert _run(running, "say", "hello") == 1
+    assert "Fish refused" in capsys.readouterr().err
+
+
+def test_listen_prints_what_was_said(running: Running, capsys: pytest.CaptureFixture[str]) -> None:
+    running.engine.heard.put(said("add a test"))
+    assert _run(running, "listen", "--timeout", "2") == 0
+    assert capsys.readouterr().out == "add a test\n"
+    assert running.engine.listen_calls == [2.0]
+
+
+def test_listen_exits_3_when_nothing_was_heard(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(running, "listen", "--timeout", "0.02") == 3
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "nothing heard" in captured.err
+
+
+def test_a_daemon_error_is_one_line_on_stderr_and_exit_1(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fish_audio_suite_voice import RecognitionError
+
+    running.engine.heard.put(RecognitionError("Fish refused the key", fatal=True))
+    assert _run(running, "listen") == 1
+    assert capsys.readouterr().err == "fish-voice-daemon: Fish refused the key\n"
+
+
+def test_stop_stops_speech_then_shuts_the_daemon_down(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(running, "stop") == 0
+    assert capsys.readouterr().out == "stopped\n"
+    running.thread.join(timeout=3)
+    assert not running.thread.is_alive()
+    assert read_state(running.directory) is None
+    assert running.engine.stops >= 1
+
+
+def test_stop_with_no_daemon_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run(tmp_path, "stop") == 0
+    assert capsys.readouterr().out == "not running\n"
+
+
+def test_stop_removes_a_stale_state_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], socket_enabled: None
+) -> None:
+    from fish_audio_suite_daemon import StateFile
+    from fish_audio_suite_daemon.state import publish_state
+
+    publish_state(tmp_path, StateFile(1, 9, "t", 1, "x"))
+    assert _run(tmp_path, "stop") == 0
+    assert "stale" in capsys.readouterr().out
+    assert not (tmp_path / STATE_FILENAME).exists()
+
+
+def test_stop_reports_a_daemon_that_is_slow_to_exit(
+    running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "_STOP_WAIT_S", 0.05)
+    monkeypatch.setattr(running.daemon.service, "request_shutdown", lambda: {"shutting_down": True})
+    assert _run(running, "stop") == 1
+    assert "still shutting down" in capsys.readouterr().err
+
+
+def test_a_daemon_error_other_than_unreachable_passes_through_stop(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from fish_audio_suite_daemon import StateFile
+    from fish_audio_suite_daemon.state import publish_state, remove_state
+
+    remove_state(running.directory)
+    publish_state(running.directory, StateFile(1, running.port, "wrong", 1, "x"))
+    assert _run(running, "stop") == 1
+    assert "bearer token" in capsys.readouterr().err
+    remove_state(running.directory)
+    publish_state(running.directory, running.daemon.state)  # put it back for the teardown
+
+
+# -- start and serve ---------------------------------------------------------------------
+
+
+class FakeProcess:
+    def __init__(self, exit_code: int | None) -> None:
+        self._exit_code = exit_code
+
+    def poll(self) -> int | None:
+        return self._exit_code
+
+
+def test_start_spawns_a_detached_serve_and_prints_the_port(
+    make_daemon: Callable[..., Running],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    started: list[Running] = []
+    commands: list[tuple[list[str], dict[str, Any]]] = []
+
+    def popen(command: list[str], **kwargs: Any) -> FakeProcess:
+        commands.append((command, kwargs))
+        started.append(make_daemon())  # the spawned process would be up by now
+        return FakeProcess(None)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    directory = tmp_path / "state"
+    assert (
+        main(
+            [
+                "--state-dir",
+                str(directory),
+                "start",
+                "--listen-mode",
+                "always-on",
+                "--idle-exit",
+                "30",
+            ]
+        )
+        == 0
+    )
+    command, kwargs = commands[0]
+    assert command[1:] == [
+        "-m",
+        "fish_audio_suite_daemon",
+        "--state-dir",
+        str(directory),
+        "serve",
+        "--listen-mode",
+        "always-on",
+        "--idle-exit",
+        "30.0",
+    ]
+    assert kwargs["start_new_session"] is True
+    assert kwargs["stdin"] is subprocess.DEVNULL
+    assert f"started on port {started[0].port}" in capsys.readouterr().out
+    assert (directory / "daemon.log").exists()
+
+
+def test_start_when_a_daemon_runs_does_not_spawn_another(
+    running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("spawned a second daemon"))
+    assert _run(running, "start") == 0
+    assert f"already running on port {running.port}" in capsys.readouterr().out
+
+
+def test_start_reports_a_daemon_that_died(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeProcess(3))
+    assert main(["--state-dir", str(tmp_path / "s"), "start"]) == 1
+    assert "did not start; see" in capsys.readouterr().err
+
+
+def test_start_gives_up_after_its_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeProcess(None))
+    monkeypatch.setattr(cli, "_START_WAIT_S", 0.05)
+    assert main(["--state-dir", str(tmp_path / "s"), "start"]) == 1
+    assert "did not start" in capsys.readouterr().err
+
+
+def test_serve_runs_until_asked_to_shut_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, socket_enabled: None
+) -> None:
+    engine = FakeEngine()
+    monkeypatch.setattr(runner, "VoiceEngine", lambda _config: engine)
+    monkeypatch.setattr(runner, "voice_config", lambda _config: None)
+    handlers = {name: signal.getsignal(name) for name in (signal.SIGINT, signal.SIGTERM)}
+    directory = tmp_path / "state"
+
+    def stop_when_up() -> None:
+        from daemon_helpers import eventually
+
+        from fish_audio_suite_daemon import DaemonClient
+
+        state = eventually(lambda: read_state(directory))
+        DaemonClient.from_file(state).shutdown()
+
+    thread = threading.Thread(target=stop_when_up)
+    thread.start()
+    try:
+        assert main(["--state-dir", str(directory), "serve", "--listen-mode", "always-on"]) == 0
+        # The signal handlers the daemon installed ask it to stop the same way.
+        installed = signal.getsignal(signal.SIGTERM)
+        assert callable(installed)
+        installed(signal.SIGTERM, None)
+    finally:
+        thread.join(timeout=5)
+        for name, handler in handlers.items():
+            signal.signal(name, handler)
+    assert engine.closed
+    assert read_state(directory) is None
+
+
+def test_serve_refuses_beside_a_running_daemon(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = FakeEngine()
+    monkeypatch.setattr(runner, "VoiceEngine", lambda _config: engine)
+    monkeypatch.setattr(runner, "voice_config", lambda _config: None)
+    assert runner.serve(DaemonConfig(), running.directory) == 1
+    assert engine.closed
+    assert running.client.status()["state"] == "idle"
+
+
+def test_python_dash_m_runs_the_command(
+    running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys, "argv", ["fish-voice-daemon", "--state-dir", str(running.directory), "status"]
+    )
+    with pytest.raises(SystemExit) as raised:
+        runpy.run_module("fish_audio_suite_daemon", run_name="__main__")
+    assert raised.value.code == 0
+    assert "idle" in capsys.readouterr().out
