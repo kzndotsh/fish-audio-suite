@@ -439,17 +439,21 @@ def test_default_model_is_pro_and_its_markers_never_reach_the_llm(
 
 
 @pytest.mark.parametrize(
-    ("hint", "sent"),
+    ("hint", "model", "sent"),
     [
-        ("en-US", {"language": "en"}),
-        ("EN", {"language": "en"}),
-        ("zh_CN", {"language": "zh"}),
-        ("English", None),
-        ("", None),
+        ("en-US", "", {"language": "en"}),
+        ("EN", "", {"language": "en"}),
+        ("zh_CN", "", {"language": "zh"}),
+        ("English", "", {"language": "english"}),
+        ("yue", "", {"language": "yue"}),
+        ("", "", None),
+        ("English", "transcribe-1-pro", None),
+        ("yue", "transcribe-1-pro", None),
+        ("en-US", "transcribe-1-pro", {"language": "en"}),
     ],
 )
-def test_asr_language_is_reduced_to_a_two_letter_code(
-    monkeypatch: pytest.MonkeyPatch, hint: str, sent: dict[str, str] | None
+def test_asr_language_is_reduced_to_a_hint_the_model_takes(
+    monkeypatch: pytest.MonkeyPatch, hint: str, model: str, sent: dict[str, str] | None
 ) -> None:
     seen: dict[str, Any] = {}
 
@@ -462,7 +466,9 @@ def test_asr_language_is_reduced_to_a_two_letter_code(
     monkeypatch.setattr(
         "fish_audio_suite_voice.asr.transcribe.httpx.AsyncClient", lambda **_kwargs: client
     )
-    asyncio.run(fish_asr(b"wav", "key", base="https://api.fish.audio", language=hint))
+    asyncio.run(
+        fish_asr(b"wav", "key", base="https://api.fish.audio", language=hint, model=model)
+    )
     assert seen["data"] == sent
 
 

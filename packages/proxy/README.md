@@ -136,7 +136,7 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_TTS_MODEL` | `s3-pro` | Also `s3-pro-free` at no cost under fair use, `s2.1-pro`, `s2-pro` and `drama-3` |
 | `FISH_PROXY_TTS_ALIASES` | none | `alias=model,alias=model` on top of the OpenAI names |
 | `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields but ignores `text_format`, `verbatim` and `keyterms`. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
-| `FISH_ASR_LANGUAGE` | omitted | |
+| `FISH_ASR_LANGUAGE` | omitted | A code (`en`, `yue`), a tag sent as its code (`en-US` as `en`), or an English name (`English`). `transcribe-1-pro` gets two-letter codes only; anything else is left out and Fish detects the language. A request's `language` overrides it |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal`. A request field `latency` overrides it. `s3-pro-free` does not offer `low`, so the proxy sends it `balanced` |
 | `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |
 | `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |
