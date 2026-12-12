@@ -564,7 +564,8 @@ export function register(on, options) {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      S.turnId = null
+      // A turn ended by voice may complete after the next one started.
+      if (S.turnId === e.turnId) S.turnId = null
       show($)
       void flushPending($)
     }

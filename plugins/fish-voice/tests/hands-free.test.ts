@@ -290,6 +290,21 @@ t('a prompt a hook refused is logged, not kept', async ($, on) => {
   expect(w.statuses[w.statuses.length - 1]).toBeUndefined()
 })
 
+t('words heard after a turn ended by voice join the next turn, whenever the old one completes', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  await $.turn.start({ turnId: 't1', text: 'go' })
+  w.pushed({ type: 'utterance', text: 'actually, use bun', session: SESSION })
+  await w.clock.advance(250)
+  await $.turn.start({ turnId: 't2', text: 'actually, use bun' })
+  await $.turn.complete({ turnId: 't1', reason: 'aborted', answer: '', durationMs: 0, isAborted: true })
+  w.pushed({ type: 'utterance', text: 'and the docs', session: SESSION })
+  await w.clock.advance(250)
+  const last = w.submits[w.submits.length - 1]
+  expect(last.text).toBe('and the docs')
+  expect(last.origin.asUser).toBeUndefined()
+})
+
 t('a stop phrase while Claude works ends the turn and is not sent', async ($, on) => {
   const w = world(on)
   await startedMod($, w)
