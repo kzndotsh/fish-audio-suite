@@ -82,9 +82,12 @@ Each client has a queue of 256 events; when it is full the oldest is dropped. A 
 listen_mode = "toggle"   # or "always-on"
 voice_id = "your-fish-reference-id"   # used when FISH_VOICE_ID is not set
 idle_exit_s = 0          # exit after this many idle seconds; 0 never exits
+env_file = "~/.config/fish-voice/daemon.env"   # FISH_* values to load; see below
 ```
 
-The Fish key, base, models and the audio tunes come from the environment exactly as `fish-voice` reads them (`FISH_API_KEY`, `FISH_VOICE_ID`, and the `FISH_VOICE_*` settings in the [voice README](../voice/README.md)). Start the daemon from an environment that has them. `serve` and `start` take `--listen-mode` and `--idle-exit` to override the file.
+The Fish key, base, models and the audio tunes come from the environment exactly as `fish-voice` reads them (`FISH_API_KEY`, `FISH_VOICE_ID`, and the `FISH_VOICE_*` settings in the [voice README](../voice/README.md)). Start the daemon from an environment that has them. `serve` and `start` take `--listen-mode`, `--idle-exit` and `--env-file` to override the file.
+
+**Env file.** A daemon that no Claude Code session started (by hand, from a user service, from a script) has no `FISH_API_KEY`. `env_file` names a dotenv file the daemon reads before it builds the engine; `--env-file FILE` overrides it, and with neither the daemon reads `daemon.env` in the config folder when that exists. A relative path in `daemon.toml` is relative to the config folder, and `~` is your home. It uses the voice package's `load_dotenv`, so a variable already in the environment always wins, and it takes only keys that start with `FISH_`: a line setting `PATH` is ignored. The daemon refuses a file that group or others can read, or that another user owns, and a named file that is missing; `start` says so before spawning, and `doctor` prints the `chmod 600` that fixes it. `/fish-voice:setup` offers to write `daemon.env` for you. The file is read when the daemon starts.
 
 ## Command line
 
@@ -100,7 +103,7 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | `play SOUND` | Play an earcon (`ready`, `done`, `attention`, `error`) through the daemon, so the echo canceller hears it. Exit 0 when no daemon runs, or it is slow (0.3 s timeout), so a hook never fails or waits |
 | `say [--session S] [--final] TEXT...` | Speak and wait. `--final` skips it when session `S` spoke during the turn (see `final` above). Exit 2 when it was cut off, 1 on an error |
 | `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
-| `doctor` | Check PortAudio, `FISH_API_KEY`, a voice id, `daemon.toml`, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
+| `doctor` | Check PortAudio, `daemon.toml`, the env file's permissions, `FISH_API_KEY`, a voice id, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
 
 ## Python client
 

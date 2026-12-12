@@ -50,9 +50,7 @@ def _bin(tmp_path: Path, *names: str) -> tuple[Path, Path]:
     return folder, log
 
 
-def _run(
-    command: str, path: Path, stdin: str = "", **env: str
-) -> subprocess.CompletedProcess[str]:
+def _run(command: str, path: Path, stdin: str = "", **env: str) -> subprocess.CompletedProcess[str]:
     full = {"PATH": str(path), "CLAUDE_PLUGIN_ROOT": str(PLUGIN), **env}
     return subprocess.run(  # noqa: S603 - a shell and a command line written by this file
         ["sh", "-c", command],  # noqa: S607

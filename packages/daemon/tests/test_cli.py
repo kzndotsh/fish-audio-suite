@@ -224,6 +224,47 @@ def test_start_spawns_a_detached_serve_and_prints_the_port(
     assert (directory / "daemon.log").exists()
 
 
+def test_start_passes_an_env_file_on_to_serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    commands: list[list[str]] = []
+
+    def popen(command: list[str], **_kwargs: Any) -> FakeProcess:
+        commands.append(command)
+        return FakeProcess(3)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    env_file = tmp_path / "keys.env"
+    env_file.write_text("FISH_API_KEY=k\n")
+    env_file.chmod(0o600)
+    main(["--state-dir", str(tmp_path / "s"), "start", "--env-file", str(env_file)])
+    assert commands[0][-2:] == ["--env-file", str(env_file)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_start_refuses_an_env_file_others_can_read_before_spawning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("spawned"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    env_file = tmp_path / "keys.env"
+    env_file.write_text("FISH_API_KEY=k\n")
+    env_file.chmod(0o644)
+    assert main(["--state-dir", str(tmp_path / "s"), "start", "--env-file", str(env_file)]) == 1
+    assert "can be read by other users" in capsys.readouterr().err
+
+
+def test_serve_hands_the_env_file_to_the_voice_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[DaemonConfig] = []
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(runner, "serve", lambda config, _directory: seen.append(config) or 0)
+    assert main(["--state-dir", str(tmp_path), "serve", "--env-file", "keys.env"]) == 0
+    assert seen[-1].env_file == (Path.cwd() / "keys.env")
+
+
 def test_start_when_a_daemon_runs_does_not_spawn_another(
     running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

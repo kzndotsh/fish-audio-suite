@@ -23,6 +23,7 @@ def start_background(
     *,
     listen_mode: ListenMode | None = None,
     idle_exit_s: float | None = None,
+    env_file: Path | None = None,
     wait_s: float | None = None,
 ) -> tuple[StateFile, bool]:
     """Spawn a detached ``serve`` and wait until it answers, unless one already does.
@@ -35,6 +36,9 @@ def start_background(
         Overrides ``daemon.toml``.
     idle_exit_s : float or None, optional
         Overrides ``idle_exit_s`` in ``daemon.toml``.
+    env_file : Path or None, optional
+        Overrides ``env_file`` in ``daemon.toml``: a user-only dotenv file the daemon loads its
+        ``FISH_*`` values from. Pass an absolute path.
     wait_s : float or None, optional
         How long to wait for the daemon to answer. ``START_WAIT_S`` when None.
 
@@ -65,6 +69,8 @@ def start_background(
         command += ["--listen-mode", listen_mode]
     if idle_exit_s is not None:
         command += ["--idle-exit", str(idle_exit_s)]
+    if env_file is not None:
+        command += ["--env-file", str(env_file)]
     detach: dict[str, object] = {"start_new_session": True}
     if sys.platform == "win32":
         detach = {"creationflags": getattr(subprocess, "DETACHED_PROCESS", 0) | 0x200}

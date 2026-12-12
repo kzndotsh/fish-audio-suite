@@ -3,13 +3,16 @@
 The file is ``daemon.toml`` in the user config folder (``$XDG_CONFIG_HOME/fish-voice``,
 ``~/.config/fish-voice``, or ``%APPDATA%/fish-voice`` on Windows). The Fish key, base and the
 audio and speech tunes come from the process environment through the voice package's
-``load_config``, so the daemon reads them exactly as ``fish-voice`` does.
+``load_config``, so the daemon reads them exactly as ``fish-voice`` does. An optional user-only
+env file (``env_file`` in ``daemon.toml``, ``--env-file``, or ``daemon.env`` beside it) supplies
+the ``FISH_*`` values to a daemon that no Claude Code session started.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import stat
 import sys
 import tomllib
 from collections.abc import Mapping
@@ -24,17 +27,24 @@ if TYPE_CHECKING:  # the voice package is heavy to import: only the daemon itsel
 
 __all__ = [
     "CONFIG_FILENAME",
+    "ENV_FILENAME",
     "ConfigError",
     "DaemonConfig",
     "config_dir",
+    "env_file_path",
+    "env_file_problem",
     "load_daemon_config",
+    "load_env_file",
     "state_dir",
     "voice_config",
 ]
 
 CONFIG_FILENAME: Final = "daemon.toml"
+ENV_FILENAME: Final = "daemon.env"
+"""The env file the daemon reads from the config folder when ``env_file`` names none."""
+ENV_PREFIX: Final = "FISH_"
 _APP_DIR: Final = "fish-voice"
-_KEYS: Final = frozenset({"listen_mode", "voice_id", "idle_exit_s"})
+_KEYS: Final = frozenset({"listen_mode", "voice_id", "idle_exit_s", "env_file"})
 
 
 class ConfigError(ValueError):
@@ -54,11 +64,17 @@ class DaemonConfig:
     idle_exit_s : float
         Exit after this many seconds with no request, no event client and nothing armed.
         0 never exits.
+    env_file : Path or None
+        A user-only dotenv file whose ``FISH_*`` values the daemon loads before it builds the
+        engine, never replacing a variable already set. None means ``daemon.env`` in the config
+        folder when that exists. A path in ``daemon.toml`` may start with ``~`` and, when
+        relative, is relative to the config folder.
     """
 
     listen_mode: ListenMode = "toggle"
     voice_id: str | None = None
     idle_exit_s: float = 0.0
+    env_file: Path | None = None
 
 
 def _home(env: Mapping[str, str]) -> Path:
@@ -163,25 +179,137 @@ def load_daemon_config(
         or idle < 0
     ):
         raise ConfigError(f"{path}: idle_exit_s must be a number of seconds, 0 or more")
-    return DaemonConfig(listen_mode=mode, voice_id=(voice or "").strip() or None, idle_exit_s=idle)
+    env_file = raw.get("env_file")
+    if env_file is not None and (not isinstance(env_file, str) or not env_file.strip()):
+        raise ConfigError(f"{path}: env_file must be a path")
+    return DaemonConfig(
+        listen_mode=mode,
+        voice_id=(voice or "").strip() or None,
+        idle_exit_s=idle,
+        env_file=None if env_file is None else _config_relative(path, env_file.strip(), env),
+    )
 
 
-def voice_config(config: DaemonConfig) -> VoiceCliConfig:
+def _config_relative(config_file: Path, value: str, env: Mapping[str, str] | None) -> Path:
+    home = _home(os.environ if env is None else env)
+    target = Path(home / value[2:]) if value.startswith("~/") else Path(value)
+    return target if target.is_absolute() else config_file.parent / target
+
+
+def env_file_path(config: DaemonConfig, env: Mapping[str, str] | None = None) -> Path | None:
+    """Return the env file the daemon will read, if any.
+
+    Parameters
+    ----------
+    config : DaemonConfig
+        The daemon settings.
+    env : Mapping or None, optional
+        The environment that locates the config folder.
+
+    Returns
+    -------
+    Path or None
+        ``config.env_file``, else ``daemon.env`` in the config folder when it exists, else None.
+    """
+    if config.env_file is not None:
+        return config.env_file
+    default = config_dir(env) / ENV_FILENAME
+    return default if default.exists() else None
+
+
+def env_file_problem(path: Path) -> str | None:
+    """Say why an env file may not be read: it is missing, or other users can read it.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    str or None
+        What is wrong, or None when it is a regular file only its owner can open. Windows has
+        no mode bits to check, so only its existence is.
+    """
+    try:
+        info = path.stat()
+    except OSError as e:
+        return f"cannot read {path}: {e.strerror or type(e).__name__}"
+    if not stat.S_ISREG(info.st_mode):
+        return f"{path} is not a file"
+    if not hasattr(os, "getuid"):
+        return None
+    if info.st_uid != os.getuid():
+        return f"{path} is owned by another user"
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        return f"{path} can be read by other users (mode {stat.S_IMODE(info.st_mode):04o})"
+    return None
+
+
+def load_env_file(config: DaemonConfig, env: Mapping[str, str] | None = None) -> Path | None:
+    """Load the ``FISH_*`` values of the env file into the process environment.
+
+    Parameters
+    ----------
+    config : DaemonConfig
+        The daemon settings.
+    env : Mapping or None, optional
+        The environment that locates the default file.
+
+    Returns
+    -------
+    Path or None
+        The file that was read, or None when there is none to read.
+
+    Raises
+    ------
+    ConfigError
+        If the file is missing, is not a file only its owner can open, or is not text.
+
+    Notes
+    -----
+    It uses the voice package's ``load_dotenv``, so a variable already set always wins, and
+    reads only keys that start with ``FISH_``.
+    """
+    path = env_file_path(config, env)
+    if path is None:
+        return None
+    problem = env_file_problem(path)
+    if problem is not None:
+        raise ConfigError(problem)
+    from fish_audio_suite_voice.config.dotenv import load_dotenv  # noqa: PLC0415 - heavy
+
+    if not load_dotenv(path, prefix=ENV_PREFIX):
+        raise ConfigError(f"cannot read {path} as text")
+    return path
+
+
+def voice_config(config: DaemonConfig, *, load_file: bool = True) -> VoiceCliConfig:
     """Build the engine's settings.
 
     Parameters
     ----------
     config : DaemonConfig
         The daemon settings.
+    load_file : bool, optional
+        Load the env file first (see ``load_env_file``). ``doctor`` turns it off for a file
+        it has reported as unsafe.
 
     Returns
     -------
     VoiceCliConfig
         The voice package's settings from the environment. ``voice_id`` from the config file
         fills in only when ``FISH_VOICE_ID`` is blank.
+
+    Raises
+    ------
+    ConfigError
+        If the env file cannot be used.
     """
     from fish_audio_suite_voice.config.settings import load_config  # noqa: PLC0415 - heavy
 
+    if load_file:
+        load_env_file(config)
     loaded = load_config()
     if config.voice_id and not loaded.fish_voice_id.strip():
         return replace(loaded, fish_voice_id=config.voice_id)
