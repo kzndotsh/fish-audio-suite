@@ -111,7 +111,13 @@ for event in client.events():  # hello first, then each event
     ...
 ```
 
-`DaemonClient` has a method per route, `launch.start_background(directory)` starts a detached daemon from code (what `start` and the MCP server call), and the package imports the voice engine only when a daemon runs, so `play` and `hush` start fast. The client raises `DaemonError` (with `status`, `code` and `fatal`) when a request fails or the daemon is not running, and uses `urllib` only.
+`DaemonClient` has a method per route, raises `DaemonError` (with `status`, `code` and `fatal`) when a request fails or the daemon is not running, and uses `urllib` only. `launch.start_background(directory)` starts a detached daemon from code, as `start` does. The package imports the voice engine only when a daemon runs, so `play` and `hush` start in about 0.1 s.
+
+## MCP server
+
+`fish-voice-mcp` is a stdio MCP server for Claude Code, in the optional `mcp` extra (`pip install 'fish-audio-suite-daemon[mcp]'`); the daemon never imports it. The [fish-voice plugin](../../plugins/fish-voice/README.md) runs it. It forwards to the daemon through `DaemonClient`, naming the session (`CLAUDE_CODE_SESSION_ID`, else `ppid-<parent pid>`) so the floor works. It has six tools: `converse(message, listen=true, timeout_s?)`, `speak(message)` (does not wait), `listen(timeout_s?)`, `voice_status()`, `set_voice(voice_id)` and `stop()`. `timeout_s` defaults to 30 and is held to 1 to 300 seconds. `converse` returns the transcript, and `(user interrupted after: "...")` after it when the user talked over the speech.
+
+When the daemon is not running, `converse`, `speak`, `listen` and `set_voice` start it (with this server's environment, so the Fish key and voice reach it) and try once more; `voice_status` and `stop` never start one. Failures reach Claude as tool errors that say what to do: a rejected Fish key (do not retry), no audio device, a failed recognition (try once more), a daemon that will not start, all pointing to `/fish-voice:setup`. A muted microphone is reported in the answer. The server reads `FISH_VOICE_DAEMON_LISTEN_MODE` (`toggle` or `always-on`, passed to a daemon it starts) and `FISH_VOICE_SPEAK_MODE` (`all`, `final` or `off`, which changes the instructions it gives Claude).
 
 ## Testing
 

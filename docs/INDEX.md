@@ -31,6 +31,7 @@ Every doc in this repository, what is in it, and who it is for. Start with the r
 | [README.md](../README.md) | What the project is, the four packages, and a quick start |
 | [packages/kit/README.md](../packages/kit/README.md) | The text helpers: every function group and its settings |
 | [packages/proxy/README.md](../packages/proxy/README.md) | The OpenAI-compatible server: the request field map, text options, retries and every setting |
+| [plugins/fish-voice/README.md](../plugins/fish-voice/README.md) | The Claude Code plugin: install, settings, the hooks, the pinned release and developing it |
 | [packages/daemon/README.md](../packages/daemon/README.md) | The voice daemon: the state file and auth, every route and event, the listen modes, the config and the `fish-voice-daemon` command |
 | [packages/voice/README.md](../packages/voice/README.md) | The library and `fish-voice`: LLM providers, characters, streaming, echo and barge-in, the full-screen app, Fish realtime, the extras, the voice detectors, and every setting |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Setup, the checks, env-var names, the public API, versioning, releases and commits |
