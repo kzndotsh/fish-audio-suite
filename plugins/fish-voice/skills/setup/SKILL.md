@@ -82,6 +82,13 @@ read, and the doctor says so with the `chmod` that fixes it. Run the doctor agai
 `env file` line should pass, and the key and voice lines should pass in a shell that has neither.
 A running daemon does not re-read the file: stop it as in step 4.
 
+To have the daemon up at login without a Claude Code session, offer the user service once the file
+exists: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh" service install --print` shows what
+it would write, and the same command without `--print` installs it (systemd on Linux, launchd on
+macOS; Windows is not supported yet). Stop a daemon that is already running first (step 4).
+`service uninstall` removes it again. Only offer it when the user asks for a daemon that is
+always there: the plugin starts one on the first voice call anyway.
+
 ## 5. Start and test
 
 Call `voice_status`. If the daemon is not running, call `speak` with "Voice is ready." That starts
