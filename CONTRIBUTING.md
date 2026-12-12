@@ -144,6 +144,7 @@ and the changelog prints it before the subject:
 | `proxy` | `packages/proxy` |
 | `voice` | `packages/voice`; add a sub-scope when it helps, such as `voice/tts` |
 | `daemon` | `packages/daemon` |
+| `plugin` | `plugins/` and `.claude-plugin/marketplace.json` |
 | `examples` | `examples/` |
 | `scripts` | `scripts/` and the `justfile` recipes that run them |
 | `packaging` | Binaries, installers and license notices under `packaging/` |

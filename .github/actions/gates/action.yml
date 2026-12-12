@@ -12,13 +12,13 @@ runs:
       run: uv sync --frozen --all-packages --extra cli --extra mcp --group dev --group test
     - name: Ruff check
       shell: bash
-      run: uv run ruff check packages .github/scripts scripts examples tests
+      run: uv run ruff check packages .github/scripts plugins scripts examples tests
     - name: Ruff format
       shell: bash
-      run: uv run ruff format --check packages .github/scripts scripts examples tests
+      run: uv run ruff format --check packages .github/scripts plugins scripts examples tests
     - name: Docstrings
       shell: bash
-      run: uv run pydoclint --config=pyproject.toml packages
+      run: uv run pydoclint --config=pyproject.toml packages plugins
     - name: Types
       shell: bash
       run: uv run basedpyright
@@ -54,3 +54,6 @@ runs:
     - name: Coverage floor (daemon)
       shell: bash
       run: uv run coverage report --include="packages/daemon/*" --fail-under=95 --skip-covered
+    - name: Coverage floor (plugin scripts)
+      shell: bash
+      run: uv run coverage report --include="plugins/*" --fail-under=95 --skip-covered

@@ -130,7 +130,9 @@ def test_the_justfile_and_the_ci_action_use_the_same_coverage_floors() -> None:
 
     just = floors(ROOT / "justfile")
     action = floors(ROOT / ".github" / "actions" / "gates" / "action.yml")
-    assert len(just) == 5, f"expected a total and four package floors in the justfile, found {just}"
+    assert len(just) == 6, (
+        f"expected a total, four package floors and the plugin scripts' in the justfile, found {just}"
+    )
     assert just == action, f"coverage floors differ: justfile {just}, gates action {action}"
 
 

@@ -30,6 +30,7 @@ def _script(name: str) -> ModuleType:
         "docs: first-run steps for a downloaded build",
         "build(packaging): ship notices",
         "fix(voice/tts): a sub-scope after a known scope",
+        "feat(plugin): add the fish-voice plugin",
     ],
 )
 def test_a_conventional_subject_passes(subject: str) -> None:

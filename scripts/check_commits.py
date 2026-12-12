@@ -41,6 +41,7 @@ SCOPES = (
     "proxy",
     "voice",
     "daemon",
+    "plugin",
     "examples",
     "scripts",
     "packaging",
