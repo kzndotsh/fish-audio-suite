@@ -29,6 +29,8 @@ const REFUSED = [
   'the session was stopped and nobody has sent input since',
   'was removed from the queue before it ran',
 ]
+// Where a prompt the user sent comes from: Enter at the prompt, or a Remote Control client.
+const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
 const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id>'
@@ -565,13 +567,13 @@ export function register(on, options) {
   })
 
   // The user typed (or sent from another client): they hold the floor, and voice may resume.
+  // A notification, a peer or a schedule is not the user's input, and lifts no lockout. The
+  // session id stays the first one, as the MCP server keeps its own across a /clear, so the
+  // daemon's mod note and the floor keep naming the session the MCP tools speak for.
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin?.kind !== 'plugin' && S.sessionId !== null) {
+    if (USER_ORIGINS.includes(e.origin?.kind) && S.sessionId !== null) {
       S.lockout = false
-      if (S.online) {
-        S.sessionId = await $.session.id()
-        void postQuiet($, '/v1/floor', { session: S.sessionId })
-      }
+      if (S.online) void postQuiet($, '/v1/floor', { session: S.sessionId })
       show($)
     }
     return next(e)

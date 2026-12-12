@@ -247,6 +247,20 @@ t('a refused submit is kept, shown, and sent again after the user types', async 
   expect(w.statuses[w.statuses.length - 1]).toBeUndefined()
 })
 
+t('a prompt the user did not send keeps the lockout', async ($, on) => {
+  const w = world(on)
+  w.submitResult = () => ({ drop: REFUSED })
+  await startedMod($, w)
+  w.pushed({ type: 'utterance', text: 'run the tests', session: SESSION })
+  await w.clock.advance(250)
+  w.submitResult = (e: any) => ({ text: e.text })
+  await $.prompt.submit({ text: 'task done', origin: { kind: 'task-notification' }, wait: false })
+  await $.turn.start({ turnId: 't2', text: 'task done' })
+  await w.clock.settle()
+  expect(w.submits.map((x: any) => x.text)).toEqual(['run the tests', 'task done'])
+  expect(w.statuses[w.statuses.length - 1]).toBe('type anything to resume voice')
+})
+
 t('a dropped prompt is retried at the next turn.complete', async ($, on) => {
   const w = world(on)
   w.submitResult = () => ({ drop: 'the prompt was removed from the queue before it ran' })
