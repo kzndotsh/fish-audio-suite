@@ -8,6 +8,7 @@ function t(name: string, body: any, options: any = {}) {
 
 const SESSION = 'sess-1'
 const REFUSED = 'the session was stopped and nobody has sent input since'
+const TOKEN = 'tok-5ecret'
 
 type Call = { method: string; path: string; body: any }
 
@@ -20,6 +21,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
   const submits: any[] = []
   const aborts: string[] = []
   const toasts: string[] = []
+  const logs: string[] = []
   const w = {
     clock,
     calls,
@@ -28,6 +30,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     submits,
     aborts,
     toasts,
+    logs,
     registered: [] as any[],
     netDown: false,
     status: { state: 'idle', muted: false, armed: false, listen_mode: 'toggle' } as any,
@@ -51,7 +54,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
   on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }))
   on('fs.read', () => {
     if (!w.daemonUp) return { deny: 'no such file' }
-    return { value: JSON.stringify({ protocol: 1, port: 4321, token: 'tok', pid: 1, started_at: 'x' }) }
+    return { value: JSON.stringify({ protocol: 1, port: 4321, token: TOKEN, pid: 1, started_at: 'x' }) }
   })
   on('ui.status', (_: any, e: any) => {
     statuses.push(e.text)
@@ -61,13 +64,16 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     toasts.push(e.text)
     return { value: undefined }
   })
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_: any, e: any) => {
+    logs.push(e.text)
+    return { value: undefined }
+  })
   on('http.fetch', (_: any, e: any) => {
     if (w.netDown) return { deny: 'connection refused' }
     const url = new URL(e.url)
     const body = e.init?.body ? JSON.parse(e.init.body) : undefined
     const method = e.init?.method ?? 'GET'
-    expect(e.init.headers.authorization).toBe('Bearer tok')
+    expect(e.init.headers.authorization).toBe('Bearer ' + TOKEN)
     calls.push({ method, path: url.pathname + url.search, body })
     const json = (v: any) => ({ value: { status: 200, ok: true, headers: {}, text: JSON.stringify(v) } })
     if (url.pathname === '/v1/status') return json(w.status)
@@ -272,6 +278,16 @@ t('a dropped prompt is retried at the next turn.complete', async ($, on) => {
   await $.turn.complete({ turnId: 't1', reason: 'aborted', answer: '', durationMs: 0, isAborted: true })
   await w.clock.settle()
   expect(w.submits).toHaveLength(1)
+})
+
+t('a prompt a hook refused is logged, not kept', async ($, on) => {
+  const w = world(on)
+  w.submitResult = () => ({ drop: 'a policy hook said no' })
+  await startedMod($, w)
+  w.pushed({ type: 'utterance', text: 'run the tests', session: SESSION })
+  await w.clock.advance(250)
+  expect(w.logs.some(line => line.includes('a policy hook said no'))).toBe(true)
+  expect(w.statuses[w.statuses.length - 1]).toBeUndefined()
 })
 
 t('a stop phrase while Claude works ends the turn and is not sent', async ($, on) => {
@@ -508,4 +524,6 @@ t('losing the daemon shows it, then it reconnects with a growing wait', async ($
   expect(w.paths('/v1/floor')).toHaveLength(2)
   await w.clock.advance(1000)
   expect(w.paths('/v1/floor')).toHaveLength(3)
+  // The token is in the request header only, never on screen or in the log.
+  expect(JSON.stringify([w.logs, w.statuses, w.toasts])).not.toContain(TOKEN)
 })

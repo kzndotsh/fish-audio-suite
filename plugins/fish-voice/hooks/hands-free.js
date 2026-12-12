@@ -373,8 +373,10 @@ async function deliver($, text) {
     keep(text)
     S.lockout = true
     show($)
-  } else if (failure !== undefined) {
-    $.ui.log('fish-voice: could not send what you said (' + String(failure?.message ?? failure) + ')')
+  } else if (failure !== undefined || result?.drop !== undefined) {
+    // A hook's refusal or a host's limit: not retried, but not lost without a word either.
+    const reason = failure !== undefined ? String(failure?.message ?? failure) : String(result.drop)
+    $.ui.log('fish-voice: could not send what you said (' + reason + ')')
   }
 }
 
