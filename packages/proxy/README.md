@@ -124,6 +124,7 @@ Fish now serves OpenAI-compatible, OpenRouter-compatible and ElevenLabs-compatib
 - `whisper-1`, `gpt-4o-transcribe` and the like map to `transcribe-1`, not `transcribe-1-pro`, until Fish retires it on December 31, 2026 and serves them as `transcribe-2-pro`. A transcription's `language` field only echoes what you sent.
 - WAV responses carry a placeholder header with a wrong length. Trust the byte count, or ask for MP3 or Opus.
 - Synthesis defaults to `latency: "low"`; send `X-Fish-Latency: normal` for the best quality.
+- `X-Fish-Model` (or `model` in `provider.options.fish-audio`) picks the speech model on synthesis, and must be an exact Fish model name such as `s3-pro`; anything else is a 400. Other `provider.options.fish-audio` keys that are not TTS parameters are dropped and named in the `Fish-Ignored-Provider-Options` response header.
 
 ## Settings
 
