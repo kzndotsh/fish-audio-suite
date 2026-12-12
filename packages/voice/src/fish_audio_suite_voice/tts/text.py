@@ -271,14 +271,14 @@ _EARLY_FLUSH_WINDOWS: Final = 2
 # Fish renders a pause that opens a freshly flushed segment as almost no silence (measured
 # on drama-3, 2026-12-12: a long pause gap of 0.9 s became 0.3 s), so the early flush is
 # never sent right before one.
-_PAUSE_LEAD_RE: Final = re.compile(
-    r"\[[^\]\n]{0,40}\b(?:pause|break)\b[^\]\n]{0,40}\]", re.IGNORECASE
-)
+_LEAD_CUE_RE: Final = re.compile(r"\[([^\]\n]{1,200})\]")  # the cue parser's own bound
+_PAUSE_WORD_RE: Final = re.compile(r"\b(?:pause|break)\b", re.IGNORECASE)
 
 
 def _opens_with_pause(text: str) -> bool:
     """Whether ``text`` starts with a pause cue."""
-    return _PAUSE_LEAD_RE.match(text.lstrip()) is not None
+    cue = _LEAD_CUE_RE.match(text.lstrip())
+    return cue is not None and _PAUSE_WORD_RE.search(cue.group(1)) is not None
 
 
 class _StreamShaper:
@@ -349,6 +349,8 @@ class _StreamShaper:
         if self._flush_pending:
             # The piece as written: a carried mood may be put in front of the event's text.
             yield from self._resolve_pending(piece)
+            if self._cancel.is_set():
+                return  # cancelled at the flush: the text after it is not sent
         yield event
         self._since_flush += 1
         if not self._flushed_early:
@@ -362,7 +364,8 @@ class _StreamShaper:
 
     def _settle_pending(self) -> Iterator[Any]:
         """Send the held early flush as soon as the text after it cannot open with a pause."""
-        upcoming = (self._ready + self._raw).lstrip()
+        # Only shaped text: held raw text can be markup the scrubber removes ("<!--").
+        upcoming = self._ready.lstrip()
         if not upcoming:
             return  # nothing to judge yet
         # Plain words, or a closed cue that is not a pause: neither opens with a pause.
