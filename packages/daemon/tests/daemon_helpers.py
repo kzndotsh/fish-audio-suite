@@ -124,7 +124,11 @@ class FakeEngine:
         self._check_open()
         if self.play_error is not None:
             raise self.play_error
-        self.played.append((len(pcm), sample_rate))
+        with self._busy:
+            self._state = "speaking"
+            self.emit(Speaking())
+            self.played.append((len(pcm), sample_rate))
+            self._state = "idle"
         return True
 
     def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:

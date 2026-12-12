@@ -539,6 +539,8 @@ class DaemonService:
                 self._engine.play(pcm, sample_rate=SAMPLE_RATE)
             except (OSError, RuntimeError) as e:  # an earcon is never worth an error event
                 _log.warning("could not play the %s earcon: %s", sound, e)
+            finally:
+                self._refresh_state()  # the engine's Speaking published the start
 
         threading.Thread(target=background, name="daemon-earcon", daemon=True).start()
         return {"accepted": True}
