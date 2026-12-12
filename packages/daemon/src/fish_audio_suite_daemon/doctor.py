@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,7 +97,9 @@ def _folder(directory: Path) -> Check:
         shown = "private" if directory.exists() else "will be created, mode 0700"
         return Check("state folder", ok=True, detail=f"{directory} ({shown})")
     if "open to other users" in problem:
-        return Check("state folder", ok=False, detail=problem, fix=f"chmod 700 {directory}")
+        return Check(
+            "state folder", ok=False, detail=problem, fix=f"chmod 700 {shlex.quote(str(directory))}"
+        )
     fix = f"remove {directory} so the daemon can create it, or pass --state-dir"
     return Check("state folder", ok=False, detail=problem, fix=fix)
 
@@ -105,7 +108,10 @@ def _daemon(directory: Path) -> Check:
     try:
         status = DaemonClient.from_state(directory, timeout_s=2.0).status()
     except DaemonError as e:
-        return Check("daemon", ok=False, detail=str(e), fix="run: fish-voice-daemon start")
+        fix = "run: fish-voice-daemon start"
+        if e.code == "protocol":  # start would find it running and leave it be
+            fix = "stop it with the fish-voice-daemon that started it, then run this one's start"
+        return Check("daemon", ok=False, detail=str(e), fix=fix)
     return Check("daemon", ok=True, detail=f"pid {status['pid']}, {status['state']}")
 
 

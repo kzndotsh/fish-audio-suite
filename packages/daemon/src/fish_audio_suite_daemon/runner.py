@@ -52,11 +52,12 @@ def find_running(directory: Path) -> StateFile | None:
 
 
 def _answers(state: StateFile) -> bool:
+    # Probe the port whatever protocol the file names, so a file left by another version is
+    # stale when nothing answers. A daemon that answers 401 is still a daemon.
     try:
-        DaemonClient.from_file(state, timeout_s=2.0).status()
+        DaemonClient(state.port, state.token, timeout_s=2.0).status()
     except DaemonError as e:
-        # A daemon that answers 401 or speaks another protocol is still a daemon.
-        return e.code in {"unauthorized", "protocol"}
+        return e.code == "unauthorized"
     return True
 
 
@@ -176,7 +177,7 @@ class Daemon:
         """Remove the state file, end the event streams and release the engine. Idempotent."""
         server, self._server = self._server, None
         if self._state is not None:
-            remove_state(self._directory, pid=self._state.pid)
+            remove_state(self._directory, pid=self._state.pid, token=self._state.token)
         self.service.close()
         self.service.hub.close()
         if server is not None:
@@ -207,6 +208,9 @@ def serve(config: DaemonConfig, directory: Path | None = None) -> int:
         daemon.close()
         _log.error("a voice daemon is already running")
         return 1
+    except BaseException:  # an OSError writing the state file: release the engine too
+        daemon.close()
+        raise
 
     def stop(_signum: int, _frame: FrameType | None) -> None:
         daemon.request_stop()
