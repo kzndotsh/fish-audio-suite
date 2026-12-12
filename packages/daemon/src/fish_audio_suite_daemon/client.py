@@ -1,0 +1,392 @@
+"""A small client for the daemon, on the standard library: the CLI and the MCP server use it."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any, Final
+
+from fish_audio_suite_daemon.config import state_dir
+from fish_audio_suite_daemon.protocol import PROTOCOL
+from fish_audio_suite_daemon.state import StateFile, read_state
+
+__all__ = ["DaemonClient", "DaemonError"]
+
+type Json = dict[str, Any]
+
+_QUICK_S: Final = 10.0
+_STREAM_IDLE_S: Final = 60.0
+# The environment's proxy settings must never see the daemon's token.
+_OPENER: Final = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class DaemonError(Exception):
+    """A request to the daemon failed.
+
+    Parameters
+    ----------
+    message : str
+        What went wrong.
+    status : int, optional
+        The HTTP status, 0 when the daemon could not be reached.
+    code : str, optional
+        The daemon's error code, ``unreachable`` or ``not_running`` for a client-side failure.
+    fatal : bool, optional
+        The daemon's ``fatal`` flag: retrying will fail the same way until something is fixed.
+
+    Attributes
+    ----------
+    status : int
+        As the parameter.
+    code : str
+        As the parameter.
+    fatal : bool
+        As the parameter.
+    """
+
+    def __init__(
+        self, message: str, *, status: int = 0, code: str = "unreachable", fatal: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.fatal = fatal
+
+
+class DaemonClient:
+    """Talks to one running daemon.
+
+    Parameters
+    ----------
+    port : int
+        The daemon's loopback port.
+    token : str
+        Its bearer token.
+    timeout_s : float, optional
+        The socket timeout of the quick calls. ``speak``, ``listen`` and ``converse`` wait as
+        long as the daemon takes.
+
+    Examples
+    --------
+    >>> client = DaemonClient.from_state()  # doctest: +SKIP
+    >>> client.converse("Ready for the next step?", session="repo-a")  # doctest: +SKIP
+    """
+
+    def __init__(self, port: int, token: str, *, timeout_s: float = _QUICK_S) -> None:
+        self._base = f"http://127.0.0.1:{port}"
+        self._token = token
+        self._timeout_s = timeout_s
+
+    @classmethod
+    def from_state(
+        cls, directory: Path | None = None, *, timeout_s: float = _QUICK_S
+    ) -> DaemonClient:
+        """Connect with the port and token in the state file.
+
+        Parameters
+        ----------
+        directory : Path or None, optional
+            The state folder. ``config.state_dir()`` when None.
+        timeout_s : float, optional
+            The socket timeout of the quick calls.
+
+        Returns
+        -------
+        DaemonClient
+            A client for the daemon that wrote the file. It may be dead: the first call says.
+
+        Raises
+        ------
+        DaemonError
+            With code ``not_running`` when there is no state file, and ``protocol`` when the
+            daemon speaks another protocol version.
+        """
+        state = read_state(directory or state_dir())
+        if state is None:
+            raise DaemonError("the voice daemon is not running", code="not_running")
+        return cls.from_file(state, timeout_s=timeout_s)
+
+    @classmethod
+    def from_file(cls, state: StateFile, *, timeout_s: float = _QUICK_S) -> DaemonClient:
+        """Connect with a state file already read.
+
+        Parameters
+        ----------
+        state : StateFile
+            Where the daemon is and its token.
+        timeout_s : float, optional
+            The socket timeout of the quick calls.
+
+        Returns
+        -------
+        DaemonClient
+            The client.
+
+        Raises
+        ------
+        DaemonError
+            With code ``protocol`` when the daemon speaks another protocol version.
+        """
+        if state.protocol != PROTOCOL:
+            raise DaemonError(
+                f"the daemon speaks protocol {state.protocol}, this client {PROTOCOL}",
+                code="protocol",
+            )
+        return cls(state.port, state.token, timeout_s=timeout_s)
+
+    def _request(
+        self, method: str, path: str, body: Json | None = None, *, timeout_s: float | None
+    ) -> Json:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(  # noqa: S310 - a fixed http://127.0.0.1 URL
+            self._base + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with _OPENER.open(request, timeout=timeout_s) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as e:
+            raise self._error(e) from e
+        except (urllib.error.URLError, OSError) as e:
+            raise DaemonError(f"cannot reach the voice daemon: {e}") from e
+
+    @staticmethod
+    def _error(e: urllib.error.HTTPError) -> DaemonError:
+        try:
+            detail = json.loads(e.read())
+            return DaemonError(
+                str(detail.get("message", e.reason)),
+                status=e.code,
+                code=str(detail.get("error", "error")),
+                fatal=bool(detail.get("fatal", False)),
+            )
+        except (ValueError, AttributeError):
+            return DaemonError(str(e.reason), status=e.code, code="error")
+
+    def _post(self, path: str, body: Json | None = None, *, wait: bool = False) -> Json:
+        return self._request("POST", path, body or {}, timeout_s=None if wait else self._timeout_s)
+
+    def status(self) -> Json:
+        """Ask what the daemon is doing.
+
+        Returns
+        -------
+        dict
+            ``state``, ``listen_mode``, ``armed``, ``muted``, ``voice_id``, ``floor``,
+            ``protocol``, ``version`` and ``pid``.
+        """
+        return self._request("GET", "/v1/status", timeout_s=self._timeout_s)
+
+    def speak(self, text: str, *, session: str | None = None, wait: bool = True) -> Json:
+        """Speak.
+
+        Parameters
+        ----------
+        text : str
+            What to say.
+        session : str or None, optional
+            The calling session, which takes the floor.
+        wait : bool, optional
+            Wait for the speech to end. When False the daemon answers at once and reports the
+            result as a ``speak_done`` event.
+
+        Returns
+        -------
+        dict
+            ``completed``, ``heard``, ``interrupted_by`` and ``error``; ``accepted`` when
+            ``wait`` is False.
+        """
+        body: Json = {"text": text, "wait": wait}
+        if session is not None:
+            body["session"] = session
+        return self._post("/v1/speak", body, wait=wait)
+
+    def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Json:
+        """Listen for one utterance.
+
+        Parameters
+        ----------
+        session : str or None, optional
+            The calling session, which takes the floor.
+        timeout_s : float or None, optional
+            Give up when speech has not started in this many seconds.
+
+        Returns
+        -------
+        dict
+            ``text`` (None when nothing was heard) and ``duration_s``.
+        """
+        body: Json = {}
+        if session is not None:
+            body["session"] = session
+        if timeout_s is not None:
+            body["timeout_s"] = timeout_s
+        return self._post("/v1/listen", body, wait=True)
+
+    def converse(
+        self,
+        text: str,
+        *,
+        session: str | None = None,
+        listen: bool = True,
+        timeout_s: float | None = None,
+    ) -> Json:
+        """Speak, then listen for the answer.
+
+        Parameters
+        ----------
+        text : str
+            What to say.
+        session : str or None, optional
+            The calling session, which takes the floor.
+        listen : bool, optional
+            Listen after speaking.
+        timeout_s : float or None, optional
+            The listen's timeout.
+
+        Returns
+        -------
+        dict
+            ``speak`` and ``listen``, each as its own method returns it.
+        """
+        body: Json = {"text": text, "listen": listen}
+        if session is not None:
+            body["session"] = session
+        if timeout_s is not None:
+            body["timeout_s"] = timeout_s
+        return self._post("/v1/converse", body, wait=True)
+
+    def stop(self) -> Json:
+        """Stop the speech or the listen in progress.
+
+        Returns
+        -------
+        dict
+            ``stopped``.
+        """
+        return self._post("/v1/stop")
+
+    def mute(self, muted: bool) -> Json:
+        """Mute or unmute listening.
+
+        Parameters
+        ----------
+        muted : bool
+            True to stop listening.
+
+        Returns
+        -------
+        dict
+            ``muted``.
+        """
+        return self._post("/v1/mute", {"muted": muted})
+
+    def set_voice(self, voice_id: str) -> Json:
+        """Speak in another Fish voice.
+
+        Parameters
+        ----------
+        voice_id : str
+            A Fish voice id.
+
+        Returns
+        -------
+        dict
+            ``voice_id`` in effect.
+        """
+        return self._post("/v1/voice", {"voice_id": voice_id})
+
+    def claim_floor(self, session: str) -> Json:
+        """Make a session the one that background utterances are addressed to.
+
+        Parameters
+        ----------
+        session : str
+            The claimant.
+
+        Returns
+        -------
+        dict
+            ``floor``.
+        """
+        return self._post("/v1/floor", {"session": session})
+
+    def arm(self, *, timeout_s: float | None = None) -> Json:
+        """Start listening in the background (the toggle key, or the always-on loop).
+
+        Parameters
+        ----------
+        timeout_s : float or None, optional
+            Toggle mode: stop after this many seconds without an utterance.
+
+        Returns
+        -------
+        dict
+            ``armed`` and ``listen_mode``, and ``toggled_off`` when it ended a toggle listen.
+        """
+        return self._post("/v1/arm", {} if timeout_s is None else {"timeout_s": timeout_s})
+
+    def disarm(self) -> Json:
+        """Stop the background listen.
+
+        Returns
+        -------
+        dict
+            ``armed``: False.
+        """
+        return self._post("/v1/disarm")
+
+    def shutdown(self) -> Json:
+        """Ask the daemon to exit.
+
+        Returns
+        -------
+        dict
+            ``shutting_down``.
+        """
+        return self._post("/v1/shutdown")
+
+    def events(self, *, idle_timeout_s: float | None = _STREAM_IDLE_S) -> Generator[Json]:
+        """Follow the daemon's event stream.
+
+        Parameters
+        ----------
+        idle_timeout_s : float or None, optional
+            Raise when nothing, not even a keepalive, arrives for this long. None waits forever.
+
+        Yields
+        ------
+        dict
+            Each event, starting with ``hello``. Close the generator to disconnect.
+
+        Raises
+        ------
+        DaemonError
+            If the daemon cannot be reached or ends the stream with an error status.
+        """
+        request = urllib.request.Request(  # noqa: S310 - a fixed http://127.0.0.1 URL
+            self._base + "/v1/events",
+            headers={"Authorization": f"Bearer {self._token}", "Accept": "text/event-stream"},
+        )
+        try:
+            with _OPENER.open(request, timeout=idle_timeout_s) as response:
+                data: list[str] = []
+                for raw in response:
+                    line = raw.decode("utf-8").rstrip("\r\n")
+                    if line.startswith("data:"):
+                        data.append(line[5:].lstrip())
+                    elif not line and data:
+                        yield json.loads("\n".join(data))
+                        data = []
+        except urllib.error.HTTPError as e:
+            raise self._error(e) from e
+        except (urllib.error.URLError, OSError) as e:
+            raise DaemonError(f"the event stream ended: {e}") from e
