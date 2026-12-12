@@ -11,7 +11,7 @@ from typing import Any, Final
 
 from fish_audio_suite_daemon.config import state_dir
 from fish_audio_suite_daemon.protocol import PROTOCOL
-from fish_audio_suite_daemon.state import StateFile, read_state
+from fish_audio_suite_daemon.state import StateFile, folder_problem, read_state
 
 __all__ = ["DaemonClient", "DaemonError"]
 
@@ -101,10 +101,15 @@ class DaemonClient:
         Raises
         ------
         DaemonError
-            With code ``not_running`` when there is no state file, and ``protocol`` when the
-            daemon speaks another protocol version.
+            With code ``not_running`` when there is no state file, ``unsafe_state`` when the
+            state folder is a link or open to or owned by another user, and ``protocol`` when
+            the daemon speaks another protocol version.
         """
-        state = read_state(directory or state_dir())
+        directory = directory or state_dir()
+        problem = folder_problem(directory)
+        if problem is not None:  # another user could have written the file: trust no port in it
+            raise DaemonError(f"refusing the state folder: {problem}", code="unsafe_state")
+        state = read_state(directory)
         if state is None:
             raise DaemonError("the voice daemon is not running", code="not_running")
         return cls.from_file(state, timeout_s=timeout_s)

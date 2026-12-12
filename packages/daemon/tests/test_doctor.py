@@ -108,6 +108,16 @@ def test_an_open_state_folder_fails_with_chmod(home: Path) -> None:
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_symlinked_state_folder_fails_without_a_chmod_fix(home: Path) -> None:
+    (home / "real").mkdir(mode=0o700)
+    (home / "state").symlink_to(home / "real")
+    check = _by_name(home / "state")["state folder"]
+    assert not check.ok
+    assert "symbolic link" in check.detail
+    assert "--state-dir" in check.fix
+
+
 def test_a_missing_state_folder_is_fine_it_will_be_created(home: Path) -> None:
     check = _by_name(home / "state")["state folder"]
     assert check.ok

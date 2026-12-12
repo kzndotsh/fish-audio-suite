@@ -178,6 +178,31 @@ def test_folder_problems_are_named(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         ensure_private_dir(tmp_path / "ok")
 
 
+@posix_only
+def test_a_symlinked_or_non_folder_state_path_is_refused(tmp_path: Path) -> None:
+    real = ensure_private_dir(tmp_path / "real")
+    (tmp_path / "link").symlink_to(real)
+    assert "symbolic link" in (folder_problem(tmp_path / "link") or "")
+    with pytest.raises(StateFolderError, match="symbolic link"):
+        publish_state(tmp_path / "link", _state())
+    assert read_state(real) is None
+    (tmp_path / "file").write_text("")
+    assert "not a folder" in (folder_problem(tmp_path / "file") or "")
+    with pytest.raises(FileExistsError):
+        ensure_private_dir(tmp_path / "file")
+
+
+@posix_only
+def test_publish_never_writes_through_a_planted_temp_link(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.write_text("")
+    folder = ensure_private_dir(tmp_path / "state")
+    (folder / f".{STATE_FILENAME}.1234.tmp").symlink_to(target)
+    publish_state(folder, _state())
+    assert target.read_text() == ""
+    assert read_state(folder) == _state()
+
+
 def test_start_before_serve_and_serve_before_start_are_errors(tmp_path: Path) -> None:
     daemon = Daemon(FakeEngine(), DaemonConfig(), tmp_path)
     with pytest.raises(RuntimeError, match="not started"):

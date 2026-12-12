@@ -95,7 +95,10 @@ def _folder(directory: Path) -> Check:
     if problem is None:
         shown = "private" if directory.exists() else "will be created, mode 0700"
         return Check("state folder", ok=True, detail=f"{directory} ({shown})")
-    return Check("state folder", ok=False, detail=problem, fix=f"chmod 700 {directory}")
+    if "open to other users" in problem:
+        return Check("state folder", ok=False, detail=problem, fix=f"chmod 700 {directory}")
+    fix = f"remove {directory} so the daemon can create it, or pass --state-dir"
+    return Check("state folder", ok=False, detail=problem, fix=fix)
 
 
 def _daemon(directory: Path) -> Check:

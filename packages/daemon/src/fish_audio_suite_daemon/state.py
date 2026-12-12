@@ -77,9 +77,13 @@ def folder_problem(directory: Path) -> str | None:
         bits to check, so it passes.
     """
     try:
-        info = directory.stat()
+        info = directory.lstat()
     except FileNotFoundError:
         return None
+    if stat.S_ISLNK(info.st_mode):
+        return f"{directory} is a symbolic link"
+    if not stat.S_ISDIR(info.st_mode):
+        return f"{directory} is not a folder"
     if not hasattr(os, "getuid"):
         return None
     if info.st_uid != os.getuid():
@@ -105,10 +109,16 @@ def ensure_private_dir(directory: Path) -> Path:
     Raises
     ------
     StateFolderError
-        If someone else owns it.
+        If someone else owns it, or it is a symbolic link (which whoever can change it could
+        point elsewhere).
+    FileExistsError
+        If it is a file.
     """
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if hasattr(os, "getuid") and directory.stat().st_uid != os.getuid():
+    info = directory.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        raise StateFolderError(f"{directory} is a symbolic link")
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
         raise StateFolderError(f"{directory} is owned by another user")
     directory.chmod(0o700)
     return directory
@@ -142,7 +152,10 @@ def publish_state(directory: Path, state: StateFile) -> Path:
     ensure_private_dir(directory)
     final = directory / STATE_FILENAME
     temp = directory / f".{STATE_FILENAME}.{state.pid}.tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    temp.unlink(missing_ok=True)  # left by a daemon that died with this pid
+    # Exclusive and never through a link, so the token lands only in a file made here.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(temp, flags, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             json.dump(asdict(state), out)
