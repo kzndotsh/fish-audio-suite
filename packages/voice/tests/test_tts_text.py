@@ -606,6 +606,25 @@ def test_the_early_flush_is_never_sent_right_before_a_pause(pause: str) -> None:
         assert text.index("|") > text.index("says more.")
 
 
+def test_a_carried_mood_does_not_hide_a_pause_from_the_early_flush() -> None:
+    # On a listed-cue model the last mood is carried onto each piece, ahead of its pause.
+    async def run() -> str:
+        return "".join(
+            [
+                event.text if isinstance(event, TextEvent) else "|"
+                async for event in delta_events(
+                    ["[happy] You got me there. [break] Sometimes the quiet says more."],
+                    threading.Event(),
+                    partial_chars=40,
+                    style=CueStyle(),
+                )
+            ]
+        )
+
+    text = asyncio.run(run())
+    assert "|" not in text[: text.index("[break]")]
+
+
 def test_the_early_flush_still_comes_before_a_direction_that_is_not_a_pause() -> None:
     reply = "[light] You got me there. [warm] Sometimes the quiet says more."
     for deltas in ([reply], list(reply)):
