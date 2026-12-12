@@ -307,10 +307,18 @@ def run_on_tts_loop(coro: Coroutine[Any, Any, TtsResult]) -> TtsResult:
     TTS loop itself, which would wait on its own work.
     """
     done: concurrent.futures.Future[TtsResult | _Escaped] = concurrent.futures.Future()
+    # Wait on a bare lock, not on ``done.result()``. Ctrl+C raises inside the wait, and a
+    # Condition wait (what ``result()`` blocks in) is not safe against that: it can hang
+    # while it takes its lock back. A bare lock's acquire is one C call that Ctrl+C leaves
+    # cleanly.
+    finished = threading.Lock()
+    finished.acquire()
+    done.add_done_callback(lambda _: finished.release())
     try:
         # The caller holds ``done`` before the turn is handed over, so Ctrl+C at any moment,
         # even while the TTS thread is already starting the turn, has something to cancel.
         _tts_loop().call_soon_threadsafe(_start_turn, coro, done)
+        finished.acquire()
         outcome = done.result()
     except BaseException:
         # Ctrl+C on the caller's thread: the turn would go on playing on the TTS loop, and
