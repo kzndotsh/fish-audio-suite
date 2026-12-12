@@ -4,7 +4,7 @@ import dataclasses
 import importlib
 import pkgutil
 from importlib import metadata
-from typing import Any, cast, get_args, get_type_hints
+from typing import Any, cast, get_args
 
 import pytest
 
@@ -16,7 +16,6 @@ from fish_audio_suite_kit import (
     TTS_RANGES,
     AsrModel,
     AudioFormat,
-    ChatMessage,
     FishAuthError,
     FishErrorBody,
     FishHttpError,
@@ -139,12 +138,6 @@ def test_the_asr_models_come_from_their_literal_and_the_default_is_the_pro_model
 def test_the_cloud_chunk_length_range_is_the_one_the_cloud_base_takes() -> None:
     assert chunk_length_hi("https://api.fish.audio") == TTS_RANGES.chunk_length[1]
     assert chunk_length_hi("http://localhost:8080") > TTS_RANGES.chunk_length[1]
-
-
-def test_a_chat_message_has_only_a_role_and_content() -> None:
-    hints = get_type_hints(ChatMessage)
-    assert set(hints) == {"role", "content"}
-    assert hints["content"] is str
 
 
 def test_the_defaults_use_the_literal_values_and_stay_light() -> None:

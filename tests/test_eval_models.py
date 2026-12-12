@@ -14,8 +14,8 @@ import pytest
 from chat_fakes import install_chat
 from loguru import logger
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.llm import client as llm
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.logutil.setup import configure_voice_logging
 

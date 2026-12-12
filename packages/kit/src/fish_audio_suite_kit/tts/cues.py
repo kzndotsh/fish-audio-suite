@@ -20,6 +20,8 @@ from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 __all__ = [
     "CLEAR_CUE",
+    "FISH_BREAKS",
+    "FISH_EMOTIONS",
     "MAX_CUE_RUN",
     "MoodCarry",
     "cap_cue_runs",

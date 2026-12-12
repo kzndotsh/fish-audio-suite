@@ -7,17 +7,17 @@ from typing import BinaryIO
 
 import pytest
 
-from fish_audio_suite_kit import (
-    DEFAULT_SYSTEM_PROMPT,
-    DIRECTED_SYSTEM_PROMPT,
-    SuiteDefaults,
-    default_system_prompt,
-)
+from fish_audio_suite_kit import SuiteDefaults
 from fish_audio_suite_voice.cli.main import main
 from fish_audio_suite_voice.config.settings import (
     VoiceCliConfig,
     load_config,
     system_prompt_from_file,
+)
+from fish_audio_suite_voice.llm.prompt import (
+    DEFAULT_SYSTEM_PROMPT,
+    DIRECTED_SYSTEM_PROMPT,
+    default_system_prompt,
 )
 
 CARD = "You are Mira, a dry-witted ship's engineer. Stay in character."

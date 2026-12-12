@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 from session_fakes import FakeBackend, ScriptedAsr, ScriptedRecordings, barge_clip, make_ctx
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.fish_realtime import FishRealtimeSession
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.pipeline import hear_line, open_shared_turns
 from fish_audio_suite_voice.asr.result import NoTurn, StreamFallback, Transcript
 from fish_audio_suite_voice.config.tune import SttProvider, SttTune
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.session.events import EVENTS, Event, ExitCode, Heard
 from fish_audio_suite_voice.session.state import DuplexContext
 

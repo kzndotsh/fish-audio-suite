@@ -4,8 +4,12 @@ import pytest
 from kit_helpers import assert_linear_time
 
 from fish_audio_suite_kit import (
-    extract_quoted_speech,
     is_tts_junk,
+)
+from fish_audio_suite_kit.tts.dialogue import (
+    extract_quoted_speech,
+)
+from fish_audio_suite_kit.tts.scrub_tts import (
     scrub_tts,
 )
 

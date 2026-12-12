@@ -15,8 +15,6 @@ from wire_helpers import (
 from fish_audio_suite_kit import (
     CueMode,
     CueStyle,
-    normalize_cues,
-    scrub_tts,
 )
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 from fish_audio_suite_voice.tts.text import delta_events, text_events
@@ -25,6 +23,8 @@ from fish_audio_suite_voice.tts.websocket import (
     FlushEvent,
     TextEvent,
 )
+
+_LEAD = CueStyle(lead=True)
 
 
 def test_split_markup_matches_a_one_shot_scrub() -> None:
@@ -38,7 +38,7 @@ def test_split_markup_matches_a_one_shot_scrub() -> None:
     for sample in samples:
         parts = [sample[index : index + 3] for index in range(0, len(sample), 3)]
         streamed = stream_text(parts, 24)
-        assert streamed.split() == normalize_cues(scrub_tts(sample), lead=True).split()
+        assert streamed.split() == _LEAD.shape(sample).split()
 
 
 def test_streaming_deltas_keep_a_split_span_intact() -> None:
@@ -139,7 +139,7 @@ def test_streaming_deltas_keep_a_split_span_intact() -> None:
         "Hello। Excited, yes today friend.",
         "Hello۔ Excited, yes today friend.",
     ):
-        one_shot = normalize_cues(scrub_tts(sample), lead=True)
+        one_shot = _LEAD.shape(sample)
         for size in (1, 2, 3):
             chunks = [sample[i : i + size] for i in range(0, len(sample), size)]
             assert stream_text(chunks, 40).split() == one_shot.split()
@@ -204,7 +204,7 @@ def test_held_span_longer_than_the_window_is_still_spoken() -> None:
     kept = "Unclosed (555 and then the rest of the sentence today."
     dropped = "Unclosed (aside and then the rest of the sentence today."
     for sample in (kept, dropped):
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 2, 3):
             chunks = [sample[i : i + size] for i in range(0, len(sample), size)]
             assert stream_text(chunks, 40).split() == once
@@ -217,14 +217,12 @@ def test_a_streamed_url_keeps_the_period_on_the_word() -> None:
         "打开 https://example.com，然后关门今天朋友。",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True)
+        once = _LEAD.shape(sample)
         for size in (1, 2, 3):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             spoken = stream_text(chunks, 24)
             assert spoken.split() == once.split()
-    assert "door." in normalize_cues(
-        scrub_tts("See the door (https://example.com). Excited, hi there friend.")
-    )
+    assert "door." in _LEAD.shape("See the door (https://example.com). Excited, hi there friend.")
 
 
 def test_a_streamed_entity_stop_still_cues_the_next_mood() -> None:
@@ -237,7 +235,7 @@ def test_a_streamed_entity_stop_still_cues_the_next_mood() -> None:
         "Please open the door today friend&#10;then close it today.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 2, 4):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             assert stream_text(chunks, 80).split() == once
@@ -251,7 +249,7 @@ def test_a_streamed_line_separator_still_cues_the_next_mood() -> None:
         "Please open the door today friend\rthen close it today.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 2, 4):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             assert stream_text(chunks, 80).split() == once
@@ -264,7 +262,7 @@ def test_a_streamed_quote_after_a_stop_still_cues_the_next_mood() -> None:
         "Hello」 there today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 3, 5):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             assert stream_text(chunks, 80).split() == once
@@ -272,7 +270,7 @@ def test_a_streamed_quote_after_a_stop_still_cues_the_next_mood() -> None:
 
 def test_a_streamed_ref_note_is_not_spoken() -> None:
     sample = "Open the door today friend.<ref>secret note</ref> Then wait please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert "secret" not in once
     for size in (1, 3):
         chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
@@ -285,35 +283,35 @@ def test_a_streamed_url_mark_does_not_eat_the_next_word() -> None:
         "See https://example.com/a;today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert once == ["See", "today", "friend", "please."]
         assert stream_text(list(sample), 40).split() == once
 
 
 def test_a_streamed_escaped_break_tag_is_not_spoken() -> None:
     sample = "Open the door&lt;br&gt;today friend please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert once == ["Open", "the", "door", "today", "friend", "please."]
     assert stream_text(list(sample), 40).split() == once
 
 
 def test_a_streamed_spaced_break_tag_is_not_spoken() -> None:
     sample = "Open the door</ p>today friend please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert "<" not in once
     assert stream_text(list(sample), 40).split() == once
 
 
 def test_a_streamed_details_block_does_not_join_the_words() -> None:
     sample = "<details><summary>Open the door</summary>secret note today friend</details>"
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert "doorsecret" not in once
     assert stream_text(list(sample), 40).split() == once
 
 
 def test_a_streamed_footnote_definition_is_the_note() -> None:
     sample = "Open the door today friend.\n\n[^1]: the secret note is here today\n"
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert ":" not in once
     assert "secret" in once
     assert stream_text(list(sample), 40).split() == once
@@ -321,7 +319,7 @@ def test_a_streamed_footnote_definition_is_the_note() -> None:
 
 def test_a_streamed_tilde_fence_is_not_spoken() -> None:
     sample = "Open the door~~~\nprint(1)\n~~~today friend please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert "print" not in once
     assert stream_text(list(sample), 40).split() == once
 
@@ -334,7 +332,7 @@ def test_a_streamed_rule_or_quote_matches_one_shot() -> None:
         "Wait---then open the door today friend.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert stream_text(list(sample), 40).split() == once
 
 
@@ -345,7 +343,7 @@ def test_a_streamed_image_or_script_does_not_join_the_words() -> None:
         "Open the door<style>body{}</style>today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert "doortoday" not in once
         assert "doorthe" not in once
         assert stream_text(list(sample), 40).split() == once
@@ -357,7 +355,7 @@ def test_a_streamed_hidden_span_does_not_join_the_words() -> None:
         "Open the door<https://example.com>today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert "doortoday" not in once
         assert stream_text(list(sample), 40).split() == once
 
@@ -368,7 +366,7 @@ def test_a_streamed_removed_span_does_not_join_the_words() -> None:
         "Open the door```print(1)```today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert "doortoday" not in once
         chunks = list(sample)
         assert stream_text(chunks, 40).split() == once
@@ -381,7 +379,7 @@ def test_a_streamed_glued_mark_does_not_join_the_words() -> None:
         "Open the door[^1]today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert "doortoday" not in once
         assert "secret" not in once
         chunks = list(sample)
@@ -390,7 +388,7 @@ def test_a_streamed_glued_mark_does_not_join_the_words() -> None:
 
 def test_a_streamed_speaker_mark_does_not_join_the_words() -> None:
     sample = "Open the door[S1]today friend please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     assert "doortoday" not in once
     chunks = list(sample)
     assert stream_text(chunks, 40).split() == once
@@ -402,7 +400,7 @@ def test_a_streamed_link_does_not_join_the_next_word() -> None:
         "See ![the door](https://example.com/a.png)today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         assert "docstoday" not in once
         assert "doortoday" not in once
         chunks = list(sample)
@@ -411,7 +409,7 @@ def test_a_streamed_link_does_not_join_the_next_word() -> None:
 
 def test_a_streamed_reference_link_keeps_the_words() -> None:
     sample = "See the [docs][ref] today friend please."
-    once = normalize_cues(scrub_tts(sample), lead=True).split()
+    once = _LEAD.shape(sample).split()
     for size in (1, 3):
         chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
         assert stream_text(chunks, 40).split() == once
@@ -424,7 +422,7 @@ def test_a_streamed_fullwidth_aside_does_not_join_the_words() -> None:
         "Call （555） today friend please.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 3):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             assert stream_text(chunks, 40).split() == once
@@ -442,7 +440,7 @@ def test_a_break_tag_keeps_the_word_boundary() -> None:
         "hello<pre>code</pre>there today friend.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True).split()
+        once = _LEAD.shape(sample).split()
         for size in (1, 2, 3):
             chunks = [sample[index : index + size] for index in range(0, len(sample), size)]
             assert stream_text(chunks, 24).split() == once
@@ -494,7 +492,7 @@ def test_three_character_chunks_match_a_one_shot_scrub() -> None:
         "Phoneme <|phoneme|> stays today friend.",
     )
     for sample in samples:
-        once = normalize_cues(scrub_tts(sample), lead=True)
+        once = _LEAD.shape(sample)
         for size in (1, 2, 3):
             chunks = [sample[i : i + size] for i in range(0, len(sample), size)]
             heard = stream_text(chunks, 40)

@@ -9,13 +9,13 @@ from pathlib import Path
 
 import httpx
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.result import BargeIn
 from fish_audio_suite_voice.asr.turn_stream import SharedTurns
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.mic import Mic
 from fish_audio_suite_voice.config.settings import SinkLatency, VoiceCliConfig, sink_latency
 from fish_audio_suite_voice.llm.client import ChatBackend
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.speculate import Speculation
 from fish_audio_suite_voice.logutil.debug import warn
 from fish_audio_suite_voice.session.cancel import never

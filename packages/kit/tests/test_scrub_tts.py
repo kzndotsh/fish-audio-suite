@@ -5,9 +5,15 @@ from kit_helpers import assert_linear_time
 
 from fish_audio_suite_kit import (
     is_tts_junk,
-    normalize_cues,
     scrub_asr,
+)
+from fish_audio_suite_kit.tts.cues import (
+    normalize_cues,
+)
+from fish_audio_suite_kit.tts.scrub_tts import (
     scrub_tts,
+)
+from fish_audio_suite_kit.tts.stream_holds import (
     tts_hold_at,
 )
 

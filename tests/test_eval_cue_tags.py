@@ -10,7 +10,8 @@ import eval_cue_tags
 import pytest
 from chat_fakes import install_chat
 
-from fish_audio_suite_kit import DEFAULT_SYSTEM_PROMPT, ChatMessage
+from fish_audio_suite_voice.llm.messages import ChatMessage
+from fish_audio_suite_voice.llm.prompt import DEFAULT_SYSTEM_PROMPT
 
 
 def test_cues_are_listed_as_written_and_as_fish_is_sent_them() -> None:

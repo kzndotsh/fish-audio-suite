@@ -1,16 +1,11 @@
 from __future__ import annotations
 
-import re
-
 import pytest
 
 from fish_audio_suite_kit import (
-    DEFAULT_SYSTEM_PROMPT,
-    DIRECTED_SYSTEM_PROMPT,
     chunk_length_hi,
     clamp_number,
     cut_at_control,
-    default_system_prompt,
     env_base,
     env_bool,
     env_float,
@@ -23,12 +18,9 @@ from fish_audio_suite_kit import (
     known_mp3_bitrate,
     known_opus_bitrate,
     normalize_tts_model,
-    official_cue,
     parse_flag,
     parse_number,
 )
-from fish_audio_suite_kit.tts.cues import FISH_BREAKS, FISH_EMOTIONS, FISH_SOUNDS
-from fish_audio_suite_kit.types.catalog import PAIRED_TAGS
 
 
 def test_bitrate_snaps_to_documented_values() -> None:
@@ -116,50 +108,6 @@ def test_env_number_keeps_default_when_blank_or_junk(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("FISH_TEST_BASE", "https://example.test/v1\nbad")
     assert env_base("FISH_TEST_BASE", "https://api.fish.audio") == "https://example.test/v1"
     assert env_bool("FISH_TEST_FLAG_MISSING", default=True) is True
-
-
-@pytest.mark.parametrize(
-    "banned",
-    ["decline", "refuse", "adult", "character", "roleplay", "scene"],
-)
-def test_the_default_prompts_are_neutral(banned: str) -> None:
-    assert banned not in DEFAULT_SYSTEM_PROMPT.lower()
-    assert banned not in DIRECTED_SYSTEM_PROMPT.lower()
-
-
-def test_a_directed_model_gets_the_directed_prompt_and_an_s_model_the_listed_one() -> None:
-    assert default_system_prompt("drama-3") == DIRECTED_SYSTEM_PROMPT
-    assert default_system_prompt(" DRAMA-3 ") == DIRECTED_SYSTEM_PROMPT
-    assert default_system_prompt("s2.1-pro") == DEFAULT_SYSTEM_PROMPT
-    assert default_system_prompt("a-model-fish-added-later") == DEFAULT_SYSTEM_PROMPT
-
-
-def test_the_directed_prompt_offers_its_paired_tags_and_no_fixed_cue_list() -> None:
-    for tag in PAIRED_TAGS:
-        assert f"<{tag}>" in DIRECTED_SYSTEM_PROMPT
-    # Free directions in place of the S models' word list, sounds included.
-    assert "[" not in DIRECTED_SYSTEM_PROMPT
-    assert not any(f"[{name}]" in DIRECTED_SYSTEM_PROMPT for name in FISH_EMOTIONS)
-
-
-def test_the_directed_prompt_asks_for_short_directions() -> None:
-    # The voice starts only once the first sentence, its direction included, is written.
-    rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("Write directions"))
-    assert "in two to four words" in rule
-    assert "a few natural words" not in DIRECTED_SYSTEM_PROMPT
-
-
-def test_s3_pro_gets_the_listed_cues_and_is_offered_the_paired_tags() -> None:
-    prompt = default_system_prompt("s3-pro")
-    assert prompt.startswith(DEFAULT_SYSTEM_PROMPT)
-    assert all(f"<{tag}>" in prompt for tag in PAIRED_TAGS)
-    assert "<whisper>" not in DEFAULT_SYSTEM_PROMPT
-
-
-def test_both_prompts_share_the_voice_rules() -> None:
-    shared = DEFAULT_SYSTEM_PROMPT[: DEFAULT_SYSTEM_PROMPT.index("Square-bracket cues")]
-    assert shared
-    assert DIRECTED_SYSTEM_PROMPT.startswith(shared)
 
 
 @pytest.mark.parametrize(
@@ -251,30 +199,6 @@ def test_env_numbers_still_accept_ordinary_decimals(
     monkeypatch.setenv("FISH_TEST_NUM", value)
     assert env_int("FISH_TEST_NUM", 7) == as_int
     assert env_float("FISH_TEST_NUM", 7.5) == as_float
-
-
-def test_the_default_prompt_offers_every_emotion_fish_documents_and_nothing_else() -> None:
-    listed = re.search(r"or an action: ([a-z, \[\]]+)\. Pick the word", DEFAULT_SYSTEM_PROMPT)
-    assert listed is not None
-    # In brackets, as a cue is written: a bare list taught models to drop the brackets.
-    moods = re.findall(r"\[([a-z ]+)\]", listed.group(1))
-    assert ", ".join(f"[{mood}]" for mood in moods) == listed.group(1)
-    assert len(moods) == len(set(moods))
-    assert set(moods) == set(FISH_EMOTIONS)
-    # Official mode keeps every mood the prompt offers as it is.
-    assert all(official_cue(mood) == mood for mood in moods)
-
-
-def test_every_sound_and_pause_the_default_prompt_names_is_a_fish_cue() -> None:
-    listed = re.search(r"Sounds are cues too: ([^.]+)\.", DEFAULT_SYSTEM_PROMPT)
-    assert listed is not None
-    sounds = re.findall(r"\[([^\]]+)\]", listed.group(1))
-    assert sounds
-    assert set(sounds) <= FISH_SOUNDS
-    assert all(official_cue(sound) == sound for sound in sounds)
-    for pause in FISH_BREAKS:
-        assert f"[{pause}]" in DEFAULT_SYSTEM_PROMPT
-        assert official_cue(pause) == pause
 
 
 @pytest.mark.parametrize(

@@ -21,12 +21,12 @@ import httpx
 import pytest
 from voice_fakes import ScriptedMic, make_result, set_tts
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.result import BargeIn
 from fish_audio_suite_voice.cli.console_sink import ConsoleSink
 from fish_audio_suite_voice.config.settings import VoiceCliConfig
 from fish_audio_suite_voice.config.tune import DEFAULT_BARGE_RMS, SttTune
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.session.cancel import StopFlag
 from fish_audio_suite_voice.session.commands import ChatCommand

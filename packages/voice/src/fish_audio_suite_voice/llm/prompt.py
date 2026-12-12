@@ -1,7 +1,7 @@
 """The voice loop's default system prompts: one for listed cues, one for directed models.
 
 Both share the voice rules. The listed-cue prompt (the S models) offers the cue words
-from the cue tables in ``cues``, so a cue added there reaches the prompt and the prompt
+from the kit's cue tables, so a cue added there reaches the prompt and the prompt
 never names a cue the normalizer drops. A listed-cue model that reads paired tags
 (``s3-pro``) is also offered those tags. The directed prompt (``drama-3``) asks for short
 plain-language directions and offers the paired tags from the model catalog.
@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from fish_audio_suite_kit.tts.cues import FISH_BREAKS, FISH_EMOTIONS
-from fish_audio_suite_kit.types.catalog import PAIRED_TAGS, takes_directions, takes_paired_tags
+from fish_audio_suite_kit import FISH_BREAKS, FISH_EMOTIONS, PAIRED_TAGS, CueStyle
 
 __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
@@ -21,7 +20,7 @@ __all__ = [
 ]
 
 # The sounds the prompt offers, a few of Fish's official sound effects
-# (``cues.FISH_SOUNDS``; a test keeps them in it).
+# (a test keeps them official).
 _PROMPT_SOUNDS: Final = ("laughing", "chuckling", "sighing", "gasping", "clear throat")
 _SHORT_BREAK, _LONG_BREAK = FISH_BREAKS
 
@@ -115,7 +114,7 @@ def default_system_prompt(tts_model: str) -> str:
     -------
     str
         ``DIRECTED_SYSTEM_PROMPT`` for a model directed in plain language
-        (``takes_directions``, such as ``drama-3``), otherwise ``DEFAULT_SYSTEM_PROMPT``,
+        (``CueStyle`` mode ``directed``, such as ``drama-3``), otherwise ``DEFAULT_SYSTEM_PROMPT``,
         which also offers the paired tags to a model that reads them (``s3-pro``).
 
     Examples
@@ -127,8 +126,9 @@ def default_system_prompt(tts_model: str) -> str:
     >>> default_system_prompt("s3-pro").startswith(DEFAULT_SYSTEM_PROMPT)
     True
     """
-    if takes_directions(tts_model):
+    style = CueStyle.for_model(tts_model, official=False, lead=False)
+    if style.mode == "directed":
         return DIRECTED_SYSTEM_PROMPT
-    if takes_paired_tags(tts_model):
+    if style.paired_tags:
         return DEFAULT_SYSTEM_PROMPT + _PAIRED_TAGS_NOTE
     return DEFAULT_SYSTEM_PROMPT

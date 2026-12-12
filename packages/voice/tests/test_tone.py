@@ -20,9 +20,10 @@ from session_fakes import (
 )
 from voice_fakes import install_gate
 
-from fish_audio_suite_kit import ChatMessage, normalize_cues, scrub_tts
+from fish_audio_suite_kit import CueStyle
 from fish_audio_suite_voice.asr.pipeline import HeardLine, hear_line
 from fish_audio_suite_voice.config.tune import TurnTune
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.session.conversation import Conversation, HistoryView
 from fish_audio_suite_voice.tts.speaker import FishSpeaker
 
@@ -91,7 +92,7 @@ def test_no_tone_or_no_user_line_means_no_hint() -> None:
 def test_a_model_that_echoes_the_hint_is_not_heard_saying_it() -> None:
     hint = VIEW.messages(_asking(), ("laughter", "tired"))[-1]["content"].split("\n\n", 1)[1]
     for echoed in (f"Sure. {hint} Here is one.", f"{hint} Sure. Here is one."):
-        spoken = normalize_cues(scrub_tts(echoed), official=True)
+        spoken = CueStyle("official").shape(echoed)
         assert "laughter" not in spoken
         assert "sounded" not in spoken
 

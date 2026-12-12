@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 import eval_models
 import pytest
 
-from fish_audio_suite_kit import ChatMessage
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.tune import LlmTune
 
 type Reply = Callable[[str, list[ChatMessage]], AsyncIterator[str]]

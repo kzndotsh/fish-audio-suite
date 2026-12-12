@@ -20,10 +20,10 @@ from dataclasses import dataclass, field
 from typing import Final, Self
 
 from fish_audio_suite_kit import (
-    ChatMessage,
     is_same_utterance,
     strip_cue_tags,
 )
+from fish_audio_suite_voice.llm.messages import ChatMessage
 
 __all__ = [
     "SCHEMA_VERSION",

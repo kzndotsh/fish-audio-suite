@@ -14,7 +14,6 @@ __all__ = [
     "AsrFormat",
     "AsrModel",
     "AudioFormat",
-    "ChatRole",
     "FishLatency",
     "TtsModel",
 ]
@@ -30,4 +29,3 @@ AsrFormat = Literal["json", "text", "verbose_json", "srt", "vtt"]
 # Catalog TTS models, in the order ``FISH_TTS_MODEL_IDS`` lists them. A caller may
 # still pass another id through, so the model helpers return ``str``.
 TtsModel = Literal["s3-pro", "s3-pro-free", "s2.1-pro", "s2-pro", "drama-3"]
-ChatRole = Literal["system", "user", "assistant"]

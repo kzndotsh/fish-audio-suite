@@ -9,13 +9,14 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from fish_audio_suite_kit import SuiteDefaults, default_system_prompt
+from fish_audio_suite_kit import SuiteDefaults
 from fish_audio_suite_voice.config.settings import (
     DEFAULT_HISTORY_TURNS,
     VoiceCliConfig,
     load_config,
     sink_latency,
 )
+from fish_audio_suite_voice.llm.prompt import default_system_prompt
 
 
 class EnvCase(NamedTuple):

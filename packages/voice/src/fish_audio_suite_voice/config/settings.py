@@ -13,7 +13,6 @@ from fish_audio_suite_kit import (
     FISH_ASR_MODEL_IDS,
     CueStyle,
     SuiteDefaults,
-    default_system_prompt,
     is_insecure_fish_base,
     normalize_tts_model,
     strip_base,
@@ -32,6 +31,7 @@ from fish_audio_suite_voice.config.env import (
 )
 from fish_audio_suite_voice.config.playback_kind import DEFAULT_PLAYBACK, playback_key
 from fish_audio_suite_voice.config.tune import AecTune, BargeTune, ListenTune, SttTune, TurnTune
+from fish_audio_suite_voice.llm.prompt import default_system_prompt
 from fish_audio_suite_voice.llm.tune import LLM_BASE_ENV, LlmTune
 from fish_audio_suite_voice.logutil.debug import warn
 from fish_audio_suite_voice.tts.tune import RoomToneTune, TtsTune

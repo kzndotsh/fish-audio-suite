@@ -19,13 +19,13 @@ import httpx
 
 from fish_audio_suite_kit import (
     MS_PER_S,
-    ChatMessage,
     bearer,
     retry_after_s,
     strip_base,
     utf8_text,
 )
 from fish_audio_suite_voice.cli.wording import short_model
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.llm.tune import LlmTune
 from fish_audio_suite_voice.logutil.debug import debug, debug_enabled, trace, warn
 from fish_audio_suite_voice.session.events import notice

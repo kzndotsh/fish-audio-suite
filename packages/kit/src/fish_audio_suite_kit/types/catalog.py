@@ -17,6 +17,7 @@ __all__ = [
     "DEFAULT_ASR_MODEL",
     "FISH_ASR_MODEL_IDS",
     "FISH_TTS_MODEL_IDS",
+    "PAIRED_TAGS",
     "TTS_RANGES",
     "TtsRanges",
     "chunk_length_hi",

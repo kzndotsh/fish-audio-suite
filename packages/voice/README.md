@@ -587,7 +587,7 @@ LLM:
 | `FISH_LLM_SERVICE_TIER` | unset | OpenRouter only. `default`, `flex`, `priority` or `ultrafast`. Unset lets OpenRouter pick. Higher tiers cost more |
 | `FISH_LLM_REFERER`, `FISH_LLM_TITLE`, `FISH_LLM_CATEGORIES` | this project's | OpenRouter attribution. Empty disables |
 | `FISH_LLM_CONTINUE` | off | Send one more request when a reply stops mid-sentence |
-| `FISH_VOICE_SYSTEM_PROMPT` | the kit default | System prompt text, used as written. Set but blank sends no system prompt |
+| `FISH_VOICE_SYSTEM_PROMPT` | the voice default | System prompt text, used as written. Set but blank sends no system prompt |
 | `FISH_VOICE_SYSTEM_PROMPT_FILE` | none | A character file. The voice rules follow it, or go where `{{default_prompt}}` is in the file. Beats `FISH_VOICE_SYSTEM_PROMPT`. See characters above |
 | `FISH_VOICE_HISTORY_TURNS` | `20` | User and assistant pairs kept, at least 1. Over it, the oldest quarter goes at once, so the start of the prompt stays the same for several turns and a provider's prompt cache keeps working |
 | `FISH_VOICE_HISTORY_CUE_TURNS` | unset | How many of the latest replies the model is sent with their cues. Older ones are sent without them, because the model copies the cues it sees. `0` sends none. Unset keeps the cues in every reply. Apart from this setting, when the last two replies opened with the same exclamation or sound set off by a comma or other mark ("Well," but not "I think"), the next request carries a note on your line asking for another opening |

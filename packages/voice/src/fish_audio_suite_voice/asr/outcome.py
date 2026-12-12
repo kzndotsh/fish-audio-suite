@@ -9,14 +9,14 @@ copy of the last line.
 
 from __future__ import annotations
 
+from collections.abc import Set
 from dataclasses import dataclass
-from typing import Literal
+from typing import Final, Literal
 
 from fish_audio_suite_kit import (
     is_asr_hallucination,
     is_backchannel,
     is_filler,
-    is_quit_utterance,
     is_same_utterance,
 )
 from fish_audio_suite_voice.asr.result import CarriedClip, NoTurn, Transcript, said_over_reply
@@ -24,11 +24,48 @@ from fish_audio_suite_voice.session.cancel import StopFlag
 from fish_audio_suite_voice.session.events import EVENTS, DropReason, ExitCode, Heard, dropped
 
 __all__ = [
+    "DEFAULT_QUIT_PHRASES",
     "Circumstances",
     "HeardLine",
     "classify_transcript",
     "heard_line",
+    "is_quit_utterance",
 ]
+
+# Whole utterances that end the session, compared after folding case and punctuation. They
+# are explicit goodbyes: "stop" is not here, because people say it to interrupt speech.
+DEFAULT_QUIT_PHRASES: Final = frozenset(
+    {
+        "quit",
+        "exit",
+        "goodbye",
+        "good bye",
+        "good-bye",
+        "bye",
+        "bye bye",
+        "bye-bye",
+    }
+)
+
+
+def is_quit_utterance(text: str, *, phrases: Set[str] | None = None) -> bool:
+    """Return whether the utterance asks the loop to stop.
+
+    Parameters
+    ----------
+    text : str
+        Transcript such as ``bye`` or ``quit``.
+    phrases : AbstractSet of str or None, optional
+        Whole-utterance phrases that quit. Folded before matching. Default
+        ``DEFAULT_QUIT_PHRASES``.
+
+    Returns
+    -------
+    bool
+        True when the whole utterance is a quit phrase after folding case and punctuation.
+    """
+    known = DEFAULT_QUIT_PHRASES if phrases is None else phrases
+    return any(is_same_utterance(text, phrase) for phrase in known)
 
 
 @dataclass(frozen=True, slots=True)

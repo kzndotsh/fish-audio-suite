@@ -7,18 +7,26 @@ from fish_audio_suite_kit import (
     CueMode,
     CueStyle,
     MoodCarry,
+    split_cues,
+    strip_cue_tags,
+    trailing_cue_run,
+)
+from fish_audio_suite_kit.tts.cues import (
+    is_paren_cue,
     last_emotion,
     normalize_cues,
     official_cue,
+)
+from fish_audio_suite_kit.tts.scrub_tts import (
     scrub_tts,
-    split_cues,
-    strip_cue_tags,
-    takes_directions,
-    trailing_cue_run,
+)
+from fish_audio_suite_kit.tts.stream_holds import (
+    mood_lead_hold_at,
     tts_hold_at,
 )
-from fish_audio_suite_kit.tts.cues import is_paren_cue
-from fish_audio_suite_kit.tts.stream_holds import mood_lead_hold_at
+from fish_audio_suite_kit.types.catalog import (
+    takes_directions,
+)
 
 
 def test_every_alias_is_a_known_tag_like_the_tag_it_stands_for() -> None:

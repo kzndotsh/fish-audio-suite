@@ -14,8 +14,11 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import Protocol
 
-from fish_audio_suite_kit import ChatMessage, is_same_utterance
+from fish_audio_suite_kit import (
+    is_same_utterance,
+)
 from fish_audio_suite_voice.llm.client import ChatBackend
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.session.cancel import reap
 

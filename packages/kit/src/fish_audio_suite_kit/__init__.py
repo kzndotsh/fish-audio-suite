@@ -7,8 +7,6 @@ No HTTP client, no audio, no API key. Unofficial. Not affiliated with Fish Audio
 
 from fish_audio_suite_kit._version import read_version
 from fish_audio_suite_kit.asr.asr_text import (
-    DEFAULT_BACKCHANNELS,
-    DEFAULT_QUIT_PHRASES,
     CleanTranscript,
     TranscriptSource,
     asr_language_hint,
@@ -18,10 +16,8 @@ from fish_audio_suite_kit.asr.asr_text import (
     is_backchannel,
     is_caption_watermark,
     is_filler,
-    is_quit_utterance,
     is_same_utterance,
     scrub_asr,
-    without_watermark_segments,
 )
 from fish_audio_suite_kit.asr.captions import CaptionCue, format_as_srt, format_as_vtt
 from fish_audio_suite_kit.asr.turn import TurnJudgement, TurnReason, judge_turn
@@ -60,7 +56,6 @@ from fish_audio_suite_kit.http.trace_context import (
 )
 from fish_audio_suite_kit.http.urls import is_insecure_fish_base, strip_base
 from fish_audio_suite_kit.text._charsets import (
-    EMPHASIS_MARKS,
     SENTENCE_AND_CLAUSE_MARKS,
     SENTENCE_CLOSERS,
     cut_at_control,
@@ -69,16 +64,14 @@ from fish_audio_suite_kit.text._charsets import (
     is_header_safe,
     utf8_text,
 )
-from fish_audio_suite_kit.text._speech_floor import DEFAULT_SHORT_WORDS
 from fish_audio_suite_kit.text.timing import MS_PER_S, elapsed_ms
 from fish_audio_suite_kit.tts.cue_style import CueMode, CueStyle
 from fish_audio_suite_kit.tts.cues import (
     CLEAR_CUE,
+    FISH_BREAKS,
+    FISH_EMOTIONS,
     MoodCarry,
     cue_pattern,
-    last_emotion,
-    normalize_cues,
-    official_cue,
     split_cues,
     strip_cue_tags,
     trailing_cue_run,
@@ -86,23 +79,14 @@ from fish_audio_suite_kit.tts.cues import (
 )
 from fish_audio_suite_kit.tts.cuts import (
     ends_sentence,
-    next_tts_cut,
-    sentence_cuts,
     split_tts_piece,
 )
-from fish_audio_suite_kit.tts.dialogue import extract_quoted_speech
 from fish_audio_suite_kit.tts.junk import is_tts_junk
-from fish_audio_suite_kit.tts.prompt import (
-    DEFAULT_SYSTEM_PROMPT,
-    DIRECTED_SYSTEM_PROMPT,
-    default_system_prompt,
-)
-from fish_audio_suite_kit.tts.scrub_tts import scrub_tts
-from fish_audio_suite_kit.tts.stream_holds import tts_hold_at
 from fish_audio_suite_kit.types.catalog import (
     DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
     FISH_TTS_MODEL_IDS,
+    PAIRED_TAGS,
     TTS_RANGES,
     TtsRanges,
     chunk_length_hi,
@@ -111,14 +95,12 @@ from fish_audio_suite_kit.types.catalog import (
     known_opus_bitrate,
     latency_for,
     normalize_tts_model,
-    takes_directions,
 )
 from fish_audio_suite_kit.types.defaults import SuiteDefaults
 from fish_audio_suite_kit.types.literals import (
     AsrFormat,
     AsrModel,
     AudioFormat,
-    ChatRole,
     FishLatency,
     TtsModel,
 )
@@ -126,7 +108,6 @@ from fish_audio_suite_kit.types.payloads import (
     AsrBody,
     AsrSegment,
     AsrWord,
-    ChatMessage,
     OpenAIErrorBody,
     OpenAIErrorDetail,
 )
@@ -136,18 +117,15 @@ __version__ = read_version()
 __all__ = [
     "CLEAR_CUE",
     "DEFAULT_ASR_MODEL",
-    "DEFAULT_BACKCHANNELS",
-    "DEFAULT_QUIT_PHRASES",
-    "DEFAULT_SHORT_WORDS",
-    "DEFAULT_SYSTEM_PROMPT",
-    "DIRECTED_SYSTEM_PROMPT",
-    "EMPHASIS_MARKS",
     "FISH_ASR_MODEL_IDS",
     "FISH_ASR_PATH",
+    "FISH_BREAKS",
+    "FISH_EMOTIONS",
     "FISH_RETRY_ATTEMPTS",
     "FISH_TTS_MODEL_IDS",
     "FISH_TTS_PATH",
     "MS_PER_S",
+    "PAIRED_TAGS",
     "SENTENCE_AND_CLAUSE_MARKS",
     "SENTENCE_CLOSERS",
     "TTS_RANGES",
@@ -158,8 +136,6 @@ __all__ = [
     "AsrWord",
     "AudioFormat",
     "CaptionCue",
-    "ChatMessage",
-    "ChatRole",
     "CleanTranscript",
     "CueMode",
     "CueStyle",
@@ -188,7 +164,6 @@ __all__ = [
     "clean_transcript",
     "cue_pattern",
     "cut_at_control",
-    "default_system_prompt",
     "elapsed_ms",
     "ends_sentence",
     "ensure_trace_headers",
@@ -198,7 +173,6 @@ __all__ = [
     "env_int",
     "env_text",
     "env_token",
-    "extract_quoted_speech",
     "fish_attempt_exhausted",
     "fish_backoff_s",
     "fish_request_id",
@@ -212,38 +186,28 @@ __all__ = [
     "is_filler",
     "is_header_safe",
     "is_insecure_fish_base",
-    "is_quit_utterance",
     "is_same_utterance",
     "is_tts_junk",
     "judge_turn",
     "known_latency",
     "known_mp3_bitrate",
     "known_opus_bitrate",
-    "last_emotion",
     "latency_for",
     "make_traceparent",
-    "next_tts_cut",
-    "normalize_cues",
     "normalize_tts_model",
-    "official_cue",
     "parse_asr_body",
     "parse_fish_error",
     "parse_flag",
     "parse_number",
     "retry_after_s",
     "scrub_asr",
-    "scrub_tts",
-    "sentence_cuts",
     "should_retry_fish_status",
     "split_cues",
     "split_tts_piece",
     "strip_base",
     "strip_cue_tags",
-    "takes_directions",
     "trace_id_of",
     "trailing_cue_run",
-    "tts_hold_at",
     "unclosed_cue_start",
     "utf8_text",
-    "without_watermark_segments",
 ]

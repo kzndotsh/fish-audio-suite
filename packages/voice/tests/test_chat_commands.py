@@ -19,9 +19,9 @@ from session_fakes import (
 )
 from voice_fakes import install_gate
 
-from fish_audio_suite_kit import ChatMessage
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.config.settings import VoiceCliConfig
+from fish_audio_suite_voice.llm.messages import ChatMessage
 from fish_audio_suite_voice.session.chat_store import ChatFile, list_chats, load_chat
 from fish_audio_suite_voice.session.commands import (
     ChatCommand,
