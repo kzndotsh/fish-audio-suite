@@ -25,6 +25,8 @@ _log = logging.getLogger(__name__)
 LISTEN_SLICE_S: Final = 1.0
 """How long a background listen waits for speech before it checks for a stop, mute or speak."""
 _RETRY_S: Final = 1.0
+_HANDOFF_S: Final = 0.05
+"""How often a call that needs the background listen to end repeats ``engine.stop``."""
 _MAX_SESSION_CHARS: Final = 200
 
 type Result = dict[str, Any]
@@ -256,16 +258,30 @@ class DaemonService:
         self._claim(self._session(session))
         with self._cond:
             self._foreground += 1
-            interrupt = self._worker_listening
-        if interrupt:  # a background listen holds the engine: let go of the mic now
-            self._engine.stop()
         try:
+            self._end_worker_listen(lambda: True)
             yield
         finally:
             with self._cond:
                 self._foreground -= 1
                 self._cond.notify_all()
             self._refresh_state()
+
+    def _end_worker_listen(self, waiting: Callable[[], bool]) -> None:
+        """Stop the background listen's engine call, again and again, until it has returned.
+
+        A single ``engine.stop`` can land after the worker flagged its listen but before the
+        engine registered it, and is then lost; the listen would hold the mic, and take what
+        the user says, for a whole utterance. ``waiting`` says whether to keep at it.
+        """
+        while waiting():
+            with self._cond:
+                if not self._worker_listening:
+                    return
+            self._engine.stop()
+            with self._cond:
+                if self._worker_listening:
+                    self._cond.wait(_HANDOFF_S)
 
     def _engine_failure(self, e: Exception) -> ServiceError:
         if isinstance(e, RecognitionError):
@@ -560,15 +576,15 @@ class DaemonService:
         """
         with self._cond:
             worker = self._worker
-            interrupt = worker is not None and self._worker_listening
             if worker is not None:
                 worker.stop.set()
                 self._cond.notify_all()
-        if interrupt:
-            self._engine.stop()
         thread = None if worker is None else worker.thread
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=LISTEN_SLICE_S * 5)
+        if thread is None or thread is threading.current_thread():
+            return {"armed": False}
+        deadline = time.monotonic() + LISTEN_SLICE_S * 5
+        self._end_worker_listen(lambda: thread.is_alive() and time.monotonic() < deadline)
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
         return {"armed": False}
 
     def _finish(self, worker: _Worker) -> None:
@@ -619,6 +635,7 @@ class DaemonService:
                 with self._cond:
                     self._worker_listening = False
                     self._listening -= 1
+                    self._cond.notify_all()
                 self._refresh_state()
             if said is not None:
                 self.hub.publish(

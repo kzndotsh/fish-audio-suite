@@ -263,6 +263,42 @@ def test_a_foreground_call_pauses_the_loop_and_gets_the_reply(always_on: Running
     sub.close()
 
 
+def test_a_foreground_call_takes_the_mic_even_when_a_stop_misses_the_loop_listen(
+    always_on: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A stop that lands before the engine registered the loop's listen is lost; the call
+    # must keep stopping until the listen returns, not wait out the slice.
+    monkeypatch.setattr("fish_audio_suite_daemon.service.LISTEN_SLICE_S", 30.0)
+    engine = always_on.engine
+    always_on.client.arm()
+    eventually(lambda: engine.state == "listening")
+    real_stop = engine.stop
+    missed: list[bool] = []
+
+    def stop_that_misses_once() -> None:
+        if not missed:
+            missed.append(True)
+            return
+        real_stop()
+
+    monkeypatch.setattr(engine, "stop", stop_that_misses_once)
+    replies: list[Any] = []
+    thread = threading.Thread(
+        target=lambda: replies.append(always_on.client.speak("over here")), daemon=True
+    )
+    thread.start()
+    thread.join(timeout=3)
+    assert missed
+    assert replies
+    assert replies[0]["completed"] is True
+    disarmed = threading.Thread(target=always_on.client.disarm, daemon=True)
+    missed.clear()
+    disarmed.start()
+    disarmed.join(timeout=3)
+    assert not disarmed.is_alive()
+    assert always_on.client.status()["armed"] is False
+
+
 def test_stop_leaves_the_always_on_loop_armed(always_on: Running) -> None:
     always_on.client.arm()
     eventually(lambda: always_on.engine.state == "listening")
