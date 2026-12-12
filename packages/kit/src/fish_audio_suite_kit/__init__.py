@@ -74,6 +74,8 @@ from fish_audio_suite_kit.text.timing import MS_PER_S, elapsed_ms
 from fish_audio_suite_kit.tts.cue_style import CueMode, CueStyle
 from fish_audio_suite_kit.tts.cues import (
     CLEAR_CUE,
+    FISH_BREAKS,
+    FISH_EMOTIONS,
     MoodCarry,
     cue_pattern,
     last_emotion,
@@ -92,17 +94,13 @@ from fish_audio_suite_kit.tts.cuts import (
 )
 from fish_audio_suite_kit.tts.dialogue import extract_quoted_speech
 from fish_audio_suite_kit.tts.junk import is_tts_junk
-from fish_audio_suite_kit.tts.prompt import (
-    DEFAULT_SYSTEM_PROMPT,
-    DIRECTED_SYSTEM_PROMPT,
-    default_system_prompt,
-)
 from fish_audio_suite_kit.tts.scrub_tts import scrub_tts
 from fish_audio_suite_kit.tts.stream_holds import tts_hold_at
 from fish_audio_suite_kit.types.catalog import (
     DEFAULT_ASR_MODEL,
     FISH_ASR_MODEL_IDS,
     FISH_TTS_MODEL_IDS,
+    PAIRED_TAGS,
     TTS_RANGES,
     TtsRanges,
     chunk_length_hi,
@@ -139,15 +137,16 @@ __all__ = [
     "DEFAULT_BACKCHANNELS",
     "DEFAULT_QUIT_PHRASES",
     "DEFAULT_SHORT_WORDS",
-    "DEFAULT_SYSTEM_PROMPT",
-    "DIRECTED_SYSTEM_PROMPT",
     "EMPHASIS_MARKS",
     "FISH_ASR_MODEL_IDS",
     "FISH_ASR_PATH",
+    "FISH_BREAKS",
+    "FISH_EMOTIONS",
     "FISH_RETRY_ATTEMPTS",
     "FISH_TTS_MODEL_IDS",
     "FISH_TTS_PATH",
     "MS_PER_S",
+    "PAIRED_TAGS",
     "SENTENCE_AND_CLAUSE_MARKS",
     "SENTENCE_CLOSERS",
     "TTS_RANGES",
@@ -188,7 +187,6 @@ __all__ = [
     "clean_transcript",
     "cue_pattern",
     "cut_at_control",
-    "default_system_prompt",
     "elapsed_ms",
     "ends_sentence",
     "ensure_trace_headers",

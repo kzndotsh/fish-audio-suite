@@ -37,7 +37,6 @@ from pathlib import Path
 import eval_models
 
 from fish_audio_suite_kit import (
-    DEFAULT_SYSTEM_PROMPT,
     CueStyle,
     last_emotion,
     official_cue,
@@ -45,6 +44,7 @@ from fish_audio_suite_kit import (
     split_cues,
 )
 from fish_audio_suite_voice.config.dotenv import load_dotenv
+from fish_audio_suite_voice.llm.prompt import DEFAULT_SYSTEM_PROMPT
 from fish_audio_suite_voice.llm.tune import LlmTune
 
 # ---------------------------------------------------------------------------
