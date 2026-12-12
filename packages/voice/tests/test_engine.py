@@ -299,7 +299,7 @@ def test_stop_from_another_thread_ends_a_listen(monkeypatch: pytest.MonkeyPatch)
     assert results == [None]
 
 
-def test_stop_also_ends_a_listen_still_waiting_for_the_engine(
+def test_stop_also_ends_a_listen_still_waiting_for_the_engine_without_waiting_for_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine, recorder, speaker = _engine(monkeypatch, clip=_wav(), heard=Transcript("hello"))
@@ -336,7 +336,7 @@ def test_stop_also_ends_a_listen_still_waiting_for_the_engine(
     listening.join(timeout=5)
     assert spoke[0].interrupted_by == "stop"
     assert heard == [None]
-    assert stops == [True]  # the listen started already stopped
+    assert stops == []  # the listen gave up its place and never touched the mic
     assert engine.listen() is not None  # a later call is not stopped
 
 
@@ -628,7 +628,8 @@ def test_a_stopped_handle_ends_the_next_call_given_it(monkeypatch: pytest.Monkey
     handle = CallHandle()
     engine.stop(call=handle)  # before any call used it
     assert engine.listen(call=handle) is None
-    assert recorder.calls[0]["stop"].is_set()
+    assert engine.speak("Hello", call=handle).interrupted_by == "stop"
+    assert recorder.calls == []  # the stopped listen never touched the mic
     assert engine.listen() is not None  # a call without it is untouched
 
 
