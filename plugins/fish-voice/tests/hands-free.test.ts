@@ -417,6 +417,24 @@ t('stop ends the voice, and the rest of that turn stays quiet', async ($, on) =>
   expect(w.paths('/v1/speak/stream')).toHaveLength(0)
 })
 
+t('a stop in the middle of a step still closes its stream, and says no more', async ($, on) => {
+  const w = world(on)
+  on('turn.step', async function* (_: any, e: any) {
+    yield { kind: 'text', index: 0, text: 'One. ' }
+    await $.command.run({ command: 'fish', args: 'stop' })
+    yield { kind: 'text', index: 0, text: 'Two. ' }
+    yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+  })
+  await startedMod($, w)
+  await $.turn.start({ turnId: 't1', text: 'go' })
+  await turnStep($, 't1', 0, [])
+  await w.clock.settle()
+  const sent = w.paths('/v1/speak/stream').map(c => c.body)
+  expect(sent.map(b => b.text).join('')).not.toContain('Two')
+  expect(sent[sent.length - 1]).toEqual(expect.objectContaining({ stream: 't1:0', end: true }))
+})
+
 t('/fish mutes, unmutes, stops, sets the voice and reports', async ($, on) => {
   const w = world(on)
   await startedMod($, w)
