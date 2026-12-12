@@ -66,6 +66,13 @@ def test_say_speaks_through_the_daemon(running: Running) -> None:
     assert running.engine.speak_calls == ["hello there"]
 
 
+def test_say_final_is_skipped_after_the_session_spoke(running: Running) -> None:
+    running.client.speak("Which file?", session="s1")
+    assert _run(running, "say", "--session", "s1", "--final", "--", "-v is on.") == 0
+    assert _run(running, "say", "--session", "s1", "--final", "--", "-v is on.") == 0
+    assert running.engine.speak_calls == ["Which file?", "-v is on."]
+
+
 def test_say_exits_2_when_cut_off_and_1_on_an_error(
     running: Running, capsys: pytest.CaptureFixture[str]
 ) -> None:

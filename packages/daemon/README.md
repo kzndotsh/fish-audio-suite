@@ -35,7 +35,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
 | `GET` | `/v1/status` | | `state` (`idle`, `listening`, `speaking`, `muted`), `listen_mode`, `armed`, `muted`, `voice_id`, `floor`, `protocol`, `version`, `pid` |
-| `POST` | `/v1/speak` | `text`, `session?`, `wait?` (default true) | `completed`, `heard`, `interrupted_by` (`barge_in`, `stop`, null), `error`. With `wait: false`: 202 `{"accepted": true}` at once, and a `speak_done` event later |
+| `POST` | `/v1/speak` | `text`, `session?`, `wait?` (default true), `final?` (default false) | `completed`, `heard`, `interrupted_by` (`barge_in`, `stop`, null), `error`. With `wait: false`: 202 `{"accepted": true}` at once, and a `speak_done` event later. `final` is the end-of-turn reading of a session's answer: it is skipped, with `skipped: true`, when that `session` called `speak` or `converse` since its last final speech, or since a `stop` |
 | `POST` | `/v1/listen` | `session?`, `timeout_s?` | `{"text", "duration_s"}`, or `{"text": null}` for nothing heard. `{"text": null, "muted": true}` at once when muted |
 | `POST` | `/v1/converse` | `text`, `session?`, `listen?` (default true), `timeout_s?` | `{"speak": ..., "listen": ...}`. After a barge-in the listen starts from the speech that interrupted. `listen` is null when it was off, or the speech was stopped or failed |
 | `POST` | `/v1/play` | `sound` | 202 `{"accepted": true}` at once. Plays an earcon (`ready`, `done`, `attention` or `error`) through the engine, so the echo canceller hears it. It is dropped while a `speak`, `listen` or `converse` runs, and when anything else keeps the engine busy for more than 1.5 s. Another sound is a 400 |
@@ -95,7 +95,7 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | `status [--json]` | One line, or the raw status. Exit 1 when no daemon runs |
 | `hush` | Stop the speech and the listen in progress, and end a toggle listen, but leave the daemon running. Exit 0 when none runs, and quickly (0.3 s timeout), so a hook can run it |
 | `play SOUND` | Play an earcon (`ready`, `done`, `attention`, `error`) through the daemon, so the echo canceller hears it. Exit 0 when no daemon runs, or it is slow (0.3 s timeout), so a hook never fails or waits |
-| `say TEXT...` | Speak and wait. Exit 2 when it was cut off, 1 on an error |
+| `say [--session S] [--final] TEXT...` | Speak and wait. `--final` skips it when session `S` spoke during the turn (see `final` above). Exit 2 when it was cut off, 1 on an error |
 | `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
 | `doctor` | Check PortAudio, `FISH_API_KEY`, a voice id, `daemon.toml`, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
 

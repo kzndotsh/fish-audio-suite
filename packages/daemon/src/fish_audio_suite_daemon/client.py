@@ -191,7 +191,9 @@ class DaemonClient:
         """
         return self._request("GET", "/v1/status", timeout_s=self._timeout_s)
 
-    def speak(self, text: str, *, session: str | None = None, wait: bool = True) -> Json:
+    def speak(
+        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+    ) -> Json:
         """Speak.
 
         Parameters
@@ -203,16 +205,21 @@ class DaemonClient:
         wait : bool, optional
             Wait for the speech to end. When False the daemon answers at once and reports the
             result as a ``speak_done`` event.
+        final : bool, optional
+            Read a session's answer at the end of its turn: skipped when that session spoke
+            or conversed since its last final speech.
 
         Returns
         -------
         dict
             ``completed``, ``heard``, ``interrupted_by`` and ``error``; ``accepted`` when
-            ``wait`` is False.
+            ``wait`` is False. ``skipped``: True when a final speech was left out.
         """
         body: Json = {"text": text, "wait": wait}
         if session is not None:
             body["session"] = session
+        if final:
+            body["final"] = True
         return self._post("/v1/speak", body, wait=wait)
 
     def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Json:

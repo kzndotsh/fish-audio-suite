@@ -383,7 +383,9 @@ def instructions(speak_mode: SpeakMode) -> str:
         "final": (
             "Do not narrate. Your last reply of each turn is read aloud for you by a hook "
             "when you finish, so keep its first sentences speakable. Call converse only when "
-            "you need the user to answer."
+            "you need the user to answer. In a turn where you used converse or speak, the hook "
+            "stays quiet so nothing is said twice: if the user should hear how it ended, say "
+            "that with speak."
         ),
         "off": (
             "Do not speak unless the user asks you to, or you need a spoken answer: then "

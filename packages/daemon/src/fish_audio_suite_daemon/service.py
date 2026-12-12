@@ -32,6 +32,8 @@ _MAX_RETRY_S: Final = 30.0
 _HANDOFF_S: Final = 0.05
 """How often a call that needs the background listen to end repeats ``engine.stop``."""
 _MAX_SESSION_CHARS: Final = 200
+_MAX_SPOKE: Final = 1000
+"""How many sessions ``speak(final=True)`` remembers as having spoken, before it forgets all."""
 
 type Result = dict[str, Any]
 
@@ -125,6 +127,7 @@ class DaemonService:
         self._cond = threading.Condition()
         self._muted = False
         self._floor: str | None = None
+        self._spoke: set[str] = set()  # sessions that spoke since their last final speech
         self._foreground = 0
         self._listening = 0  # engine.listen calls this service has in flight
         self._worker_listening = False
@@ -332,7 +335,27 @@ class DaemonService:
             return {"text": None}
         return {"text": said.text, "duration_s": said.duration_s}
 
-    def speak(self, text: str, *, session: str | None = None, wait: bool = True) -> Result:
+    def _note_spoke(self, session: str | None) -> None:
+        cleaned = self._session(session)
+        if cleaned is None:
+            return
+        with self._cond:
+            if len(self._spoke) >= _MAX_SPOKE:
+                self._spoke.clear()
+            self._spoke.add(cleaned)
+
+    def _spoke_since_final(self, session: str | None) -> bool:
+        cleaned = self._session(session)
+        if cleaned is None:
+            return False
+        with self._cond:
+            spoke = cleaned in self._spoke
+            self._spoke.discard(cleaned)
+        return spoke
+
+    def speak(
+        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+    ) -> Result:
         """Speak, and wait or not.
 
         Parameters
@@ -344,12 +367,16 @@ class DaemonService:
         wait : bool, optional
             Return when the speech is over, with its result. When False, return at once and
             publish the result as a ``speak_done`` event.
+        final : bool, optional
+            The end-of-turn reading of a session's answer (the plugin's Stop hook). It is
+            skipped when ``session`` spoke or conversed since its last final speech, since the
+            user has already heard from it this turn.
 
         Returns
         -------
         dict
             ``completed``, ``heard``, ``interrupted_by`` and ``error``; or ``accepted`` when
-            ``wait`` is False.
+            ``wait`` is False. A skipped final speech also carries ``skipped``: True.
 
         Raises
         ------
@@ -358,6 +385,13 @@ class DaemonService:
         """
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
+        if final and self._spoke_since_final(session):
+            if not wait:
+                return {"accepted": True, "skipped": True}
+            done = {"completed": True, "heard": "", "interrupted_by": None, "error": None}
+            return {**done, "skipped": True}
+        if not final:
+            self._note_spoke(session)
         if wait:
             with self._foreground_call(session) as caller:
                 return self._speak(text, caller)
@@ -434,6 +468,7 @@ class DaemonService:
         """
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
+        self._note_spoke(session)
         with self._foreground_call(session) as caller:
             spoken = self._speak(text, caller)
             heard = None
@@ -488,9 +523,11 @@ class DaemonService:
         Returns
         -------
         dict
-            ``stopped``: True. An always-on loop stays armed.
+            ``stopped``: True. An always-on loop stays armed. It also forgets which sessions
+            spoke, since a stop (the plugin's Interrupt hook) ends a turn that has no Stop.
         """
         with self._cond:
+            self._spoke.clear()
             worker = self._worker
         if worker is not None and worker.one_shot:
             self.disarm()
