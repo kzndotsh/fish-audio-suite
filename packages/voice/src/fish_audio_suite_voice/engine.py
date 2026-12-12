@@ -819,14 +819,20 @@ class VoiceEngine:
         self, result: TtsResult, gate: BargeGate | None, call: _Call, *, then_listen: bool
     ) -> SpeakResult:
         clip = gate.clip() if gate is not None else None
+        barged = False
         with self._signal:
+            # One look under the lock: a stop that lands between reading ``stopped`` and
+            # keeping the engine would otherwise leave it kept for a handle already stopped.
             stopped = call.stopped
+            if result.cancelled and clip is not None and not stopped:
+                barged = True
+                self._carry = clip
+                handle = call.handle
+                if then_listen and handle is not None and not handle.stopped:
+                    # Before the turn ends, so nothing comes in between.
+                    self._hold = _Hold(handle, time.monotonic() + _HOLD_S)
         heard = " ".join(strip_cue_tags(result.spoken_so_far).split())
-        if result.cancelled and clip is not None and not stopped:
-            self._carry = clip
-            if then_listen and call.handle is not None:
-                with self._signal:  # before the turn ends, so nothing comes in between
-                    self._hold = _Hold(call.handle, time.monotonic() + _HOLD_S)
+        if barged:
             return SpeakResult(
                 completed=False, heard=heard, interrupted_by="barge_in", interruption=clip
             )
