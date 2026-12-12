@@ -8,6 +8,7 @@ audio and speech tunes come from the process environment through the voice packa
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import tomllib
@@ -141,7 +142,7 @@ def load_daemon_config(
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return DaemonConfig()
-    except (OSError, tomllib.TOMLDecodeError) as e:
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"cannot read {path}: {e}") from e
     unknown = sorted(set(raw) - _KEYS)
     if unknown:
@@ -153,7 +154,12 @@ def load_daemon_config(
     if voice is not None and not isinstance(voice, str):
         raise ConfigError(f"{path}: voice_id must be a string")
     idle = raw.get("idle_exit_s", 0)
-    if isinstance(idle, bool) or not isinstance(idle, int | float) or idle < 0:
+    if (
+        isinstance(idle, bool)
+        or not isinstance(idle, int | float)
+        or not math.isfinite(idle)
+        or idle < 0
+    ):
         raise ConfigError(f"{path}: idle_exit_s must be a number of seconds, 0 or more")
     return DaemonConfig(listen_mode=mode, voice_id=(voice or "").strip() or None, idle_exit_s=idle)
 

@@ -48,6 +48,8 @@ def test_a_blank_voice_id_means_none(tmp_path: Path) -> None:
         ("idle_exit_s = -1", "idle_exit_s must be"),
         ('idle_exit_s = "soon"', "idle_exit_s must be"),
         ("idle_exit_s = true", "idle_exit_s must be"),
+        ("idle_exit_s = nan", "idle_exit_s must be"),
+        ("idle_exit_s = inf", "idle_exit_s must be"),
         ("listen_modes = 1", "unknown setting listen_modes"),
         ("not = valid = toml", "cannot read"),
     ],
@@ -57,6 +59,13 @@ def test_a_bad_file_is_a_config_error_that_names_the_fault(
 ) -> None:
     with pytest.raises(ConfigError, match=message):
         load_daemon_config(_file(tmp_path, text))
+
+
+def test_a_file_that_is_not_utf8_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / CONFIG_FILENAME
+    path.write_bytes(b'voice_id = "\xff"')
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_daemon_config(path)
 
 
 def test_an_unreadable_path_is_a_config_error(tmp_path: Path) -> None:
@@ -97,9 +106,19 @@ def test_the_folders_read_the_process_environment_by_default(
 ) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "c"))
-    if sys.platform != "win32":
-        assert state_dir() == tmp_path / "fish-voice"
-        assert config_dir() == tmp_path / "c" / "fish-voice"
+    monkeypatch.delenv("APPDATA", raising=False)  # which Windows would read first
+    assert state_dir() == tmp_path / "fish-voice"
+    assert config_dir() == tmp_path / "c" / "fish-voice"
+
+
+def test_windows_reads_appdata_and_localappdata(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    env = {"APPDATA": "/roaming", "LOCALAPPDATA": "/local", "HOME": "/h"}
+    assert config_dir(env) == Path("/roaming/fish-voice")
+    assert state_dir(env) == Path("/local/fish-voice")
+    # XDG_RUNTIME_DIR still wins for the state folder, and a missing APPDATA falls back.
+    assert state_dir({**env, "XDG_RUNTIME_DIR": "/run"}) == Path("/run/fish-voice")
+    assert config_dir({"HOME": "/h"}) == Path("/h/.config/fish-voice")
 
 
 def test_the_environment_voice_wins_over_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
