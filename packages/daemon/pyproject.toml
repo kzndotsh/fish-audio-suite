@@ -27,8 +27,13 @@ dependencies = [
     "fish-audio-suite-voice[speakers,vad,aec]>=0.2,<0.3",
 ]
 
+[project.optional-dependencies]
+# The MCP server for Claude Code (`fish-voice-mcp`). The daemon itself never imports it.
+mcp = ["mcp>=2.3,<3"]
+
 [project.scripts]
 fish-voice-daemon = "fish_audio_suite_daemon.cli:main"
+fish-voice-mcp = "fish_audio_suite_daemon.mcp_server:main"
 
 [tool.uv.sources]
 fish-audio-suite-kit = { workspace = true }
