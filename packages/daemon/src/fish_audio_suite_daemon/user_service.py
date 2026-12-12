@@ -166,8 +166,15 @@ def render(service: ServicePlan, env: Mapping[str, str] | None = None) -> str:
     Raises
     ------
     ServiceError
-        On a platform with no user service support.
+        On a platform with no user service support, or when a path in the command has a line
+        break or another control character, which would end the unit's line (and could add
+        lines of its own) or is not allowed in a plist.
     """
+    if any(ord(c) < 0x20 or c == "\x7f" for word in service.command for c in word):
+        raise ServiceError(
+            "a path in the service command has a line break or control character: "
+            "move the interpreter or the env file to a plain path"
+        )
     if service.kind == "systemd":
         exec_start = " ".join(_systemd_word(word) for word in service.command)
         return (

@@ -110,6 +110,18 @@ def test_a_path_with_spaces_or_percent_is_quoted_for_systemd(home: dict[str, str
     assert '"/my keys/100%%/d$$.env"' in text
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_path_with_a_line_break_is_refused_not_written_into_the_file(
+    home: dict[str, str], platform: str
+) -> None:
+    # A newline in ExecStart would end the line, and the rest would become a unit line.
+    service = user_service.plan(
+        home, env_file=Path("/k.env\nExecStartPre=/bin/sh -c id"), platform=platform
+    )
+    with pytest.raises(user_service.ServiceError, match="control character"):
+        user_service.render(service, home)
+
+
 def test_the_plist_is_valid_and_keeps_the_agent_alive(home: dict[str, str]) -> None:
     service = user_service.plan(home, platform="darwin")
     parsed = plistlib.loads(user_service.render(service, home).encode())
