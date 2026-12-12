@@ -12,6 +12,8 @@ __all__ = ["EventHub", "Subscription"]
 type Payload = dict[str, Any]
 
 DEFAULT_QUEUE: Final = 256
+REPLAY: Final = 512
+"""How many recent events the hub keeps for ``poll``, which clients without a stream use."""
 
 
 class Subscription:
@@ -89,13 +91,27 @@ class Subscription:
 
 
 class EventHub:
-    """Numbers each event, stamps it and hands it to every subscription."""
+    """Numbers each event, stamps it and hands it to every subscription.
+
+    Notes
+    -----
+    It also keeps the last ``REPLAY`` events, so ``poll`` can serve a client that cannot hold a
+    stream open and asks for what came after the last event it saw.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._news = threading.Condition(self._lock)
         self._subscriptions: list[Subscription] = []
+        self._recent: deque[Payload] = deque(maxlen=REPLAY)
         self._seq = 0
         self._closed = False
+
+    @property
+    def seq(self) -> int:
+        """The number of the latest event, 0 before the first."""
+        with self._lock:
+            return self._seq
 
     @property
     def clients(self) -> int:
@@ -155,15 +171,43 @@ class EventHub:
         with self._lock:
             self._seq += 1
             event: Payload = {"type": type_, "seq": self._seq, "at": time.time(), **fields}
+            self._recent.append(event)
             targets = tuple(self._subscriptions)
+            self._news.notify_all()
         for subscription in targets:
             subscription.put(event)
         return event
+
+    def poll(self, after: int, timeout: float) -> tuple[list[Payload], int, int]:
+        """Wait for events newer than ``after``.
+
+        Parameters
+        ----------
+        after : int
+            The ``seq`` of the last event the caller saw.
+        timeout : float
+            How long to wait when there is nothing newer yet, in seconds.
+
+        Returns
+        -------
+        tuple
+            The events with a ``seq`` above ``after`` (oldest first), the latest ``seq``, and
+            how many events the caller missed because they fell out of the replay window (0
+            when none). Returns at once when the hub is closed.
+        """
+        with self._news:
+            if not self._closed and self._seq <= after:
+                self._news.wait(timeout)
+            events = [e for e in self._recent if e["seq"] > after]
+            first = self._recent[0]["seq"] if self._recent else self._seq + 1
+            lost = max(0, first - after - 1) if self._seq > after else 0
+            return events, self._seq, lost
 
     def close(self) -> None:
         """Close every subscription, so each waiting client returns, and refuse new ones."""
         with self._lock:
             self._closed = True
             targets = tuple(self._subscriptions)
+            self._news.notify_all()
         for subscription in targets:
             subscription.close()

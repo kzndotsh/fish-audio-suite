@@ -42,10 +42,16 @@ class FakeClient(DaemonClient):
         return reply
 
     def speak(
-        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+        self,
+        text: str,
+        *,
+        session: str | None = None,
+        wait: bool = True,
+        final: bool = False,
+        unless_mod: bool = False,
     ) -> Any:
         del final
-        return self._answer("speak", text=text, session=session, wait=wait)
+        return self._answer("speak", text=text, session=session, wait=wait, unless_mod=unless_mod)
 
     def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Any:
         return self._answer("listen", session=session, timeout_s=timeout_s)
@@ -214,7 +220,19 @@ def test_speak_does_not_wait(tmp_path: Path) -> None:
     client = FakeClient({"speak": {"accepted": True}})
     text, is_error = _call(_bridge(client, tmp_path), "speak", {"message": "Building now."})
     assert (text, is_error) == ("Speaking.", False)
-    assert client.calls == [("speak", {"text": "Building now.", "session": SESSION, "wait": False})]
+    assert client.calls == [
+        (
+            "speak",
+            {"text": "Building now.", "session": SESSION, "wait": False, "unless_mod": True},
+        )
+    ]
+
+
+def test_speak_says_so_when_the_hands_free_mod_already_speaks(tmp_path: Path) -> None:
+    client = FakeClient({"speak": {"accepted": True, "skipped": True}})
+    text, is_error = _call(_bridge(client, tmp_path), "speak", {"message": "Building now."})
+    assert not is_error
+    assert text.startswith("Not spoken")
 
 
 def test_listen_returns_the_transcript(tmp_path: Path) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:  # the voice package is heavy to import, and the annotations are lazy
@@ -44,8 +44,8 @@ class EnginePort(Protocol):
         """Wait for one utterance, or None on a timeout, a stop or dropped words."""
         ...
 
-    def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
-        """Speak ``text`` and wait until it is over."""
+    def speak(self, text: str | Iterable[str], *, barge_in: bool = True) -> SpeakResult:
+        """Speak ``text``, or a stream of pieces of it, and wait until it is over."""
         ...
 
     def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = ...) -> bool:

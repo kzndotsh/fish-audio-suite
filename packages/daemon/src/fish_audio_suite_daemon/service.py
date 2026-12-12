@@ -5,9 +5,11 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import queue
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections import deque
+from collections.abc import Callable, Generator, Iterable, Iterator
 from typing import Any, Final
 
 from fish_audio_suite_daemon._version import read_version
@@ -34,6 +36,17 @@ _HANDOFF_S: Final = 0.05
 _MAX_SESSION_CHARS: Final = 200
 _MAX_SPOKE: Final = 1000
 """How many sessions ``speak(final=True)`` remembers as having spoken, before it forgets all."""
+
+STREAM_IDLE_S: Final = 60.0
+"""How long a speech stream waits for its next piece before it ends, so a client that died
+without closing its stream cannot hold the speaker."""
+_MAX_STREAMS: Final = 8
+_REMEMBERED_STREAMS: Final = 64
+"""How many ended streams are remembered, so late pieces of one are dropped, not re-opened."""
+_MAX_STREAM_ID: Final = 200
+MOD_TTL_S: Final = 120.0
+"""How long a mod counts as attached after it last said so. It repeats the call as it polls."""
+SPEAK_MODES: Final = ("all", "final", "off")
 
 type Result = dict[str, Any]
 
@@ -79,6 +92,34 @@ def _speak_dict(result: SpeakResult) -> Result:
     }
 
 
+class _Stream:
+    """A reply being spoken as it arrives: the pieces the client sent and the flags that end it."""
+
+    def __init__(self, idle_s: float) -> None:
+        self.pieces: queue.Queue[str | None] = queue.Queue()
+        self.cancelled = threading.Event()
+        self._idle_s = idle_s
+
+    def finish(self) -> None:
+        """Say no more pieces are coming. What was sent is still spoken."""
+        self.pieces.put(None)
+
+    def cancel(self) -> None:
+        """End the stream now, dropping what has not been taken."""
+        self.cancelled.set()
+        self.pieces.put(None)
+
+    def __iter__(self) -> Iterator[str]:
+        while not self.cancelled.is_set():
+            try:
+                piece = self.pieces.get(timeout=self._idle_s)
+            except queue.Empty:
+                return
+            if piece is None:
+                return
+            yield piece
+
+
 class _Worker:
     """The background listen of ``arm``: a thread and the flag that ends it."""
 
@@ -102,6 +143,8 @@ class DaemonService:
         Where events go. A new hub when None.
     clock : Callable, optional
         Monotonic seconds. Tests pass their own.
+    stream_idle_s : float, optional
+        How long a speech stream waits for its next piece before it ends.
 
     Notes
     -----
@@ -118,8 +161,10 @@ class DaemonService:
         *,
         hub: EventHub | None = None,
         clock: Callable[[], float] = time.monotonic,
+        stream_idle_s: float = STREAM_IDLE_S,
     ) -> None:
         self.hub: EventHub = hub or EventHub()
+        self._stream_idle_s = stream_idle_s
         self.shutdown_requested: threading.Event = threading.Event()
         self._engine = engine
         self._config = config
@@ -128,6 +173,9 @@ class DaemonService:
         self._muted = False
         self._floor: str | None = None
         self._spoke: set[str] = set()  # sessions that spoke since their last final speech
+        self._streams: dict[tuple[str, str], _Stream] = {}
+        self._ended: deque[tuple[str, str]] = deque(maxlen=_REMEMBERED_STREAMS)
+        self._mods: dict[str, tuple[str, float]] = {}  # session -> speak mode, expiry
         self._foreground = 0
         self._listening = 0  # engine.listen calls this service has in flight
         self._worker_listening = False
@@ -152,13 +200,14 @@ class DaemonService:
         Returns
         -------
         dict
-            ``state``, ``listen_mode``, ``armed``, ``muted``, ``voice_id``, ``floor``,
-            ``protocol``, ``version`` and ``pid``.
+            ``state``, ``listen_mode``, ``armed``, ``muted``, ``voice_id``, ``floor``, ``mods``
+            (the sessions with a hands-free mod attached), ``protocol``, ``version`` and ``pid``.
         """
         with self._cond:
             armed = self._worker is not None
             floor = self._floor
             muted = self._muted
+            mods = self._live_mods()
         return {
             "state": self.state,
             "listen_mode": self._config.listen_mode,
@@ -166,6 +215,7 @@ class DaemonService:
             "muted": muted,
             "voice_id": self._engine.voice_id,
             "floor": floor,
+            "mods": mods,
             "protocol": PROTOCOL,
             "version": read_version(),
             "pid": os.getpid(),
@@ -306,7 +356,7 @@ class DaemonService:
             return ServiceError(503, "engine_closed", str(e))
         return ServiceError(400, "bad_request", str(e))
 
-    def _speak(self, text: str, session: str | None) -> Result:
+    def _speak(self, text: str | Iterable[str], session: str | None) -> Result:
         try:
             result = self._engine.speak(text)
         except (OSError, RuntimeError, ValueError) as e:
@@ -353,7 +403,16 @@ class DaemonService:
             self._spoke.discard(cleaned)
         return spoke
 
-    def _speak_noted(self, text: str, caller: str | None, session: str | None) -> Result:
+    @staticmethod
+    def _skipped(*, wait: bool) -> Result:
+        if not wait:
+            return {"accepted": True, "skipped": True}
+        done = {"completed": True, "heard": "", "interrupted_by": None, "error": None}
+        return {**done, "skipped": True}
+
+    def _speak_noted(
+        self, text: str | Iterable[str], caller: str | None, session: str | None
+    ) -> Result:
         """Speak for a session noted as having spoken, and forget the note if nothing was heard.
 
         The note is taken before the speech starts, so a final speech that arrives while it
@@ -376,7 +435,13 @@ class DaemonService:
             self._spoke.discard(cleaned)
 
     def speak(
-        self, text: str, *, session: str | None = None, wait: bool = True, final: bool = False
+        self,
+        text: str,
+        *,
+        session: str | None = None,
+        wait: bool = True,
+        final: bool = False,
+        unless_mod: bool = False,
     ) -> Result:
         """Speak, and wait or not.
 
@@ -392,7 +457,11 @@ class DaemonService:
         final : bool, optional
             The end-of-turn reading of a session's answer (the plugin's Stop hook). It is
             skipped when ``session`` spoke or conversed since its last final speech, since the
-            user has already heard from it this turn.
+            user has already heard from it this turn, and when its hands-free mod speaks every
+            reply as it is written.
+        unless_mod : bool, optional
+            Skip it when ``session`` has a hands-free mod attached that speaks every reply as it
+            is written (the MCP ``speak`` tool sets this), so the same words are not said twice.
 
         Returns
         -------
@@ -407,11 +476,10 @@ class DaemonService:
         """
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
+        if (final or unless_mod) and self._mod_speaks(session):
+            return self._skipped(wait=wait)
         if final and self._spoke_since_final(session):
-            if not wait:
-                return {"accepted": True, "skipped": True}
-            done = {"completed": True, "heard": "", "interrupted_by": None, "error": None}
-            return {**done, "skipped": True}
+            return self._skipped(wait=wait)
         if not final:
             self._note_spoke(session)
 
@@ -436,6 +504,136 @@ class DaemonService:
 
         threading.Thread(target=background, name="daemon-speak", daemon=True).start()
         return {"accepted": True}
+
+    # -- streamed speech and hands-free mods ---------------------------------------------
+
+    def speak_stream(
+        self, *, session: str, stream: str, text: str = "", end: bool = False
+    ) -> Result:
+        """Speak a reply as it is written: open a stream, add to it, or close it.
+
+        Parameters
+        ----------
+        session : str
+            The session the text belongs to, which takes the floor.
+        stream : str
+            The stream's name, chosen by the client (1 to 200 characters), such as one
+            model request of a turn. The first piece with a new name opens it.
+        text : str, optional
+            The next piece of text. The engine starts speaking after the first sentence.
+        end : bool, optional
+            No more pieces are coming: what was sent is spoken to the end, then it closes.
+
+        Returns
+        -------
+        dict
+            ``accepted``: True, and ``active``: False when the piece was dropped because the
+            stream already ended (it finished, was stopped, or went idle), so the client can
+            stop sending. The call never waits for the speech.
+
+        Raises
+        ------
+        ServiceError
+            400 for a blank session or stream name, 429 when too many streams are open.
+
+        Notes
+        -----
+        The stream counts as the session speaking this turn, as ``speak`` does. A ``stop``
+        ends every stream. A stream that gets no piece for ``STREAM_IDLE_S`` ends, so a client
+        that died cannot keep the speaker.
+        """
+        cleaned = self._session(session)
+        name = stream.strip()
+        if cleaned is None or not name or len(name) > _MAX_STREAM_ID:
+            raise ServiceError(400, "bad_request", "session and stream must be 1 to 200 characters")
+        key = (cleaned, name)
+        open_now: _Stream | None = None
+        with self._cond:
+            current = self._streams.get(key)
+            if current is None:
+                if key in self._ended or not text.strip():
+                    return {"accepted": True, "active": False}
+                if len(self._streams) >= _MAX_STREAMS:
+                    raise ServiceError(429, "too_many_streams", "too many speech streams are open")
+                current = open_now = _Stream(self._stream_idle_s)
+                self._streams[key] = current
+            if text:
+                current.pieces.put(text)
+            if end:
+                current.finish()
+        if open_now is not None:
+            self._note_spoke(cleaned)
+            self._start_stream(key, open_now)
+        return {"accepted": True, "active": True}
+
+    def _start_stream(self, key: tuple[str, str], stream: _Stream) -> None:
+        context = self._foreground_call(key[0])
+        caller = context.__enter__()
+
+        def background() -> None:
+            try:
+                self._speak(stream, caller)
+            except ServiceError as e:
+                _log.warning("streamed speech failed: %s", e)
+            finally:
+                with self._cond:
+                    if self._streams.get(key) is stream:
+                        del self._streams[key]
+                    self._ended.append(key)
+                context.__exit__(None, None, None)
+
+        threading.Thread(target=background, name="daemon-speak-stream", daemon=True).start()
+
+    def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Result:
+        """Note that a hands-free mod is attached to a session, or gone.
+
+        Parameters
+        ----------
+        session : str
+            The session the mod runs in.
+        attached : bool
+            True when the mod is there. The note lasts ``MOD_TTL_S``, so the mod repeats it
+            while it runs, and a session that died without saying goodbye is forgotten.
+        speak_mode : str, optional
+            ``all``, ``final`` or ``off``: what the mod speaks. Only ``all`` makes the MCP
+            ``speak`` tool and the end-of-turn reading stay quiet for the session, since the
+            mod already says every reply as it is written.
+
+        Returns
+        -------
+        dict
+            ``attached`` and ``speak_mode``.
+
+        Raises
+        ------
+        ServiceError
+            400 for a blank session or a mode that is not ``all``, ``final`` or ``off``.
+        """
+        cleaned = self._session(session)
+        if cleaned is None or speak_mode not in SPEAK_MODES:
+            raise ServiceError(400, "bad_request", f"speak_mode must be one of {SPEAK_MODES}")
+        with self._cond:
+            if attached:
+                self._mods[cleaned] = (speak_mode, self._clock() + MOD_TTL_S)
+            else:
+                self._mods.pop(cleaned, None)
+        return {"attached": attached, "speak_mode": speak_mode}
+
+    def _live_mods(self) -> list[str]:
+        """List the sessions whose mod is attached, dropping expired notes. Holds ``_cond``."""
+        now = self._clock()
+        for name in [n for n, (_, until) in self._mods.items() if until <= now]:
+            del self._mods[name]
+        return sorted(self._mods)
+
+    def _mod_speaks(self, session: str | None) -> bool:
+        cleaned = self._session(session)
+        if cleaned is None:
+            return False
+        with self._cond:
+            self._live_mods()
+            mod = self._mods.get(cleaned)
+        return mod is not None and mod[0] == "all"
 
     def listen(self, *, session: str | None = None, timeout_s: float | None = None) -> Result:
         """Listen for one utterance.
@@ -553,12 +751,16 @@ class DaemonService:
         Returns
         -------
         dict
-            ``stopped``: True. An always-on loop stays armed. It also forgets which sessions
-            spoke, since a stop (the plugin's Interrupt hook) ends a turn that has no Stop.
+            ``stopped``: True. An always-on loop stays armed. It also ends every speech stream,
+            and forgets which sessions spoke, since a stop (the plugin's Interrupt hook) ends a
+            turn that has no Stop.
         """
         with self._cond:
             self._spoke.clear()
             worker = self._worker
+            streams = list(self._streams.values())
+        for stream in streams:
+            stream.cancel()
         if worker is not None and worker.one_shot:
             self.disarm()
         self._engine.stop()

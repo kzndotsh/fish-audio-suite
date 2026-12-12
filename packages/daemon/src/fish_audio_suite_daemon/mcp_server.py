@@ -266,7 +266,9 @@ class VoiceBridge:
             When the daemon cannot be reached or started, or refuses the text.
         """
         session = self.settings.session
-        self._call(lambda c: c.speak(message, session=session, wait=False))
+        sent = self._call(lambda c: c.speak(message, session=session, wait=False, unless_mod=True))
+        if sent.get("skipped"):
+            return "Not spoken: the hands-free mod already speaks every reply as it is written."
         return "Speaking."
 
     def listen(self, timeout_s: float | None) -> str:

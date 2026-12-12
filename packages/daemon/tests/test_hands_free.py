@@ -1,0 +1,264 @@
+"""What the hands-free mod needs from the daemon: long-poll events, streamed speech, mod notes."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+
+import pytest
+from daemon_helpers import Running, eventually
+
+from fish_audio_suite_daemon import DaemonError
+from fish_audio_suite_daemon import service as service_module
+from fish_audio_suite_daemon.hub import REPLAY, EventHub
+from fish_audio_suite_voice import SpeakResult
+
+# -- the hub's replay window --------------------------------------------------------------
+
+
+def test_poll_returns_events_after_the_cursor_and_the_latest_seq() -> None:
+    hub = EventHub()
+    for n in range(3):
+        hub.publish("tick", n=n)
+    events, seq, lost = hub.poll(1, 0)
+    assert [e["n"] for e in events] == [1, 2]
+    assert (seq, lost, hub.seq) == (3, 0, 3)
+
+
+def test_poll_waits_for_the_next_event() -> None:
+    hub = EventHub()
+    hub.publish("old")
+    got: list[Any] = []
+    thread = threading.Thread(target=lambda: got.append(hub.poll(1, 5)))
+    thread.start()
+    time.sleep(0.03)
+    hub.publish("new")
+    thread.join(timeout=2)
+    events, seq, _ = got[0]
+    assert ([e["type"] for e in events], seq) == (["new"], 2)
+
+
+def test_poll_gives_up_empty_after_its_timeout() -> None:
+    hub = EventHub()
+    assert hub.poll(0, 0.01) == ([], 0, 0)
+
+
+def test_poll_counts_what_fell_out_of_the_window() -> None:
+    hub = EventHub()
+    for n in range(REPLAY + 10):
+        hub.publish("tick", n=n)
+    events, seq, lost = hub.poll(0, 0)
+    assert len(events) == REPLAY
+    assert (seq, lost) == (REPLAY + 10, 10)
+
+
+def test_closing_the_hub_wakes_a_poll() -> None:
+    hub = EventHub()
+    got: list[Any] = []
+    thread = threading.Thread(target=lambda: got.append(hub.poll(0, 5)))
+    thread.start()
+    time.sleep(0.03)
+    hub.close()
+    thread.join(timeout=2)
+    assert got == [([], 0, 0)]
+
+
+# -- /v1/events/poll -----------------------------------------------------------------------
+
+
+def test_the_poll_route_syncs_a_cursor_then_follows_it(running: Running) -> None:
+    start = running.client.poll_events()
+    assert start["events"] == []
+    running.client.mute(True)
+    seen = running.client.poll_events(start["seq"], timeout_s=2)
+    assert [e["type"] for e in seen["events"]][:1] == ["muted"]
+    assert seen["lost"] == 0
+    again = running.client.poll_events(seen["seq"], timeout_s=0.05)
+    assert again["events"] == []
+    assert again["seq"] == seen["seq"]
+
+
+@pytest.mark.parametrize(
+    "query", ["after=-1", "after=x", "after=1&timeout_s=x", "after=1&timeout_s=-1"]
+)
+def test_the_poll_route_refuses_bad_numbers(running: Running, query: str) -> None:
+    status, body, _ = running.raw("GET", f"/v1/events/poll?{query}")
+    assert status == 400
+    assert body["error"] == "bad_request"
+
+
+def test_the_poll_route_needs_the_token_and_a_get(running: Running) -> None:
+    assert running.raw("GET", "/v1/events/poll", token=None)[0] == 401
+    assert running.raw("POST", "/v1/events/poll", {})[0] == 405
+
+
+# -- streamed speech -----------------------------------------------------------------------
+
+
+def test_a_stream_speaks_its_pieces_as_one_speech(running: Running) -> None:
+    client = running.client
+    assert client.speak_stream(session="s1", stream="t:0", text="One. ") == {
+        "accepted": True,
+        "active": True,
+    }
+    client.speak_stream(session="s1", stream="t:0", text="Two.")
+    client.speak_stream(session="s1", stream="t:0", end=True)
+    eventually(lambda: running.engine.speak_calls == ["One. Two."])
+    assert running.engine.stream_pieces == [["One. ", "Two."]]
+    assert client.status()["floor"] == "s1"
+    eventually(lambda: client.status()["state"] == "idle")
+
+
+def test_a_piece_for_an_ended_stream_is_dropped_not_reopened(running: Running) -> None:
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    eventually(lambda: running.engine.speak_calls == ["Hi."])
+    eventually(lambda: running.daemon.service._ended)
+    late = client.speak_stream(session="s1", stream="t:0", text="More.")
+    assert late == {"accepted": True, "active": False}
+    time.sleep(0.05)
+    assert running.engine.speak_calls == ["Hi."]
+
+
+def test_closing_or_blank_text_on_an_unknown_stream_opens_nothing(running: Running) -> None:
+    client = running.client
+    assert client.speak_stream(session="s1", stream="x", end=True)["active"] is False
+    assert client.speak_stream(session="s1", stream="x", text="  ")["active"] is False
+    assert running.engine.speak_calls == []
+
+
+def test_stop_ends_a_stream_and_later_pieces_do_not_speak(running: Running) -> None:
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="Long answer, ")
+    eventually(lambda: client.status()["state"] == "speaking")
+    client.stop()
+    eventually(lambda: client.status()["state"] == "idle")
+    late = client.speak_stream(session="s1", stream="t:0", text="rest")
+    assert late["active"] is False
+    assert running.engine.speak_calls == ["Long answer, "]
+
+
+def test_a_stream_that_goes_quiet_ends_by_itself(running: Running) -> None:
+    running.daemon.service._stream_idle_s = 0.05
+    running.client.speak_stream(session="s1", stream="t:0", text="Hello ")
+    eventually(lambda: running.engine.speak_calls == ["Hello "])
+
+
+def test_too_many_streams_are_refused(running: Running) -> None:
+    client = running.client
+    running.engine.hold_speech = threading.Event()
+    for n in range(8):
+        client.speak_stream(session=f"s{n}", stream="t", text="x ")
+    with pytest.raises(DaemonError) as caught:
+        client.speak_stream(session="s9", stream="t", text="x ")
+    assert (caught.value.status, caught.value.code) == (429, "too_many_streams")
+    running.engine.hold_speech.set()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"session": "", "stream": "a", "text": "x"},
+        {"session": "s", "stream": " ", "text": "x"},
+        {"session": "s", "stream": "a" * 201, "text": "x"},
+        {"stream": "a", "text": "x"},
+        {"session": "s", "text": "x"},
+        {"session": "s", "stream": "a", "text": 3},
+        {"session": "s", "stream": "a", "end": "yes"},
+    ],
+)
+def test_the_stream_route_refuses_bad_fields(running: Running, body: dict[str, Any]) -> None:
+    status, reply, _ = running.raw("POST", "/v1/speak/stream", body)
+    assert status == 400
+    assert reply["error"] == "bad_request"
+
+
+def test_a_failing_stream_ends_and_is_remembered(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "", error="Fish refused the request"))
+    running.client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    done = eventually(
+        lambda: next(
+            (
+                e
+                for e in running.client.poll_events(0, timeout_s=0.1)["events"]
+                if e["type"] == "speak_done"
+            ),
+            None,
+        )
+    )
+    assert done["error"] == "Fish refused the request"
+    assert done["session"] == "s1"
+
+
+# -- mod notes -----------------------------------------------------------------------------
+
+
+def test_a_mod_note_shows_in_status_and_can_be_withdrawn(running: Running) -> None:
+    client = running.client
+    assert client.status()["mods"] == []
+    assert client.set_mod("s1", attached=True) == {"attached": True, "speak_mode": "all"}
+    assert client.status()["mods"] == ["s1"]
+    client.set_mod("s1", attached=False)
+    assert client.status()["mods"] == []
+
+
+def test_a_mod_note_expires_unless_repeated(make_daemon: Any) -> None:
+    running: Running = make_daemon()
+    now = [0.0]
+    running.daemon.service._clock = lambda: now[0]
+    running.client.set_mod("s1", attached=True)
+    now[0] = service_module.MOD_TTL_S - 1
+    assert running.client.status()["mods"] == ["s1"]
+    now[0] = service_module.MOD_TTL_S + 1
+    assert running.client.status()["mods"] == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"session": "s", "attached": True, "speak_mode": "loud"},
+        {"session": "s"},
+        {"session": " ", "attached": True},
+        {"attached": True},
+    ],
+)
+def test_the_mod_route_refuses_bad_fields(running: Running, body: dict[str, Any]) -> None:
+    assert running.raw("POST", "/v1/mod", body)[0] == 400
+
+
+def test_the_mcp_speak_stays_quiet_for_a_mod_that_speaks_all(running: Running) -> None:
+    client = running.client
+    client.set_mod("s1", attached=True, speak_mode="all")
+    skipped = client.speak("Hello", session="s1", wait=False, unless_mod=True)
+    assert skipped == {"accepted": True, "skipped": True}
+    waited = client.speak("Hello", session="s1", unless_mod=True)
+    assert waited["skipped"] is True
+    assert running.engine.speak_calls == []
+    # another session, or a call that does not ask, still speaks
+    client.speak("Hello", session="s2", unless_mod=True)
+    client.speak("Hello", session="s1")
+    assert running.engine.speak_calls == ["Hello", "Hello"]
+
+
+def test_the_mcp_speak_still_speaks_when_the_mod_does_not_speak_all(running: Running) -> None:
+    client = running.client
+    client.set_mod("s1", attached=True, speak_mode="final")
+    client.speak("Hello", session="s1", unless_mod=True)
+    assert running.engine.speak_calls == ["Hello"]
+
+
+def test_the_end_of_turn_reading_is_left_to_a_mod_that_speaks_all(running: Running) -> None:
+    client = running.client
+    client.set_mod("s1", attached=True, speak_mode="all")
+    assert client.speak("Answer", session="s1", final=True)["skipped"] is True
+    client.set_mod("s1", attached=True, speak_mode="final")
+    assert "skipped" not in client.speak("Answer", session="s1", final=True)
+    assert running.engine.speak_calls == ["Answer"]
+
+
+def test_a_stream_counts_as_speaking_this_turn(running: Running) -> None:
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    eventually(lambda: running.engine.speak_calls == ["Hi."])
+    assert client.speak("Answer", session="s1", final=True)["skipped"] is True
