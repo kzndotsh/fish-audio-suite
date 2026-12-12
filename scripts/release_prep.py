@@ -2,8 +2,8 @@ r"""Prepare a release: set the version everywhere and draft its changelog sectio
 
     uv run python scripts/release_prep.py 0.2.0         # or: just release-prep 0.2.0
 
-It sets the new version in the three packages and the Briefcase installer, moves the kit
-range that proxy and voice depend on, relocks, and writes a CHANGELOG.md section from the
+It sets the new version in the four packages and the Briefcase installer, moves the kit
+range that proxy, voice and the daemon depend on, and the voice range the daemon depends on, relocks, and writes a CHANGELOG.md section from the
 Conventional Commits since the last `v*` tag: features, fixes, performance work and
 breaking changes, with the rest left out. It commits nothing. Read and edit the section,
 commit it on a branch, open the pull request, and once it is merged push the tag:
@@ -23,7 +23,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = [ROOT / "packages" / name / "pyproject.toml" for name in ("kit", "proxy", "voice")]
+PACKAGES = [
+    ROOT / "packages" / name / "pyproject.toml" for name in ("kit", "proxy", "voice", "daemon")
+]
 BRIEFCASE = ROOT / "packaging" / "briefcase" / "pyproject.toml"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
@@ -62,12 +64,12 @@ def parse_version(text: str) -> tuple[int, int, int]:
 
 
 def kit_range(version: str) -> str:
-    """Return the kit versions proxy and voice accept, for kit at ``version``.
+    """Return the versions of a package that proxy, voice and the daemon accept.
 
     Parameters
     ----------
     version : str
-        The kit version being released.
+        The version being released. Kit and voice move in step, so one range fits both.
 
     Returns
     -------
@@ -82,7 +84,7 @@ def kit_range(version: str) -> str:
 
 
 def set_project_version(text: str, version: str) -> str:
-    """Set ``version`` in a pyproject's ``[project]`` table and move its kit range.
+    """Set ``version`` in a pyproject's ``[project]`` table and move its kit and voice ranges.
 
     Parameters
     ----------
@@ -97,10 +99,11 @@ def set_project_version(text: str, version: str) -> str:
         The file with both changes.
     """
     text = re.sub(r'(?m)^version = "[^"]+"$', f'version = "{version}"', text, count=1)
+    # Only a requirement, with its specifier: a package's own name line must stay as it is.
+    # The daemon's voice requirement carries extras, which the range follows.
     return re.sub(
-        # Only a requirement, with its specifier: kit's own name line must stay as it is.
-        r'"fish-audio-suite-kit[<>=~!][^"]*"',
-        f'"fish-audio-suite-kit{kit_range(version)}"',
+        r'"fish-audio-suite-(kit|voice)((?:\[[^\]]*\])?)[<>=~!][^"]*"',
+        lambda m: f'"fish-audio-suite-{m[1]}{m[2]}{kit_range(version)}"',
         text,
     )
 

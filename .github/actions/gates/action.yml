@@ -38,7 +38,7 @@ runs:
       # --doctest-modules is on in pyproject.toml, so this run also executes the
       # Examples in kit's docstrings, and a failing example fails the step.
       # Floors sit about a point under the measured branch coverage (total 90.7,
-      # kit 95.7, proxy 95.7, voice 86.0). Raise them when coverage rises. The
+      # kit 95.7, proxy 95.7, voice 86.0, daemon 98). Raise them when coverage rises. The
       # per-package steps read the .coverage file this run wrote. Keep the numbers
       # equal to the justfile `cov` recipe.
       run: uv run pytest -n auto --cov --cov-report=term-missing --cov-fail-under=89
@@ -51,3 +51,6 @@ runs:
     - name: Coverage floor (voice)
       shell: bash
       run: uv run coverage report --include="packages/voice/*" --fail-under=85 --skip-covered
+    - name: Coverage floor (daemon)
+      shell: bash
+      run: uv run coverage report --include="packages/daemon/*" --fail-under=95 --skip-covered

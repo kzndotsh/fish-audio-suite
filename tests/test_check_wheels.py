@@ -35,7 +35,7 @@ def test_a_voice_wheel_without_the_tui_stylesheet_is_named(tmp_path: Path) -> No
 
 
 def test_a_missing_wheel_is_named(tmp_path: Path) -> None:
-    assert len(check_wheels.missing_files(tmp_path)) == 3
+    assert len(check_wheels.missing_files(tmp_path)) == 4
 
 
 def test_a_stale_second_wheel_of_one_distribution_is_named(tmp_path: Path) -> None:

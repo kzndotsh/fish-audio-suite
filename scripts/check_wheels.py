@@ -15,6 +15,7 @@ from pathlib import Path
 REQUIRED = {
     "fish_audio_suite_kit": ["fish_audio_suite_kit/py.typed"],
     "fish_audio_suite_proxy": ["fish_audio_suite_proxy/py.typed"],
+    "fish_audio_suite_daemon": ["fish_audio_suite_daemon/py.typed"],
     "fish_audio_suite_voice": [
         "fish_audio_suite_voice/py.typed",
         "fish_audio_suite_voice/cli/tui.tcss",
@@ -30,7 +31,7 @@ def missing_files(dist: Path, only: tuple[str, ...] = ()) -> list[str]:
     dist : Path
         The directory ``uv build`` wrote the wheels to.
     only : tuple of str, optional
-        Check just these distributions (import names); all three when empty.
+        Check just these distributions (import names); all when empty.
 
     Returns
     -------
@@ -59,7 +60,7 @@ def missing_files(dist: Path, only: tuple[str, ...] = ()) -> list[str]:
 
 
 def main() -> int:
-    """Check the wheels in the directory named on the command line, all three or only those named after it.
+    """Check the wheels in the directory named on the command line, every distribution or only those named after it.
 
     Returns
     -------

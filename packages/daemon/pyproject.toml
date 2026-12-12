@@ -1,0 +1,47 @@
+[project]
+name = "fish-audio-suite-daemon"
+version = "0.2.0"
+description = "A per-user voice daemon: one mic and speaker, shared by many Claude Code sessions over local HTTP"
+readme = "README.md"
+authors = [{ name = "Logan Honeycutt", email = "admin@kzn.sh" }]
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["fish-audio","tts","asr","voice","daemon","claude-code"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+    "Environment :: Console",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = [
+    "fish-audio-suite-kit>=0.2,<0.3",
+    # The audio extras the engine needs: PortAudio for the mic and speaker, the voice
+    # detector, and the echo canceller. The daemon itself uses only the standard library.
+    "fish-audio-suite-voice[speakers,vad,aec]>=0.2,<0.3",
+]
+
+[project.scripts]
+fish-voice-daemon = "fish_audio_suite_daemon.cli:main"
+
+[tool.uv.sources]
+fish-audio-suite-kit = { workspace = true }
+fish-audio-suite-voice = { workspace = true }
+
+[project.urls]
+Homepage = "https://github.com/kzndotsh/fish-audio-suite"
+Source = "https://github.com/kzndotsh/fish-audio-suite"
+Issues = "https://github.com/kzndotsh/fish-audio-suite/issues"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fish_audio_suite_daemon"]

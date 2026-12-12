@@ -40,6 +40,7 @@ pythonpath = [
     "packages/kit/tests",
     "packages/proxy/tests",
     "packages/voice/tests",
+    "packages/daemon/tests",
     "tests",
     "scripts",
     "examples",
@@ -81,6 +82,7 @@ source = [
     "fish_audio_suite_kit",
     "fish_audio_suite_proxy",
     "fish_audio_suite_voice",
+    "fish_audio_suite_daemon",
 ]
 branch = true
 relative_files = true
@@ -93,6 +95,8 @@ precision = 0
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",
+    # The body of a Protocol method.
+    '^\s+\.\.\.$',
 ]
 
 [tool.ruff]
@@ -103,6 +107,7 @@ src = [
     "packages/kit/src",
     "packages/proxy/src",
     "packages/voice/src",
+    "packages/daemon/src",
 ]
 exclude = [
     ".bzr",
@@ -200,6 +205,7 @@ known-first-party = [
     "fish_audio_suite_kit",
     "fish_audio_suite_proxy",
     "fish_audio_suite_voice",
+    "fish_audio_suite_daemon",
 ]
 
 [tool.ruff.lint.pylint]
@@ -242,6 +248,8 @@ max-branches = 15
 "packages/voice/src/fish_audio_suite_voice/{capture/aec,llm/client,tts/playback,llm/transports,capture/vad}.py" = ["PLC0415"]
 # Both print to the terminal on purpose.
 "packages/voice/src/fish_audio_suite_voice/cli/{console_sink,main}.py" = ["T20"]
+# The daemon's command prints its results.
+"packages/daemon/src/fish_audio_suite_daemon/cli.py" = ["T20"]
 # A command-line script prints its results, and is not a package.
 "scripts/*.py" = ["T20", "INP001"]
 "examples/*.py" = ["T20", "INP001", "D"]
@@ -269,7 +277,12 @@ line-ending = "lf"
 quote-style = "double"
 
 [tool.importlinter]
-root_packages = ["fish_audio_suite_kit", "fish_audio_suite_proxy", "fish_audio_suite_voice"]
+root_packages = [
+    "fish_audio_suite_kit",
+    "fish_audio_suite_proxy",
+    "fish_audio_suite_voice",
+    "fish_audio_suite_daemon",
+]
 
 [[tool.importlinter.contracts]]
 id = "apps-are-independent"
@@ -279,10 +292,51 @@ modules = ["fish_audio_suite_proxy", "fish_audio_suite_voice"]
 
 [[tool.importlinter.contracts]]
 id = "kit-is-the-base"
-name = "kit imports neither the proxy nor voice"
+name = "kit imports neither the proxy, voice nor the daemon"
 type = "forbidden"
 source_modules = ["fish_audio_suite_kit"]
-forbidden_modules = ["fish_audio_suite_proxy", "fish_audio_suite_voice"]
+forbidden_modules = [
+    "fish_audio_suite_proxy",
+    "fish_audio_suite_voice",
+    "fish_audio_suite_daemon",
+]
+
+[[tool.importlinter.contracts]]
+id = "voice-is-below-the-daemon"
+name = "voice imports neither the daemon nor the proxy"
+type = "forbidden"
+source_modules = ["fish_audio_suite_voice"]
+forbidden_modules = ["fish_audio_suite_daemon", "fish_audio_suite_proxy"]
+
+[[tool.importlinter.contracts]]
+id = "daemon-never-imports-the-proxy"
+name = "the daemon builds on kit and voice and never imports the proxy"
+type = "forbidden"
+source_modules = ["fish_audio_suite_daemon"]
+forbidden_modules = ["fish_audio_suite_proxy"]
+
+[[tool.importlinter.contracts]]
+id = "proxy-never-imports-the-daemon"
+name = "the proxy never imports the daemon"
+type = "forbidden"
+source_modules = ["fish_audio_suite_proxy"]
+forbidden_modules = ["fish_audio_suite_daemon"]
+
+[[tool.importlinter.contracts]]
+id = "daemon-direction"
+name = "daemon imports point down: the command, running it, the HTTP layer and the client, the behaviour, then events, config and the wire contract"
+type = "layers"
+containers = ["fish_audio_suite_daemon"]
+# Each row may import the rows below it, never the rows above. Modules in one row may
+# import each other. A new module goes in the lowest row it fits.
+layers = [
+    "__main__ : cli",
+    "doctor : runner",
+    "server : client",
+    "service",
+    "hub : engine_port : config : state",
+    "protocol : _version",
+]
 
 [[tool.importlinter.contracts]]
 id = "kit-layers"
@@ -353,6 +407,7 @@ extraPaths = [
     "packages/kit/src",
     "packages/proxy/src",
     "packages/voice/src",
+    "packages/daemon/src",
 ]
 reportUnnecessaryTypeIgnoreComment = "warning"
 reportMissingTypeStubs = "none"
@@ -385,6 +440,17 @@ reportUnknownMemberType = "none"
 reportUnknownArgumentType = "none"
 reportUnknownVariableType = "none"
 reportUnknownParameterType = "none"
+
+[[tool.basedpyright.executionEnvironments]]
+root = "packages/daemon/tests"
+# Lambdas handed to monkeypatch.setattr and pytest.mark.parametrize have no type to infer from.
+reportUnknownLambdaType = "none"
+reportUnknownArgumentType = "none"
+# Tests reach into a few private helpers on purpose. Each use is a warning.
+reportPrivateUsage = "warning"
+
+[[tool.basedpyright.executionEnvironments]]
+root = "packages/daemon/src"
 
 [[tool.basedpyright.executionEnvironments]]
 root = "packages/voice/src"

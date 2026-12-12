@@ -45,6 +45,7 @@ cov:
     uv run coverage report --include="packages/kit/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/proxy/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/voice/*" --fail-under=85 --skip-covered
+    uv run coverage report --include="packages/daemon/*" --fail-under=95 --skip-covered
 
 # The import contracts in pyproject.toml: which package and voice module may import which.
 layers:
