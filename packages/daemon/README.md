@@ -68,7 +68,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `error` | `code`, `message`, `fatal?` |
 | `overflow` | `dropped`: this client was too slow and missed that many events |
 
-Each client has a queue of 256 events; when it is full the oldest is dropped.
+Each client has a queue of 256 events; when it is full the oldest is dropped. A client that stops reading for 30 s is disconnected, as is one that takes longer than that to send a request.
 
 ## Config
 

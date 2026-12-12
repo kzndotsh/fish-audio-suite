@@ -92,6 +92,8 @@ ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("POST", "/v1/shutdown"): lambda s, _b: (200, s.request_shutdown()),
 }
 EVENTS_PATH: Final = "/v1/events"
+IO_TIMEOUT_S: Final = 30.0
+"""How long one socket read or write may block before the connection is dropped."""
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -100,6 +102,11 @@ class _Handler(BaseHTTPRequestHandler):
     def version_string(self) -> str:
         """Name the daemon and nothing else: no Python version in the ``Server`` header."""
         return self.server_version
+
+    def setup(self) -> None:
+        """Bound every socket read and write, so a stalled client cannot hold a thread forever."""
+        super().setup()
+        self.connection.settimeout(self._daemon.io_timeout_s)
 
     @property
     def _daemon(self) -> DaemonHttpServer:
@@ -254,6 +261,9 @@ class DaemonHttpServer(ThreadingHTTPServer):
         The port to bind on 127.0.0.1. 0 picks a free one.
     keepalive_s : float, optional
         How often an idle event stream sends a comment line.
+    io_timeout_s : float, optional
+        How long one socket read or write may block. A client that sends its request too
+        slowly, or stops reading the event stream, is dropped after it.
 
     Attributes
     ----------
@@ -262,6 +272,8 @@ class DaemonHttpServer(ThreadingHTTPServer):
     token : str
         As the parameter.
     keepalive_s : float
+        As the parameter.
+    io_timeout_s : float
         As the parameter.
     allowed_hosts : frozenset of str
         The ``Host`` header values that are accepted, which block DNS rebinding.
@@ -277,11 +289,13 @@ class DaemonHttpServer(ThreadingHTTPServer):
         *,
         port: int = 0,
         keepalive_s: float = KEEPALIVE_S,
+        io_timeout_s: float = IO_TIMEOUT_S,
     ) -> None:
         super().__init__(("127.0.0.1", port), _Handler)
         self.service: DaemonService = service
         self.token: str = token
         self.keepalive_s: float = keepalive_s
+        self.io_timeout_s: float = io_timeout_s
         bound = self.server_address[1]
         self.allowed_hosts: frozenset[str] = frozenset({f"127.0.0.1:{bound}", f"localhost:{bound}"})
 
