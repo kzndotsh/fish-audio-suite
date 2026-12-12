@@ -575,6 +575,44 @@ def test_early_flush_speaks_the_first_piece_then_flushes_again_at_the_end() -> N
     assert kinds.count("FlushEvent") == 2
 
 
+def _stream(deltas: list[str]) -> list[str]:
+    """Each event as text, a flush as "|", from ``delta_events`` on a directed style."""
+
+    async def run() -> list[str]:
+        return [
+            event.text if isinstance(event, TextEvent) else "|"
+            async for event in delta_events(
+                deltas,
+                threading.Event(),
+                partial_chars=40,
+                style=CueStyle.for_model("drama-3", official=False, lead=False),
+            )
+        ]
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("pause", ["[long pause]", "[short pause]", "[Small pause, catching on]"])
+def test_the_early_flush_is_never_sent_right_before_a_pause(pause: str) -> None:
+    # Fish barely renders a pause that opens a freshly flushed segment.
+    reply = f"[light] You got me there. {pause} Sometimes the quiet says more. And that is all."
+    for deltas in ([reply], list(reply)):  # whole, and one character at a time
+        events = _stream(deltas)
+        text = "".join(events).lower()
+        before_pause = text[: text.index(pause.lower())]
+        assert "|" not in before_pause
+        # The flush moves to the next sentence end, so the voice still starts early.
+        assert text.count("|") == 2
+        assert text.index("|") > text.index("says more.")
+
+
+def test_the_early_flush_still_comes_before_a_direction_that_is_not_a_pause() -> None:
+    reply = "[light] You got me there. [warm] Sometimes the quiet says more."
+    for deltas in ([reply], list(reply)):
+        text = "".join(_stream(deltas))
+        assert text.index("|") < text.index("[warm]")
+
+
 def test_early_flush_with_one_piece_does_not_flush_twice() -> None:
     async def run() -> list[object]:
         return [

@@ -10,6 +10,7 @@ unless the model is directed) and flush only after text.
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass
@@ -266,6 +267,18 @@ def _shape_chunk(
 
 # The early flush gives up waiting for a sentence end after this many send windows.
 _EARLY_FLUSH_WINDOWS: Final = 2
+# A pause cue: [short pause], [long pause], [break], [long-break], [small pause, catching on].
+# Fish renders a pause that opens a freshly flushed segment as almost no silence (measured
+# on drama-3, 2026-12-12: a long pause gap of 0.9 s became 0.3 s), so the early flush is
+# never sent right before one.
+_PAUSE_LEAD_RE: Final = re.compile(
+    r"\[[^\]\n]{0,40}\b(?:pause|break)\b[^\]\n]{0,40}\]", re.IGNORECASE
+)
+
+
+def _opens_with_pause(text: str) -> bool:
+    """Whether ``text`` starts with a pause cue."""
+    return _PAUSE_LEAD_RE.match(text.lstrip()) is not None
 
 
 class _StreamShaper:
@@ -293,6 +306,9 @@ class _StreamShaper:
         # and the next span still needs the neighbor so its gap survives.
         self._last = ""
         self._flushed_early = False
+        # The early flush is due but waits to see what comes next: before a pause cue it
+        # is moved to the next sentence end, so the pause stays inside Fish's segment.
+        self._flush_pending = False
         # Text events since the last flush, or since the start before the early one.
         self._since_flush = 0
         # Everything sent before the early flush. The flush waits for a sentence
@@ -312,10 +328,26 @@ class _StreamShaper:
         piece, self._ready = split
         return piece
 
+    def _flush_now(self) -> Iterator[Any]:
+        self._flush_pending = False
+        if not self._cancel.is_set():
+            self._since_flush = 0
+            yield FlushEvent()
+
+    def _resolve_pending(self, upcoming: str) -> Iterator[Any]:
+        """Send the held early flush, or move it on when ``upcoming`` opens with a pause."""
+        if _opens_with_pause(upcoming):
+            self._flush_pending = False
+            self._flushed_early = False  # the next sentence end flushes instead
+            return
+        yield from self._flush_now()
+
     def _emit(self, piece: str) -> Iterator[Any]:
         event = self._pieces.event(piece)
         if event is None:
             return
+        if self._flush_pending:
+            yield from self._resolve_pending(event.text)
         yield event
         self._since_flush += 1
         if not self._flushed_early:
@@ -324,9 +356,17 @@ class _StreamShaper:
                 ends_sentence(self._sent_text) or len(self._sent_text) >= self._early_flush_cap
             ):
                 self._flushed_early = True
-                self._since_flush = 0
+                self._flush_pending = True
                 self._sent_text = ""
-                yield FlushEvent()
+
+    def _settle_pending(self) -> Iterator[Any]:
+        """Send the held early flush as soon as the text after it cannot open with a pause."""
+        upcoming = (self._ready + self._raw).lstrip()
+        if not upcoming:
+            return  # nothing to judge yet
+        # Plain words, or a closed cue that is not a pause: neither opens with a pause.
+        if not upcoming.startswith("[") or ("]" in upcoming and not _opens_with_pause(upcoming)):
+            yield from self._flush_now()
 
     def _accept(self, stable: str, *, sentence_start: bool, after: str = "") -> None:
         accepted = self._sent_line + self._ready
@@ -367,6 +407,8 @@ class _StreamShaper:
         while (piece := self._take_ready()) is not None:
             self._sent_line = (self._sent_line + piece).rsplit("\n", 1)[-1]
             yield from self._emit(piece)
+        if self._flush_pending:
+            yield from self._settle_pending()
 
     def finish(self) -> Iterator[Any]:
         """Shape what is still held, send it, and yield the closing flush."""
@@ -384,7 +426,9 @@ class _StreamShaper:
                 break
             piece, self._ready = split
             yield from self._emit(piece)
-        # A flush with no text after the early one would ask Fish to flush nothing.
+        # A held early flush is covered by this one. A flush with no text after the early
+        # one would ask Fish to flush nothing.
+        self._flush_pending = False
         flush = flush_if_sent(self._since_flush, self._cancel)
         if flush is not None:
             yield flush
@@ -428,7 +472,9 @@ async def delta_events(
     It waits for a sentence end, judged on all the text sent so far, because a
     flush mid-sentence makes Fish end that fragment as a finished utterance and
     pause before the rest. After two send windows of text with no sentence end
-    it flushes anyway.
+    it flushes anyway. When the text after that sentence opens with a pause cue
+    (``[long pause]``), the flush moves to the next sentence end instead: Fish
+    barely renders a pause that opens a freshly flushed segment.
 
     A thought, parenthesis, bracket, or URL stays buffered until it closes, so
     a cut cannot speak the inside of a span the closer would remove.
