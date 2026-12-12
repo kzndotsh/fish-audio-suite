@@ -43,17 +43,21 @@ def _bin(tmp_path: Path, *names: str) -> tuple[Path, Path]:
         stub = folder / name
         stub.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(log))}\n')
         stub.chmod(0o755)
-    shell = shutil.which("sh")
-    assert shell is not None
-    (folder / "sh").symlink_to(shell)
+    for tool in ("sh", "sed", "head"):  # the Interrupt hook reads its session id with these
+        found = shutil.which(tool)
+        assert found is not None
+        (folder / tool).symlink_to(found)
     return folder, log
 
 
-def _run(command: str, path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    command: str, path: Path, stdin: str = "", **env: str
+) -> subprocess.CompletedProcess[str]:
     full = {"PATH": str(path), "CLAUDE_PLUGIN_ROOT": str(PLUGIN), **env}
     return subprocess.run(  # noqa: S603 - a shell and a command line written by this file
         ["sh", "-c", command],  # noqa: S607
         env=full,
+        input=stdin,
         capture_output=True,
         text=True,
         timeout=30,
@@ -107,6 +111,31 @@ def test_every_hook_command_exits_0_and_prints_nothing_even_with_no_uvx(
     for command in commands:
         done = _run(command, folder)
         assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+def _interrupt_command() -> str:
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    return str(hooks["Interrupt"][0]["hooks"][0]["command"])
+
+
+@posix
+def test_the_interrupt_hook_hushes_only_the_session_it_fired_in(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    event = json.dumps({"hook_event_name": "Interrupt", "session_id": "abc-123", "cwd": "/w"})
+    done = _run(_interrupt_command(), folder, event)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert log.read_text().strip().endswith("fish-voice-daemon hush --session abc-123")
+
+
+@posix
+@pytest.mark.parametrize("stdin", ["", "not json", '{"parent_session_id": "x"}'])
+def test_the_interrupt_hook_hushes_everything_when_it_has_no_session_id(
+    tmp_path: Path, stdin: str
+) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    done = _run(_interrupt_command(), folder, stdin)
+    assert done.returncode == 0
+    assert log.read_text().strip().endswith("fish-voice-daemon hush")
 
 
 @posix

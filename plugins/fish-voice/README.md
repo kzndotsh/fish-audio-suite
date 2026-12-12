@@ -119,7 +119,7 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
   | `PermissionRequest` | `attention` earcon |
   | `Stop` | `done` earcon; and when `speak_mode` is `final`, reads `last_assistant_message` aloud (`scripts/speak_final.py`, which leaves out code, tables and links), unless Claude already used `converse` or `speak` that turn, so nothing is said twice. After `/clear` the MCP server keeps its first session id, so this check misses and a turn can be heard twice |
   | `StopFailure` | `error` earcon |
-  | `Interrupt` | `fish-voice-daemon hush`: cuts off speech and a listen, and leaves the daemon running (`fish-voice-daemon stop` would end it) |
+  | `Interrupt` | `fish-voice-daemon hush --session <session_id>`, with the id from the hook's input: cuts off that session's speech and listen only, so another session's queued speech goes on, and leaves the daemon running (`fish-voice-daemon stop` would end it). Without an id it hushes everything |
 
   The hooks run `scripts/fish-voice-daemon.sh`, which runs the same pinned release as the MCP
   server through `uvx` with `UV_OFFLINE=1`. They need the MCP server to have started once so the

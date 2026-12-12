@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" hush >/dev/null 2>&1 || true",
+            "command": "sid=$(sed -n 's/.*\"session_id\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' 2>/dev/null | head -n 1); UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" hush ${sid:+--session \"$sid\"} >/dev/null 2>&1 || true",
             "timeout": 5
           }
         ]
