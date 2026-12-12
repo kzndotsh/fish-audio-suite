@@ -89,7 +89,12 @@ class FakeEngine:
         self.closed = True
         self.stop()
 
+    def _check_open(self) -> None:
+        if self.closed:  # as VoiceEngine does
+            raise RuntimeError("the engine is closed")
+
     def listen(self, timeout_s: float | None = None) -> Utterance | None:
+        self._check_open()
         call = self._begin()
         with self._busy:
             self.listen_calls.append(timeout_s)
@@ -114,6 +119,7 @@ class FakeEngine:
 
     def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
         del barge_in
+        self._check_open()
         call = self._begin()
         with self._busy:
             self.speak_calls.append(text)

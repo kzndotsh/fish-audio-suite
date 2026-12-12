@@ -59,7 +59,7 @@ def test_speak_without_waiting_answers_202_and_reports_an_event(running: Running
     assert next(stream)["type"] == "hello"
     status, body, _ = running.raw("POST", "/v1/speak", {"text": "later", "wait": False})
     assert (status, body) == (202, {"accepted": True})
-    assert running.daemon.service.status()["state"] == "speaking"
+    eventually(lambda: running.daemon.service.status()["state"] == "speaking")
     gate.set()
     done = next(e for e in stream if e["type"] == "speak_done")
     stream.close()
