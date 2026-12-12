@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import importlib
 import shlex
+import shutil
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Final
 
 from fish_audio_suite_daemon import user_service
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError
@@ -24,6 +27,8 @@ from fish_audio_suite_daemon.config import (
 from fish_audio_suite_daemon.state import folder_problem
 
 __all__ = ["Check", "run_checks"]
+
+_BLUETOOTH_WORDS: Final = ("bluetooth", "airpods", "hands-free", "handsfree", "hfp", "bt ")
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +66,73 @@ def _audio() -> Check:
             "brew install portaudio) and the voice speakers extra",
         )
     return Check(name, ok=True, detail="importable")
+
+
+def _device_name(device: Any) -> str:
+    return str(device["name"]) if isinstance(device, dict) else str(device)  # pyright: ignore[reportUnknownArgumentType]
+
+
+def _devices() -> list[Check]:
+    """Name the default microphone and speaker, and warn about a Bluetooth headset.
+
+    Nothing is reported when PortAudio is not importable (the PortAudio check says so), and no
+    device is opened: this only lists them.
+    """
+    try:
+        sd: Any = importlib.import_module("sounddevice")
+        mic = sd.query_devices(kind="input")
+        speaker = sd.query_devices(kind="output")
+    except (ImportError, OSError, AttributeError):
+        return []
+    except ValueError as e:  # sounddevice: no device matching "input" or "output"
+        return [
+            Check(
+                "audio devices",
+                ok=False,
+                detail=str(e),
+                fix="connect a microphone and speaker, and pick them in the system sound settings",
+            )
+        ]
+    except Exception as e:  # noqa: BLE001 - PortAudio's own error class, whatever it says
+        return [
+            Check("audio devices", ok=False, detail=str(e), fix="run the PortAudio check above")
+        ]
+    names = (_device_name(mic), _device_name(speaker))
+    detail = f"in: {names[0]}; out: {names[1]}"
+    blue = [n for n in dict.fromkeys(names) if any(w in n.lower() for w in _BLUETOOTH_WORDS)]
+    if blue:
+        detail += (
+            f". {blue[0]} looks like a Bluetooth headset: its microphone switches it to phone-call"
+            " quality, so speech sounds worse and listening may cut in late. A wired or built-in"
+            " microphone is steadier"
+        )
+    return [Check("audio devices", ok=True, detail=detail)]
+
+
+def _mic_permission() -> list[Check]:
+    if sys.platform != "darwin":
+        return []
+    return [
+        Check(
+            "microphone permission",
+            ok=True,
+            detail="macOS asks once, for the app that starts the daemon (Terminal, iTerm, or the "
+            "Claude app). If listening stays silent, allow it under System Settings > Privacy & "
+            "Security > Microphone, then restart the daemon",
+        )
+    ]
+
+
+def _uvx() -> Check:
+    found = shutil.which("uvx")
+    if found is not None:
+        return Check("uvx (plugin hooks)", ok=True, detail=found)
+    return Check(
+        "uvx (plugin hooks)",
+        ok=False,
+        detail="uvx is not on PATH, so the plugin's hooks and MCP server cannot start the daemon",
+        fix="install uv: curl -LsSf https://astral.sh/uv/install.sh | sh (or brew install uv)",
+    )
 
 
 def _service(env: Mapping[str, str] | None) -> Check:
@@ -175,6 +247,9 @@ def run_checks(directory: Path, env: Mapping[str, str] | None = None) -> list[Ch
     env_check = _env_file(config, env)
     steps: list[Callable[[], list[Check]]] = [
         lambda: [_audio()],
+        _devices,
+        _mic_permission,
+        lambda: [_uvx()],
         lambda: [config_check],
         lambda: [env_check],
         lambda: _keys(config, load_file=env_check.ok),
