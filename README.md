@@ -234,7 +234,7 @@ The ones you touch first. Every package lists its full table.
 > The same gates without `just`, and what each one checks, are in [CONTRIBUTING.md](CONTRIBUTING.md#run-the-checks).
 >
 > ```text
-> packages/     kit, proxy, voice
+> packages/     kit, proxy, voice, daemon
 > nix/          NixOS module        Dockerfile    proxy image
 > scripts/      developer tools: model and voice evals, mic and VAD checks (scripts/README.md)
 > ```
