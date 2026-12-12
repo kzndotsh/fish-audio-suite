@@ -774,6 +774,7 @@ def _names_in(node: ast.AST | None) -> set[str]:
 # result. Anything else must re-raise. Keyed by (package/file, function); a second site in
 # an allowlisted function fails, and a new entry needs a reason here.
 _CANCEL_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
+    ("daemon/cli.py", "_tail"): (1, "process boundary: Ctrl+C is how a foreground tail ends"),
     ("voice/cli/main.py", "main"): (1, "process boundary: Ctrl+C prints the quit line"),
     ("voice/cli/main.py", "_record_room_tone"): (
         1,

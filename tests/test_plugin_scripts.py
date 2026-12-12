@@ -136,6 +136,30 @@ def test_the_interrupt_hook_hushes_everything_when_it_has_no_session_id(
     assert log.read_text().strip().endswith("fish-voice-daemon hush")
 
 
+def _monitor_command() -> str:
+    entries = json.loads((PLUGIN / "monitors" / "monitors.example.json").read_text())
+    return str(entries[0]["command"])
+
+
+@posix
+def test_the_tail_monitor_follows_this_session_and_skips_one_with_a_mod(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    env = shutil.which("env")
+    assert env is not None
+    (folder / "env").symlink_to(env)
+    done = _run(_monitor_command(), folder, CLAUDE_CODE_SESSION_ID="abc-123")
+    assert done.returncode == 0
+    assert log.read_text().strip().endswith("fish-voice-daemon tail --session abc-123 --unless-mod")
+
+
+@posix
+def test_the_tail_monitor_prints_nothing_and_succeeds_without_a_session_id(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    done = _run(_monitor_command(), folder)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert not log.exists()  # it never started a tail, so it cannot show another session's words
+
+
 @posix
 def test_a_failing_uvx_does_not_fail_the_hook(tmp_path: Path) -> None:
     folder, _ = _bin(tmp_path)

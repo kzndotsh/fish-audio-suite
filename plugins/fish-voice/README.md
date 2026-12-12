@@ -90,6 +90,45 @@ see them as the plugin's, and a prompt entered into a running turn is framed as 
 message. The mod reads the daemon's state file, so it connects once a daemon is running, retrying
 after 1 s, 2 s, and so on up to 30 s.
 
+## Without the mod: WSL and SSH sessions
+
+Mods do not run in Claude Code Desktop's WSL or SSH sessions, and get no input in `claude -p` or
+SDK runs. There the MCP tools still work, and a plugin **monitor** can bring in what you say
+without a tool call: a monitor is a command that runs for the whole session, and each line it
+prints reaches Claude as a notification. `fish-voice-daemon tail` prints one line,
+`heard: <text>`, for each thing you say to the session, and
+`monitors/monitors.example.json` runs it:
+
+```json
+[
+  {
+    "name": "fish-voice-heard",
+    "command": "if [ -n \"$CLAUDE_CODE_SESSION_ID\" ]; then exec env UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" tail --session \"$CLAUDE_CODE_SESSION_ID\" --unless-mod; fi",
+    "description": "What the user says out loud to this session (fish-voice), where the hands-free mod does not run"
+  }
+]
+```
+
+It ships as an example, not as `monitors/monitors.json`, for two reasons from the Claude Code
+docs: a monitor runs in **every** session, and it **cannot read the plugin's settings**
+(`userConfig` is not available to it, so it cannot ask whether you want it). To turn it on, make a
+copy of the plugin folder, rename `monitors/monitors.example.json` to `monitors/monitors.json`, and
+start Claude Code with `claude --plugin-dir /path/to/that/copy` in place of the installed plugin
+(a copy of the installed one is under `~/.claude/plugins/`; a checkout of this repository works
+too). Plugin monitors do not start with `-p`.
+
+- **Nothing is printed for a session with a mod attached.** `--unless-mod` asks the daemon,
+  per utterance, whether the session has a mod (the mod notes it through `/v1/mod`), so where the
+  mod runs it sends your words as a prompt and the monitor stays silent. The monitor also stays
+  silent when `CLAUDE_CODE_SESSION_ID` is not set in its environment, rather than print another
+  session's words.
+- **Something must be listening.** The tail only reports utterances the daemon heard in the
+  background. With `listen_mode` `always-on` the daemon listens all the time. With `toggle` a
+  listen starts only when something arms it (`POST /v1/arm`, which the mod's talk key does), and
+  the mod is not there to press it, so use `always-on` in these sessions.
+- **It is a notification, not your typing.** Claude reads `heard: ...` as an event, and this
+  build has not checked whether a notification wakes an idle session, so treat it as best effort.
+
 ## How it works
 
 ```text
