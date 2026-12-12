@@ -25,6 +25,8 @@ fish-audio-suite/
 │   └── daemon/                    # per-user voice daemon + fish-voice-daemon CLI
 │       ├── src/fish_audio_suite_daemon/
 │       └── tests/
+├── plugins/fish-voice/            # Claude Code plugin: MCP server config, hooks, skills, output style
+├── .claude-plugin/marketplace.json  # lists the plugin for /plugin marketplace add
 ├── tests/                         # repo-wide: env docs, repo rules, scripts
 ├── scripts/                       # dev tools: vad_compare, mic_levels, evals
 ├── docs/                          # INDEX.md lists them all
@@ -69,7 +71,7 @@ flowchart TB
     llm["LLM<br/>OpenRouter · OpenAI-compatible · Ollama"]
 
     client -- "HTTP /v1/audio/*" --> proxy
-    sessions -- "HTTP /v1/* + SSE" --> daemon
+    sessions -- "MCP tools + hooks, then HTTP /v1/* + SSE" --> daemon
     mic --> voice
     voice --> speakers
     proxy -- "REST" --> fish
@@ -260,11 +262,17 @@ There is no frontend. The user-facing parts are an HTTP API (the proxy) and a te
 
 ### 3.4. fish-audio-suite-daemon
 
-- **Description:** the voice plugin's backend for Claude Code. One daemon per user owns the mic and the speaker through a single `VoiceEngine`, and many sessions share it: they speak, listen or converse over authenticated loopback HTTP, and follow what happens on a Server-Sent Events stream. It has no LLM, no history and no screen.
-- **Technologies:** the standard library only (`http.server.ThreadingHTTPServer`, `json`, `secrets`, `threading`, `urllib`, `argparse`, `tomllib`), on kit and voice.
+- **Description:** the backend of the `fish-voice` Claude Code plugin (`plugins/fish-voice/`). One daemon per user owns the mic and the speaker through a single `VoiceEngine`, and many sessions share it: they speak, listen or converse over authenticated loopback HTTP, and follow what happens on a Server-Sent Events stream. It has no LLM, no history and no screen.
+- **Technologies:** the standard library only (`http.server.ThreadingHTTPServer`, `json`, `secrets`, `threading`, `urllib`, `argparse`, `tomllib`), on kit and voice. The one exception is the MCP server, behind the optional `mcp` extra (`fish-audio-suite-daemon[mcp]`, the `mcp` SDK 2.x): the daemon never imports it, and it is a module of this package rather than another package because it only forwards to `DaemonClient` and shares the daemon's release.
 - **Deployment:** runs on the user's machine: `fish-voice-daemon start` spawns `serve` detached, which binds `127.0.0.1` on a free port and writes `daemon.json` (port, bearer token, pid) into a user-only folder (`$XDG_RUNTIME_DIR/fish-voice/`, else the user state folder). Clients read that file.
-- **Key modules** (the import order is the `daemon-direction` contract in `pyproject.toml`): `cli` (the `fish-voice-daemon` commands) and `doctor` (local checks, no network), `runner` (`Daemon`: bind, publish the state file, serve, idle exit, clean up; the single-instance check), `server` (`DaemonHttpServer`: Origin and Host rejection, the bearer check, routes, the event stream) and `client` (`DaemonClient` and `DaemonError`, used by the CLI and later by the MCP server), `service` (`DaemonService`: speak, listen, converse, mute, the floor, and the toggle and always-on listening, with no HTTP), `hub` (`EventHub`, a bounded queue per client that drops the oldest), `engine_port` (`EnginePort`, the Protocol a fake engine satisfies in tests), `config` (`daemon.toml` and the folders), `state` (the state file and its permissions), `protocol` (`PROTOCOL`, the limits and the closed sets).
+- **Key modules** (the import order is the `daemon-direction` contract in `pyproject.toml`): `cli` (the `fish-voice-daemon` commands, including `play` and `hush`, which hooks run and which exit 0 quickly when no daemon runs) and `mcp_server` (`fish-voice-mcp`: `VoiceBridge` words each daemon answer for Claude, starts the daemon and retries once when it is not running, and turns daemon errors into advice; `build_server` registers the six tools), `doctor` (local checks, no network), `runner` (`Daemon`: bind, publish the state file, serve, idle exit, clean up; the single-instance check) and `launch` (`start_background`: spawn a detached `serve` and wait for it, for `start` and the MCP server), `server` (`DaemonHttpServer`: Origin and Host rejection, the bearer check, routes, the event stream) and `client` (`DaemonClient` and `DaemonError`, `find_running`, used by the CLI and the MCP server), `service` (`DaemonService`: speak, listen, converse, play, mute, the floor, and the toggle and always-on listening, with no HTTP), `hub` (`EventHub`, a bounded queue per client that drops the oldest), `engine_port` (`EnginePort`, the Protocol a fake engine satisfies in tests), `config` (`daemon.toml` and the folders), `state` (the state file and its permissions), `protocol` (`PROTOCOL`, the limits and the closed sets) and `earcons` (the four tones, made from sine waves; `play` sends them through the engine, so the echo canceller hears them). The package root and the CLI import the voice engine only when a daemon runs, so a hook's `play` starts in about 0.1 s.
 - **Boundaries:** it never imports the proxy, and neither kit nor voice imports it. The protocol version is `PROTOCOL` in `protocol.py`; a change a client can see bumps it.
+
+### 3.5. The fish-voice plugin
+
+- **Description:** a Claude Code plugin in `plugins/fish-voice/`, listed by `.claude-plugin/marketplace.json`. It adds no code of its own beyond two scripts: it wires Claude Code to the daemon. `.mcp.json` runs `fish-voice-mcp` through `uvx` from a pinned git ref of this repository (the daemon with its `mcp` extra, with kit and voice from the same ref); `plugins/fish-voice/hooks/hooks.json` plays earcons on `Notification`, `PermissionRequest`, `Stop` and `StopFailure`, hushes on `Interrupt`, and reads the last answer aloud on `Stop` when `speak_mode` is `final` (`plugins/fish-voice/scripts/speak_final.py`); the skills `fish-voice` and `setup`, and the opt-in output style `voice`, tell Claude how to talk.
+- **Settings:** `userConfig` (`fish_api_key` sensitive, `voice_id`, `listen_mode`, `speak_mode`) reaches the MCP server's environment as `FISH_API_KEY`, `FISH_VOICE_ID`, `FISH_VOICE_DAEMON_LISTEN_MODE` and `FISH_VOICE_SPEAK_MODE`, and the hooks as `CLAUDE_PLUGIN_OPTION_*`.
+- **Boundaries:** all audio goes through the daemon, never a hook's own process, because echo cancellation only knows what the daemon played. Hooks are quiet, offline and always exit 0. The plugin has no top-level `bin/`, which claude.ai refuses. The ref in `.mcp.json` and `scripts/fish-voice-daemon.sh` is the release tag, moved by `just release-prep` and checked against `plugin.json` by `tests/test_plugin.py`.
 
 ## 4. Data stores
 

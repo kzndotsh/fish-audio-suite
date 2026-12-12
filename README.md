@@ -29,7 +29,7 @@ llm ▸  [quick, light] Pretty much instant, right? Hope that passes the test.
 > • <img height="14" src="https://octicons-col.vercel.app/typography/22D3EE"> **[`kit`](packages/kit/README.md)**: Pure text. Cue tags, markdown and thought scrubbing, sentence cuts, caption files, the Fish error types. No network, no audio, no dependencies. Reach for it when you build your own Fish client and want the text handling right.<br />
 > • <img height="14" src="https://octicons-col.vercel.app/server/22D3EE"> **[`proxy`](packages/proxy/README.md)**: An OpenAI-compatible speech and transcription server in front of Fish, on `127.0.0.1:8849`. Reach for it with Open WebUI, or any app that already speaks the OpenAI audio API.<br />
 > • <img height="14" src="https://octicons-col.vercel.app/comment-discussion/22D3EE"> **[`voice`](packages/voice/README.md)**: Fish speech over a websocket kept open between turns, playback sinks, and `fish-voice`. Reach for it when you want to talk to a model, or play one Fish turn from Python.<br />
-> • <img height="14" src="https://octicons-col.vercel.app/broadcast/22D3EE"> **[`daemon`](packages/daemon/README.md)**: One per-user process that owns the mic and speaker, shared by many Claude Code sessions over authenticated local HTTP. Reach for it when a coding agent should speak and listen.
+> • <img height="14" src="https://octicons-col.vercel.app/broadcast/22D3EE"> **[`daemon`](packages/daemon/README.md)**: One per-user process that owns the mic and speaker, shared by many Claude Code sessions over authenticated local HTTP. Reach for it when a coding agent should speak and listen. The [`fish-voice` Claude Code plugin](plugins/fish-voice/README.md) is built on it: `/plugin marketplace add kzndotsh/fish-audio-suite`, then `/plugin install fish-voice --marketplace kzndotsh/fish-audio-suite`.
 
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/rocket/ffffff" alt="rocket-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/rocket/000000" alt="rocket"></a>&nbsp;&nbsp;Getting Started
 
@@ -227,7 +227,7 @@ The ones you touch first. Every package lists its full table.
 ## <a href="./#gh-dark-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/git-pull-request/ffffff" alt="contributing-dark"></a><a href="./#gh-light-mode-only" target="_blank"><img height="18" src="https://octicons-col.vercel.app/git-pull-request/000000" alt="contributing"></a>&nbsp;&nbsp;Contributing
 
 > ```sh
-> uv sync --all-packages --extra cli --group dev --group test
+> uv sync --all-packages --extra cli --extra mcp --group dev --group test
 > just check        # every Python gate CI runs: lint, docstrings, types, import contracts, tests with coverage floors
 > ```
 >
@@ -235,6 +235,7 @@ The ones you touch first. Every package lists its full table.
 >
 > ```text
 > packages/     kit, proxy, voice, daemon
+> plugins/      the fish-voice Claude Code plugin (plugins/fish-voice/README.md)
 > nix/          NixOS module        Dockerfile    proxy image
 > scripts/      developer tools: model and voice evals, mic and VAD checks (scripts/README.md)
 > ```
