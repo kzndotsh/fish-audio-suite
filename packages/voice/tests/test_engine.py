@@ -203,6 +203,16 @@ def test_a_barge_in_returns_what_was_heard_and_the_next_listen_starts_from_it(
     assert recorder.calls[1]["carried"] is None  # taken once
 
 
+def test_a_later_speak_drops_the_barge_in_clip(monkeypatch: pytest.MonkeyPatch) -> None:
+    gate = FakeGate(b"\x01\x00" * 480, resume_at=77)
+    engine, recorder, speaker = _engine(monkeypatch, clip=_wav(), heard=Transcript("ok"), gate=gate)
+    _speak_with(monkeypatch, speaker, make_result("Hi", bytes_played=1, cancelled=True), [])
+    assert engine.speak("Hi there").interrupted_by == "barge_in"
+    engine.speak("Sorry, go on.", barge_in=False)
+    engine.listen()
+    assert recorder.calls[0]["carried"] is None
+
+
 def test_a_sink_that_fails_to_build_starts_no_barge_watch(monkeypatch: pytest.MonkeyPatch) -> None:
     gate = FakeGate()
     engine, _, _ = _engine(monkeypatch, gate=gate)

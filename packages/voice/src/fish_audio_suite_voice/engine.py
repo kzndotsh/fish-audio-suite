@@ -487,7 +487,8 @@ class VoiceEngine:
 
         Notes
         -----
-        A barge-in keeps the speech that caused it, and the next ``listen`` starts from it.
+        A barge-in keeps the speech that caused it, and the next ``listen`` starts from it,
+        unless another ``speak`` comes first, which drops it.
         Text that is only narration or punctuation is skipped and counts as completed with
         nothing heard. An iterable is read on a worker thread, so it may block between pieces.
         """
@@ -497,6 +498,8 @@ class VoiceEngine:
     def _speak(self, text: str | Iterable[str], call: _Call, *, barge_in: bool) -> SpeakResult:
         config = self._config
         cancel = call.cancel
+        # A clip from an earlier barge-in points at mic audio this speech is about to bury.
+        self._carry = None
         prepared = ""
         if isinstance(text, str):
             prepared = config.cue_style.shape(text)
