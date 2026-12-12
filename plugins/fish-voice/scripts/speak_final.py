@@ -2,8 +2,10 @@
 
 Claude Code passes the hook's input as JSON on stdin; ``last_assistant_message`` is the answer.
 The text is made speakable (code, tables and links are not read out), cut at a sentence end,
-and handed to ``fish-voice-daemon say``. The script always exits 0 and never raises: a hook that
-reads aloud must not be able to fail or hold up Claude Code. It runs as an async hook.
+and handed to ``fish-voice-daemon say --final`` with the hook's ``session_id``: the daemon
+leaves it out when that session already spoke or conversed during the turn, so nothing is said
+twice. The script always exits 0 and never raises: a hook that reads aloud must not be able to
+fail or hold up Claude Code. It runs as an async hook.
 """
 
 from __future__ import annotations
@@ -82,8 +84,10 @@ def main() -> int:
         text = speakable(str(event.get("last_assistant_message") or ""))
         if text:
             runner = os.environ.get("FISH_VOICE_DAEMON_SH") or str(DAEMON)
+            session = event.get("session_id")
+            named = ["--session", session] if isinstance(session, str) and session else []
             subprocess.run(  # noqa: S603 - sh and a script of this plugin
-                ["sh", runner, "say", text],  # noqa: S607
+                ["sh", runner, "say", "--final", *named, "--", text],  # noqa: S607
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
