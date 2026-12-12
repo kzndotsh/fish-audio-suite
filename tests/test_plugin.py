@@ -229,6 +229,25 @@ def test_the_setup_skill_calls_scripts_and_commands_that_exist() -> None:
         assert verb in {"doctor", "stop", "play", "status", "service"}
 
 
+def test_the_tail_monitor_is_an_opt_in_example_and_not_loaded() -> None:
+    """Fix ``monitors/``: a monitor runs in every session and cannot read the settings."""
+    assert not (PLUGIN / "monitors" / "monitors.json").exists(), "keep it opt-in: ship the example"
+    assert "experimental" not in _json(MANIFEST)
+    entries = json.loads((PLUGIN / "monitors" / "monitors.example.json").read_text())
+    assert [e["name"] for e in entries] == ["fish-voice-heard"]
+    for entry in entries:
+        assert set(entry) <= {"name", "command", "description", "when"}  # entries are strict
+        assert {"name", "command", "description"} <= set(entry)
+        command = entry["command"]
+        assert "${user_config" not in command, "a monitor cannot reference user_config"
+        assert "CLAUDE_PLUGIN_OPTION" not in command, "a monitor gets no plugin options"
+        for path in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)", command):
+            assert (PLUGIN / path).is_file(), f"{path} is missing"
+        tail = next(a for a in _parser()._actions if a.dest == "command")  # noqa: SLF001
+        assert "tail" in (tail.choices or ())
+        assert re.search(r"fish-voice-daemon\.sh\"? tail --session \S+ --unless-mod", command)
+
+
 # -- skills and the output style -------------------------------------------------------------
 
 

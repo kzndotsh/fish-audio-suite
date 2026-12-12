@@ -1,0 +1,7 @@
+[
+  {
+    "name": "fish-voice-heard",
+    "command": "if [ -n \"$CLAUDE_CODE_SESSION_ID\" ]; then exec env UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" tail --session \"$CLAUDE_CODE_SESSION_ID\" --unless-mod; fi",
+    "description": "What the user says out loud to this session (fish-voice), where the hands-free mod does not run"
+  }
+]
