@@ -625,6 +625,35 @@ def test_a_carried_mood_does_not_hide_a_pause_from_the_early_flush() -> None:
     assert "|" not in text[: text.index("[break]")]
 
 
+def test_a_long_pause_direction_and_held_markup_still_keep_the_flush_off_the_pause() -> None:
+    long_cue = "[a deliberate and contemplative moment of silence, then a long pause]"
+    text = "".join(_stream([f"You got me there. {long_cue} Sometimes. And more."]))
+    assert "|" not in text[: text.index(long_cue)]
+    # A comment the scrubber drops must not count as the words after the first sentence.
+    deltas = ["Hello there. ", "<!--note", "-->[long pause] Next sentence. ", "Last sentence."]
+    text = "".join(_stream(deltas))
+    assert "|" not in text[: text.index("[long pause]")]
+
+
+def test_a_cancel_at_the_held_flush_sends_no_more_text() -> None:
+    cancel = threading.Event()
+
+    async def run() -> list[str]:
+        kinds: list[str] = []
+        async for event in delta_events(
+            ["Hello there. ", "How are you doing today? "],
+            cancel,
+            partial_chars=40,
+            style=CueStyle(),
+        ):
+            kinds.append(type(event).__name__)
+            if isinstance(event, FlushEvent):
+                cancel.set()
+        return kinds
+
+    assert asyncio.run(run()) == ["TextEvent", "FlushEvent"]
+
+
 def test_the_early_flush_still_comes_before_a_direction_that_is_not_a_pause() -> None:
     reply = "[light] You got me there. [warm] Sometimes the quiet says more."
     for deltas in ([reply], list(reply)):
