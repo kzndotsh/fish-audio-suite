@@ -192,9 +192,16 @@ def test_the_hook_says_the_last_message_when_the_mode_is_final(
     log = tmp_path / "say.log"
     runner = tmp_path / "runner.sh"
     runner.write_text(f'#!/bin/sh\nprintf "%s|" "$@" >> {shlex.quote(str(log))}\n')
-    event = json.dumps({"hook_event_name": "Stop", "last_assistant_message": "All green."})
+    event = json.dumps(
+        {"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "-v is on."}
+    )
     assert _main(monkeypatch, event, mode="final", runner=runner) == 0
-    assert log.read_text() == "say|All green.|"
+    # The session lets the daemon skip a turn in which it already spoke.
+    assert log.read_text() == "say|--final|--session|s1|--|-v is on.|"
+    log.unlink()
+    event = json.dumps({"last_assistant_message": "All green.", "session_id": 7})
+    assert _main(monkeypatch, event, mode="final", runner=runner) == 0
+    assert log.read_text() == "say|--final|--|All green.|"
 
 
 @pytest.mark.parametrize("mode", [None, "all", "off"])
