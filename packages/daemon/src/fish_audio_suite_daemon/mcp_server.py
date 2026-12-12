@@ -139,6 +139,21 @@ def explain(e: DaemonError) -> str:
 _RESTARTABLE: Final = frozenset({"not_running", "unreachable"})
 
 
+def _never_arrived(e: DaemonError) -> bool:
+    """Say whether a request surely reached no daemon, so sending it again cannot repeat it.
+
+    That is no state file, or a refused connection: nothing listens on the port. A timeout or a
+    connection dropped mid-request is also ``unreachable``, but the daemon may already be
+    speaking the text, and a retry would say it twice.
+    """
+    if e.code == "not_running":
+        return True
+    cause = e.__cause__
+    return e.code == "unreachable" and isinstance(
+        getattr(cause, "reason", cause), ConnectionRefusedError
+    )
+
+
 class VoiceBridge:
     """The tools' logic: each call forwards to the daemon and words the answer for Claude.
 
@@ -171,7 +186,7 @@ class VoiceBridge:
         try:
             return operation(self._client())
         except DaemonError as first:
-            if first.code not in _RESTARTABLE:
+            if not _never_arrived(first):
                 raise ToolError(explain(first)) from first
             _log.info("the voice daemon is not running (%s); starting it", first)
         try:

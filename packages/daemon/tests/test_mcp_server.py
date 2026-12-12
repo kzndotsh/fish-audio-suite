@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -287,13 +288,39 @@ def test_a_daemon_that_is_not_running_is_started_and_the_call_retried_once(tmp_p
     assert after.calls[0][0] == "speak"
 
 
+def _unreachable(cause: BaseException) -> DaemonError:
+    error = DaemonError("cannot reach the voice daemon", code="unreachable")
+    error.__cause__ = cause  # as ``raise ... from`` sets it
+    return error
+
+
 def test_a_daemon_that_died_leaves_a_stale_state_file_and_is_started_too(tmp_path: Path) -> None:
     started: list[dict[str, Any]] = []
-    dead = FakeClient({"listen": DaemonError("refused", code="unreachable")})
+    refused = urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    dead = FakeClient({"listen": _unreachable(refused)})
     after = FakeClient({"listen": {"text": "hi"}})
     bridge = _bridge(dead, tmp_path, started=started, after_start=after)
     assert bridge.listen(None) == "hi"
     assert len(started) == 1
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [TimeoutError("timed out"), ConnectionResetError(104, "reset"), None],
+    ids=["timeout", "reset", "no-cause"],
+)
+def test_a_request_that_may_have_arrived_is_not_sent_again(
+    tmp_path: Path, cause: BaseException | None
+) -> None:
+    # The daemon may be saying it already: a second request would say it twice.
+    started: list[dict[str, Any]] = []
+    error = DaemonError("x") if cause is None else _unreachable(cause)
+    client = FakeClient({"speak": error})
+    bridge = _bridge(client, tmp_path, started=started)
+    with pytest.raises(ToolError, match="could not be reached"):
+        bridge.speak("Hello")
+    assert started == []
+    assert len(client.calls) == 1
 
 
 def test_it_gives_up_after_one_start(tmp_path: Path) -> None:
