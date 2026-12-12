@@ -39,7 +39,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `POST` | `/v1/listen` | `session?`, `timeout_s?` | `{"text", "duration_s"}`, or `{"text": null}` for nothing heard. `{"text": null, "muted": true}` at once when muted |
 | `POST` | `/v1/converse` | `text`, `session?`, `listen?` (default true), `timeout_s?` | `{"speak": ..., "listen": ...}`. After a barge-in the listen starts from the speech that interrupted. `listen` is null when it was off, or the speech was stopped or failed |
 | `POST` | `/v1/stop` | | Ends the speech or listen in progress, and a toggle listen. An always-on loop stays armed |
-| `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, `listen` returns null at once, the always-on loop pauses. Speech is not affected |
+| `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, a toggle `arm` is disarmed, `listen` returns null at once, the always-on loop pauses. Speech is not affected |
 | `POST` | `/v1/voice` | `voice_id` | The voice in effect |
 | `POST` | `/v1/floor` | `session` | The floor holder |
 | `POST` | `/v1/arm`, `/v1/disarm` | `timeout_s?` (arm, toggle mode) | See below |
@@ -48,7 +48,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 
 **Floor.** Utterances heard in the background are addressed to the floor holder. The holder is the last session that claimed it with `/v1/floor`, or called `speak`, `listen` or `converse` with a `session`. A call without a `session` leaves it alone.
 
-**Listen modes** (`listen_mode` in the config). With `toggle` (default), `arm` starts one background listen (the press of a talk key) and publishes its utterance as an `utterance` event; a second `arm` while listening stops it (`toggled_off: true`), and arming while muted is a 409. With `always-on`, `arm` starts a loop that listens continuously, publishes every utterance, pauses while muted or while a `speak`, `listen` or `converse` runs, and ends on `disarm`. A foreground call takes the mic from a background listen at once.
+**Listen modes** (`listen_mode` in the config). With `toggle` (default), `arm` starts one background listen (the press of a talk key) and publishes its utterance as an `utterance` event; a second `arm` while listening stops it (`toggled_off: true`), muting ends it, and arming while muted is a 409. Its `timeout_s` counts time paused for a foreground call; `always-on` ignores `timeout_s`. With `always-on`, `arm` starts a loop that listens continuously, publishes every utterance, pauses while muted or while a `speak`, `listen` or `converse` runs, and ends on `disarm`. A foreground call takes the mic from a background listen at once.
 
 **Errors from Fish.** A `RecognitionError` is a 502 with `error: "recognition_failed"` and `fatal: false` (the network, a Fish outage: listen again). A refused API key is also a 502, with `error: "fish_key_rejected"` and `fatal: true`: fix the key first. 502 is used for both, so a 401 only ever means the daemon's own token. No audio device or PortAudio is a 503 `audio_unavailable`. In the background loop these arrive as `error` events; a fatal one ends the loop, and the always-on loop retries a `recognition_failed` after 1 s, doubling the wait up to 30 s while failures repeat.
 

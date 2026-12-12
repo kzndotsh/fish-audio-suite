@@ -158,6 +158,27 @@ def test_disarm_and_stop_end_a_toggle_listen(running: Running) -> None:
     assert running.client.status()["armed"] is False
 
 
+def test_muting_ends_a_toggle_listen(running: Running) -> None:
+    running.client.arm()
+    eventually(lambda: running.engine.state == "listening")
+    running.client.mute(True)
+    eventually(lambda: running.client.status()["armed"] is False)
+
+
+def test_a_toggle_timeout_runs_out_while_a_foreground_call_holds_the_mic(
+    running: Running,
+) -> None:
+    gate = threading.Event()
+    running.engine.hold_speech = gate
+    speaking = threading.Thread(target=running.client.speak, args=("long",), daemon=True)
+    speaking.start()
+    eventually(lambda: running.engine.state == "speaking")
+    running.client.arm(timeout_s=0.05)
+    eventually(lambda: running.client.status()["armed"] is False)
+    gate.set()
+    speaking.join(timeout=3)
+
+
 def test_arming_while_muted_is_refused(running: Running) -> None:
     running.client.mute(True)
     with pytest.raises(DaemonError) as raised:
@@ -297,6 +318,12 @@ def test_a_foreground_call_takes_the_mic_even_when_a_stop_misses_the_loop_listen
     disarmed.join(timeout=3)
     assert not disarmed.is_alive()
     assert always_on.client.status()["armed"] is False
+
+
+def test_an_always_on_loop_ignores_the_toggle_timeout(always_on: Running) -> None:
+    always_on.client.arm(timeout_s=0.01)
+    threading.Event().wait(0.1)
+    assert always_on.client.status()["armed"] is True
 
 
 def test_stop_leaves_the_always_on_loop_armed(always_on: Running) -> None:
