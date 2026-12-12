@@ -7,7 +7,6 @@ from kit_helpers import assert_linear_time
 
 from fish_audio_suite_kit import (
     DEFAULT_BACKCHANNELS,
-    DEFAULT_QUIT_PHRASES,
     AsrBody,
     AsrSegment,
     CleanTranscript,
@@ -18,7 +17,6 @@ from fish_audio_suite_kit import (
     is_backchannel,
     is_caption_watermark,
     is_filler,
-    is_quit_utterance,
     is_same_utterance,
     is_tts_junk,
     scrub_asr,
@@ -56,7 +54,6 @@ def test_a_curly_apostrophe_is_the_same_line() -> None:
     assert is_same_utterance("افتح الباب اليوم", "افتح الباب اليوم؟")
     assert is_same_utterance("hello there friend", "hello there friend،")
     assert is_same_utterance("hello there friend", "hello there friend।")
-    assert is_quit_utterance("bye؟")
     assert is_backchannel("yeah؟")
     assert not is_same_utterance("open the door", "open the other door")
     assert is_same_utterance("افتح الباب اليوم", "افتح البـاب اليوم")
@@ -74,9 +71,7 @@ def test_a_decomposed_accent_is_the_same_line() -> None:
 def test_invisible_characters_do_not_hide_a_repeat_or_a_quit() -> None:
     heard = scrub_asr("hello \u200bthere")
     assert is_same_utterance(heard, "hello there")
-    assert is_quit_utterance(scrub_asr("bye\u200b"))
     assert is_asr_hallucination(scrub_asr("Thanks for watching.\u200b"))
-    assert not is_quit_utterance(scrub_asr("hello there friend"))
 
 
 def test_s1_and_nospeech() -> None:
@@ -151,18 +146,6 @@ def test_backchannel() -> None:
     assert is_backchannel("嗯。")
     assert is_backchannel("嗯嗯")
     assert not is_backchannel("yeah can you repeat that")
-
-
-def test_quit_utterance() -> None:
-    assert is_quit_utterance("bye")
-    assert is_quit_utterance("Goodbye!")
-    assert is_quit_utterance("bye bye")
-    assert is_quit_utterance("Bye bye!")
-    assert is_quit_utterance("bye-bye")
-    assert is_quit_utterance("good-bye")
-    assert not is_quit_utterance("don't stop now")
-    assert not is_quit_utterance("please stop talking about the door")
-    assert not is_quit_utterance("I said bye to a friend")
 
 
 def test_watermark_punctuation_does_not_keep_the_phrase() -> None:
@@ -292,17 +275,6 @@ def test_the_tts_and_asr_gates_share_one_speech_floor(
 ) -> None:
     assert is_tts_junk(text) is tts_junk
     assert is_asr_hallucination(text) is asr_noise
-
-
-@pytest.mark.parametrize("word", ["stop", "please stop", "stop now", "Stop, please."])
-def test_stop_does_not_quit_the_session_by_default(word: str) -> None:
-    assert not is_quit_utterance(word)
-
-
-def test_quit_phrases_are_caller_supplied() -> None:
-    assert is_quit_utterance("Stop.", phrases={"stop"})
-    assert not is_quit_utterance("bye", phrases={"stop"})
-    assert "stop" not in DEFAULT_QUIT_PHRASES
 
 
 @pytest.mark.parametrize("answer", ["right", "Sure.", "sure"])

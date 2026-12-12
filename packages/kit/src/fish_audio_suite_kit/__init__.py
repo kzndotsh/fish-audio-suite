@@ -8,7 +8,6 @@ No HTTP client, no audio, no API key. Unofficial. Not affiliated with Fish Audio
 from fish_audio_suite_kit._version import read_version
 from fish_audio_suite_kit.asr.asr_text import (
     DEFAULT_BACKCHANNELS,
-    DEFAULT_QUIT_PHRASES,
     CleanTranscript,
     TranscriptSource,
     asr_language_hint,
@@ -18,7 +17,6 @@ from fish_audio_suite_kit.asr.asr_text import (
     is_backchannel,
     is_caption_watermark,
     is_filler,
-    is_quit_utterance,
     is_same_utterance,
     scrub_asr,
     without_watermark_segments,
@@ -135,7 +133,6 @@ __all__ = [
     "CLEAR_CUE",
     "DEFAULT_ASR_MODEL",
     "DEFAULT_BACKCHANNELS",
-    "DEFAULT_QUIT_PHRASES",
     "DEFAULT_SHORT_WORDS",
     "EMPHASIS_MARKS",
     "FISH_ASR_MODEL_IDS",
@@ -210,7 +207,6 @@ __all__ = [
     "is_filler",
     "is_header_safe",
     "is_insecure_fish_base",
-    "is_quit_utterance",
     "is_same_utterance",
     "is_tts_junk",
     "judge_turn",

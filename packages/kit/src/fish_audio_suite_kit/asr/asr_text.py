@@ -25,7 +25,6 @@ from fish_audio_suite_kit.types.payloads import AsrBody, AsrSegment
 
 __all__ = [
     "DEFAULT_BACKCHANNELS",
-    "DEFAULT_QUIT_PHRASES",
     "CleanTranscript",
     "TranscriptSource",
     "asr_language_hint",
@@ -35,7 +34,6 @@ __all__ = [
     "is_backchannel",
     "is_caption_watermark",
     "is_filler",
-    "is_quit_utterance",
     "is_same_utterance",
     "scrub_asr",
     "without_watermark_segments",
@@ -117,22 +115,6 @@ DEFAULT_BACKCHANNELS: Final = frozenset(
 # "huh": said alone it asks the speaker to repeat, so it is a turn. Said over a reply it
 # is still a backchannel.
 _FILLERS: Final = frozenset({"ah", "hmm", "mm", "uh", "um", "えっと", "呃", "唔", "啊", "어", "음"})
-
-# Whole utterance, after folding. These end the session, so they are explicit
-# goodbyes. "stop" is not here: people say it to interrupt speech. A caller can
-# pass its own set to is_quit_utterance.
-DEFAULT_QUIT_PHRASES: Final = frozenset(
-    {
-        "quit",
-        "exit",
-        "goodbye",
-        "good bye",
-        "good-bye",
-        "bye",
-        "bye bye",
-        "bye-bye",
-    }
-)
 
 # Whisper and caption-tool watermarks on silence. Empty and "..." are in here
 # because a folded blank transcript is the same shape.
@@ -705,26 +687,6 @@ def is_filler(text: str) -> bool:
     False
     """
     return _known_phrase(text, _FILLERS)
-
-
-def is_quit_utterance(text: str, *, phrases: Set[str] | None = None) -> bool:
-    """Return whether the utterance asks the loop to stop.
-
-    Parameters
-    ----------
-    text : str
-        Transcript such as ``bye`` or ``quit``.
-    phrases : AbstractSet of str or None, optional
-        Whole-utterance phrases that quit. Folded before matching. Default
-        ``DEFAULT_QUIT_PHRASES``.
-
-    Returns
-    -------
-    bool
-        True when the whole utterance is a quit phrase after case-folding.
-    """
-    known = DEFAULT_QUIT_PHRASES if phrases is None else _folded_phrases(phrases)
-    return _known_phrase(text, known)
 
 
 def is_same_utterance(text: str, previous: str) -> bool:

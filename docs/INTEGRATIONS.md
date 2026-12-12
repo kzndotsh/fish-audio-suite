@@ -392,7 +392,7 @@ while rest:
 | --- | --- |
 | Clean LLM output for any TTS | `scrub_tts`, `normalize_cues`, `strip_cue_tags`, `extract_quoted_speech`, `is_tts_junk` |
 | Cut streaming text into speakable pieces | `next_tts_cut`, `split_tts_piece`, `tts_hold_at`, `ends_sentence` |
-| Clean speech-to-text output | `scrub_asr`, `is_asr_hallucination`, `is_backchannel`, `is_quit_utterance` |
+| Clean speech-to-text output | `scrub_asr`, `is_asr_hallucination`, `is_backchannel`, `is_same_utterance` |
 | Subtitles | `CaptionCue`, `format_as_srt`, `format_as_vtt` |
 | Fish errors and retries | `parse_fish_error`, `FishHttpError` and subclasses, `should_retry_fish_status`, `retry_after_s` |
 | Tracing | `make_traceparent`, `ensure_trace_headers` |
