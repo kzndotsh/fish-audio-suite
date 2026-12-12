@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import secrets
 import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -181,17 +182,27 @@ def read_state(directory: Path) -> StateFile | None:
     StateFile or None
         None when the file is missing or is not a state file.
     """
+    return _parse(directory / STATE_FILENAME)
+
+
+def _parse(path: Path) -> StateFile | None:
     try:
-        raw: Any = json.loads((directory / STATE_FILENAME).read_text(encoding="utf-8"))
-        return StateFile(
+        raw: Any = json.loads(path.read_text(encoding="utf-8"))
+        state = StateFile(
             protocol=int(raw["protocol"]),
             port=int(raw["port"]),
             token=str(raw["token"]),
             pid=int(raw["pid"]),
             started_at=str(raw["started_at"]),
         )
-    except (OSError, ValueError, KeyError, TypeError):
+    # OverflowError: int() of an infinity, which json reads from 1e999.
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None
+    # The token goes into a header: one with spaces or control characters cannot be ours.
+    token = state.token
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        return None
+    return state
 
 
 def remove_state(directory: Path, *, pid: int | None = None, token: str | None = None) -> None:
@@ -207,10 +218,29 @@ def remove_state(directory: Path, *, pid: int | None = None, token: str | None =
     token : str or None, optional
         Delete only when the file holds this token, which tells two files apart even when
         a process id was reused.
+
+    Notes
+    -----
+    With a ``pid`` or ``token`` the file is first renamed aside, which is atomic, and only
+    the file that was taken is checked. One that turns out to be another daemon's is put
+    back, so a check and an unlink can never straddle a replacement.
     """
-    if pid is not None or token is not None:
-        current = read_state(directory)
-        if current is None or pid not in {None, current.pid} or token not in {None, current.token}:
+    final = directory / STATE_FILENAME
+    if pid is None and token is None:
+        with contextlib.suppress(OSError):
+            final.unlink()
+        return
+    claim = directory / f".{STATE_FILENAME}.{os.getpid()}.{secrets.token_hex(4)}.remove"
+    try:
+        final.rename(claim)
+    except OSError:
+        return
+    try:
+        current = _parse(claim)
+        if current is not None and pid in {None, current.pid} and token in {None, current.token}:
             return
-    with contextlib.suppress(OSError):
-        (directory / STATE_FILENAME).unlink()
+        # Not the one we meant: put it back, unless a newer file has taken its place.
+        with contextlib.suppress(OSError):
+            os.link(claim, final)
+    finally:
+        claim.unlink(missing_ok=True)

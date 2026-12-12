@@ -118,6 +118,26 @@ def test_a_symlinked_state_folder_fails_without_a_chmod_fix(home: Path) -> None:
     assert "--state-dir" in check.fix
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_the_chmod_fix_quotes_the_folder_for_the_shell(home: Path) -> None:
+    folder = home / "my state; x"
+    folder.mkdir()
+    folder.chmod(0o755)
+    assert _by_name(folder)["state folder"].fix == f"chmod 700 '{folder}'"
+    folder.chmod(0o700)
+
+
+def test_a_daemon_of_another_protocol_gets_a_restart_fix(home: Path) -> None:
+    from fish_audio_suite_daemon import StateFile
+    from fish_audio_suite_daemon.state import publish_state
+
+    publish_state(home / "state", StateFile(99, 1, "tok", 1, "x"))
+    check = _by_name(home / "state")["daemon"]
+    assert not check.ok
+    assert "protocol 99" in check.detail
+    assert "stop it with the fish-voice-daemon that started it" in check.fix
+
+
 def test_a_missing_state_folder_is_fine_it_will_be_created(home: Path) -> None:
     check = _by_name(home / "state")["state folder"]
     assert check.ok

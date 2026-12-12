@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import stat
 import sys
 import threading
@@ -153,6 +154,77 @@ def test_an_unreadable_state_file_reads_as_none(tmp_path: Path) -> None:
     (tmp_path / STATE_FILENAME).write_text('{"port": 1}')
     assert read_state(tmp_path) is None
     assert read_state(tmp_path / "missing") is None
+
+
+@pytest.mark.parametrize(
+    "token",
+    ["", "two words", "bad\r\nX-Injected: 1", "caf\u00e9"],
+)
+def test_a_state_file_whose_token_cannot_be_a_header_reads_as_none(
+    tmp_path: Path, token: str
+) -> None:
+    raw = {"protocol": 1, "port": 1, "token": token, "pid": 1, "started_at": "x"}
+    (tmp_path / STATE_FILENAME).write_text(json.dumps(raw))
+    assert read_state(tmp_path) is None
+
+
+def test_an_infinite_number_in_the_state_file_reads_as_none(tmp_path: Path) -> None:
+    text = '{"protocol": 1, "port": 1e999, "token": "t", "pid": 1, "started_at": "x"}'
+    (tmp_path / STATE_FILENAME).write_text(text)
+    assert read_state(tmp_path) is None
+
+
+def test_remove_state_puts_back_a_file_that_was_replaced_before_it_was_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fish_audio_suite_daemon import state as state_module
+
+    rival = StateFile(1, 4343, "rival-token", 2, "x")
+    publish_state(tmp_path, rival)  # replaced the stale pid-1 file before the rename
+    remove_state(tmp_path, pid=1, token="tok")
+    assert read_state(tmp_path) == rival
+    assert [p.name for p in tmp_path.iterdir()] == [STATE_FILENAME]
+
+    # And when yet another file lands while it is aside, that one stays.
+    newer = StateFile(1, 4444, "newer-token", 3, "x")
+    parse = state_module._parse  # pyright: ignore[reportPrivateUsage]
+
+    def parse_then_a_newer_daemon_publishes(path: Path) -> StateFile | None:
+        found = parse(path)
+        publish_state(tmp_path, newer)
+        return found
+
+    monkeypatch.setattr(state_module, "_parse", parse_then_a_newer_daemon_publishes)
+    remove_state(tmp_path, pid=1)
+    monkeypatch.undo()
+    assert read_state(tmp_path) == newer
+    assert [p.name for p in tmp_path.iterdir()] == [STATE_FILENAME]
+
+
+def test_a_stale_file_of_another_protocol_is_replaced(tmp_path: Path, socket_enabled: None) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = int(probe.getsockname()[1])
+    publish_state(tmp_path, StateFile(99, port, "old", 1, "x"))  # nothing listens there
+    assert find_running(tmp_path) is None
+    daemon = Daemon(FakeEngine(), DaemonConfig(), tmp_path)
+    try:
+        assert read_state(tmp_path) != daemon.start()
+        assert read_state(tmp_path) == daemon.state
+    finally:
+        daemon.close()
+
+
+def test_close_leaves_a_file_with_its_pid_but_another_token(
+    tmp_path: Path, socket_enabled: None
+) -> None:
+    daemon = Daemon(FakeEngine(), DaemonConfig(), tmp_path)
+    mine = daemon.start()
+    successor = StateFile(1, 4343, "successor", mine.pid, "x")  # same process, a new daemon
+    remove_state(tmp_path)
+    publish_state(tmp_path, successor)
+    daemon.close()
+    assert read_state(tmp_path) == successor
 
 
 def test_a_daemon_that_answers_with_another_token_still_counts_as_running(

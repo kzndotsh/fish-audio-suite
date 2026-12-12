@@ -22,7 +22,13 @@ from fish_audio_suite_daemon.config import (
 from fish_audio_suite_daemon.doctor import run_checks
 from fish_audio_suite_daemon.protocol import LISTEN_MODES
 from fish_audio_suite_daemon.runner import find_running, serve
-from fish_audio_suite_daemon.state import ensure_private_dir, read_state, remove_state
+from fish_audio_suite_daemon.state import (
+    StateFolderError,
+    ensure_private_dir,
+    folder_problem,
+    read_state,
+    remove_state,
+)
 
 __all__ = ["main"]
 
@@ -67,11 +73,12 @@ def _config(args: argparse.Namespace) -> DaemonConfig:
     return config
 
 
-def _flags(args: argparse.Namespace) -> list[str]:
+def _serve_flags(args: argparse.Namespace) -> list[str]:
+    """Build the arguments of the ``serve`` that ``start`` spawns."""
     flags: list[str] = []
     if args.state_dir:
         flags += ["--state-dir", str(args.state_dir)]
-    flags.append(args.command)
+    flags.append("serve")
     if args.listen_mode:
         flags += ["--listen-mode", args.listen_mode]
     if args.idle_exit is not None:
@@ -80,14 +87,14 @@ def _flags(args: argparse.Namespace) -> list[str]:
 
 
 def _start(args: argparse.Namespace, directory: Path) -> int:
+    # First, so a folder someone else owns or links is refused before its file is trusted.
+    ensure_private_dir(directory)
     running = find_running(directory)
     if running is not None:
         print(f"already running on port {running.port} (pid {running.pid})")
         return 0
-    ensure_private_dir(directory)
     log = directory / "daemon.log"
-    command = [sys.executable, "-m", "fish_audio_suite_daemon", *_flags(args)]
-    command[command.index("start")] = "serve"
+    command = [sys.executable, "-m", "fish_audio_suite_daemon", *_serve_flags(args)]
     detach: dict[str, object] = {"start_new_session": True}
     if sys.platform == "win32":
         detach = {"creationflags": getattr(subprocess, "DETACHED_PROCESS", 0) | 0x200}
@@ -114,6 +121,9 @@ def _start(args: argparse.Namespace, directory: Path) -> int:
 
 
 def _stop(directory: Path) -> int:
+    problem = folder_problem(directory)
+    if problem is not None:  # another user could have written the file: trust no port in it
+        raise StateFolderError(f"refusing the state folder: {problem}")
     state = read_state(directory)
     if state is None:
         print("not running")

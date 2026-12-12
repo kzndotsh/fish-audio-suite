@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import runpy
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -20,6 +21,13 @@ from fish_audio_suite_daemon.cli import main
 from fish_audio_suite_daemon.config import DaemonConfig
 from fish_audio_suite_daemon.state import STATE_FILENAME, read_state
 from fish_audio_suite_voice import SpeakResult
+
+
+def _free_port() -> int:
+    """A loopback port nothing listens on: bound by the OS, then released."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
 
 
 def _run(running: Running | Path, *args: str) -> int:
@@ -114,7 +122,7 @@ def test_stop_removes_a_stale_state_file(
     from fish_audio_suite_daemon import StateFile
     from fish_audio_suite_daemon.state import publish_state
 
-    publish_state(tmp_path, StateFile(1, 9, "t", 1, "x"))
+    publish_state(tmp_path, StateFile(1, _free_port(), "t", 1, "x"))
     assert _run(tmp_path, "stop") == 0
     assert "stale" in capsys.readouterr().out
     assert not (tmp_path / STATE_FILENAME).exists()
@@ -196,7 +204,10 @@ def test_start_spawns_a_detached_serve_and_prints_the_port(
         "--idle-exit",
         "30.0",
     ]
-    assert kwargs["start_new_session"] is True
+    if sys.platform == "win32":
+        assert kwargs["creationflags"] & 0x200  # CREATE_NEW_PROCESS_GROUP
+    else:
+        assert kwargs["start_new_session"] is True
     assert kwargs["stdin"] is subprocess.DEVNULL
     assert f"started on port {started[0].port}" in capsys.readouterr().out
     assert (directory / "daemon.log").exists()
@@ -281,3 +292,60 @@ def test_python_dash_m_runs_the_command(
         runpy.run_module("fish_audio_suite_daemon", run_name="__main__")
     assert raised.value.code == 0
     assert "idle" in capsys.readouterr().out
+
+
+def test_a_state_folder_named_start_is_passed_to_serve_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    commands: list[list[str]] = []
+
+    def popen(command: list[str], **_kwargs: Any) -> FakeProcess:
+        commands.append(command)
+        return FakeProcess(3)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.chdir(tmp_path)
+    assert main(["--state-dir", "start", "start"]) == 1
+    assert commands[0][3:] == ["--state-dir", "start", "serve"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_stop_refuses_a_state_folder_others_can_open(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], socket_enabled: None
+) -> None:
+    from fish_audio_suite_daemon import StateFile
+    from fish_audio_suite_daemon.state import publish_state
+
+    publish_state(tmp_path / "s", StateFile(1, _free_port(), "t", 1, "x"))
+    (tmp_path / "s").chmod(0o777)
+    assert main(["--state-dir", str(tmp_path / "s"), "stop"]) == 1
+    assert "refusing the state folder" in capsys.readouterr().err
+    assert (tmp_path / "s" / STATE_FILENAME).exists()  # left alone
+    (tmp_path / "s").chmod(0o700)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_start_refuses_a_symlinked_state_folder_before_reading_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "real").mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    monkeypatch.setattr(cli, "find_running", lambda _d: pytest.fail("read the state file"))
+    assert main(["--state-dir", str(tmp_path / "link"), "start"]) == 1
+    assert "symbolic link" in capsys.readouterr().err
+
+
+def test_serve_releases_the_engine_when_the_state_file_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, socket_enabled: None
+) -> None:
+    engine = FakeEngine()
+    monkeypatch.setattr(runner, "VoiceEngine", lambda _config: engine)
+    monkeypatch.setattr(runner, "voice_config", lambda _config: None)
+
+    def refuse(_directory: Path, _state: object) -> Path:
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(runner, "publish_state", refuse)
+    with pytest.raises(PermissionError):
+        runner.serve(DaemonConfig(), tmp_path / "state")
+    assert engine.closed
