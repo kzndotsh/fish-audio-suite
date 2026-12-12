@@ -7,10 +7,12 @@ import contextlib
 import json
 import logging
 import sys
+import threading
 import time
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import TextIO, cast
 
 from fish_audio_suite_daemon import user_service
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError
@@ -38,6 +40,9 @@ __all__ = ["main"]
 
 _STOP_WAIT_S = 10.0
 _HOOK_TIMEOUT_S = 0.3
+_HOOK_STDIN_S = 1.0
+"""How long ``hush --hook-stdin`` waits for the hook's JSON before it hushes everything."""
+_HOOK_STDIN_BYTES = 1 << 20
 """The connect and reply timeout of ``play`` and ``hush``, which hooks run."""
 _NOTHING_HEARD = 3
 
@@ -71,6 +76,12 @@ def _parser() -> argparse.ArgumentParser:
     hush.add_argument(
         "--session",
         help="stop only this Claude Code session's calls (default or blank: everything)",
+    )
+    hush.add_argument(
+        "--hook-stdin",
+        action="store_true",
+        help="read the session from a Claude Code hook's JSON on stdin (session_id); "
+        "everything when it has none",
     )
     play = sub.add_parser("play", help="play an earcon through the daemon, silently if none runs")
     play.add_argument("sound", choices=sorted(EARCONS))
@@ -174,6 +185,38 @@ def _stop(directory: Path) -> int:
     return 1
 
 
+def _hook_session(stream: TextIO | None) -> str | None:
+    """Return ``session_id`` from a hook's JSON input, or None for anything else.
+
+    The read runs on a daemon thread with a deadline, so a hook whose stdin never closes still
+    hushes (everything) at once. Input that is not JSON, too long, or has no usable
+    ``session_id`` is None too: a hook must never fail.
+    """
+    box: list[bytes] = []
+
+    def read() -> None:
+        if stream is None:  # no stdin at all
+            return
+        with contextlib.suppress(Exception):
+            box.append(stream.buffer.read(_HOOK_STDIN_BYTES + 1))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(_HOOK_STDIN_S)
+    if not box or len(box[0]) > _HOOK_STDIN_BYTES:
+        return None
+    try:
+        event: object = json.loads(box[0])
+    except ValueError:
+        return None
+    if not isinstance(event, dict):
+        return None
+    found: object = cast("dict[str, object]", event).get("session_id")
+    if not isinstance(found, str):
+        return None
+    return found.strip() or None
+
+
 def _hook(directory: Path, command: str, sound: str | None, session: str | None = None) -> int:
     """Run ``hush`` or ``play`` for a hook: quick, silent, and 0 whatever happens."""
     try:
@@ -253,6 +296,8 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
         return serve(_config(args), directory)
     if command in ("hush", "play"):
         session = (getattr(args, "session", None) or "").strip() or None  # blank: everything
+        if session is None and getattr(args, "hook_stdin", False):
+            session = _hook_session(sys.stdin)
         return _hook(directory, command, getattr(args, "sound", None), session)
     if command == "start":
         return _start(args, directory)

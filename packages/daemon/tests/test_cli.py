@@ -504,3 +504,65 @@ def test_hush_with_a_blank_session_stops_everything(running: Running) -> None:
 def test_hush_with_no_daemon_exits_0(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--state-dir", str(tmp_path / "nothing"), "hush"]) == 0
     assert capsys.readouterr() == ("", "")
+
+
+class _Stdin:
+    """Stands in for ``sys.stdin``: bytes on ``buffer``, or a read that never returns."""
+
+    def __init__(self, data: bytes | None) -> None:
+        self.buffer = self
+        self._data = data
+        self._never = threading.Event()
+
+    def read(self, size: int = -1) -> bytes:
+        if self._data is None:
+            self._never.wait(30)  # a hook whose stdin never closes
+            return b""
+        return self._data[:size] if size >= 0 else self._data
+
+
+def test_hush_from_a_hook_stops_the_session_named_in_its_input(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running.client.claim_floor("a")
+    running.client.arm()
+    event = {"hook_event_name": "Interrupt", "session_id": "b", "parent_session_id": "a"}
+    monkeypatch.setattr(sys, "stdin", _Stdin(json.dumps(event).encode()))
+    assert _run(running, "hush", "--hook-stdin") == 0
+    assert running.client.status()["armed"] is True  # only b was hushed, and a holds the floor
+    assert running.engine.stops == 0
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"not json", b"[1]", b'{"session_id": 7}', b'{"session_id": "  "}', b"\xff\xfe"],
+)
+def test_hush_from_a_hook_without_a_session_hushes_everything(
+    running: Running, monkeypatch: pytest.MonkeyPatch, data: bytes
+) -> None:
+    running.client.arm()
+    monkeypatch.setattr(sys, "stdin", _Stdin(data))
+    assert _run(running, "hush", "--hook-stdin") == 0
+    assert running.engine.stops >= 1
+    assert running.client.status()["armed"] is False
+
+
+def test_hush_from_a_hook_whose_stdin_never_closes_still_hushes_soon(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "_HOOK_STDIN_S", 0.05)
+    monkeypatch.setattr(sys, "stdin", _Stdin(None))
+    started = time.monotonic()
+    assert _run(running, "hush", "--hook-stdin") == 0
+    assert time.monotonic() - started < 2
+    assert running.engine.stops >= 1
+
+
+def test_hush_from_a_hook_with_no_stdin_or_too_much_hushes_everything(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "stdin", None)
+    assert _run(running, "hush", "--hook-stdin") == 0
+    monkeypatch.setattr(cli, "_HOOK_STDIN_BYTES", 8)
+    monkeypatch.setattr(sys, "stdin", _Stdin(b'{"session_id": "b"}'))
+    assert cli._hook_session(sys.stdin) is None  # pyright: ignore[reportPrivateUsage]
