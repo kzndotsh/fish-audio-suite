@@ -693,7 +693,7 @@ class FishRealtimeSession:
     async def _reuse(self) -> None:
         """Tell an open connection the new lines, or close it when it cannot be reused."""
         if self._clock() - self._opened_at >= _MAX_AGE_S:
-            await self._drop("it is near Fish's hour limit")
+            await self._drop("it is near Fish's three-hour session limit")
             return
         if self._seen > self._committed:
             # Audio sent after the last turn ended opened another, which nobody reads.
