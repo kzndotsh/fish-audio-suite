@@ -1,0 +1,308 @@
+"""The headless engine: listen, speak, barge-in carry-over and stop, with fakes at every edge."""
+
+from __future__ import annotations
+
+import io
+import threading
+import wave
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from session_fakes import make_config
+from voice_fakes import FakeGate, ScriptedMic, make_result
+
+from fish_audio_suite_voice import SpeakResult, Utterance, VoiceEngine
+from fish_audio_suite_voice import engine as engine_module
+from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, Transcript
+from fish_audio_suite_voice.session.events import EVENTS, Dropped, Event, Heard, Listening
+from fish_audio_suite_voice.session.state import session_speaker
+from fish_audio_suite_voice.tts.speaker import FishSpeaker
+from fish_audio_suite_voice.tts.websocket import TtsResult
+
+
+def _wav(seconds: float = 1.0) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(16_000)
+        out.writeframes(b"\0\0" * int(16_000 * seconds))
+    return buffer.getvalue()
+
+
+class Recorder:
+    """Stands in for ``record_utterance``: returns a clip and notes how it was asked."""
+
+    def __init__(self, clip: bytes | None = None) -> None:
+        self.clip = clip
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, mic: object, stop: threading.Event, **kwargs: Any) -> bytes | None:
+        del mic
+        self.calls.append({"stop": stop, **kwargs})
+        return self.clip
+
+
+def _engine(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    clip: bytes | None = None,
+    heard: Transcript | NoTurn | None = None,
+    gate: FakeGate | None = None,
+) -> tuple[VoiceEngine, Recorder, FishSpeaker]:
+    recorder = Recorder(clip)
+    monkeypatch.setattr(engine_module, "record_utterance", recorder)
+    monkeypatch.setattr(engine_module, "BargeGate", lambda **_kw: gate or FakeGate())
+    config = make_config()
+    speaker = session_speaker(config)
+    engine = VoiceEngine(
+        config,
+        mic=ScriptedMic(),
+        speaker=speaker,
+        transcriber=lambda _wav, _cancel: heard or NoTurn("noise"),
+    )
+    return engine, recorder, speaker
+
+
+def _events() -> tuple[list[Event], Any]:
+    seen: list[Event] = []
+    return seen, EVENTS.subscribe(seen.append)
+
+
+def _speak_with(
+    monkeypatch: pytest.MonkeyPatch, speaker: FishSpeaker, result: TtsResult, log: list[Any]
+) -> None:
+    def speak(text: Any, sink: Any, **kwargs: Any) -> TtsResult:
+        del sink
+        log.append(text if isinstance(text, str) else "".join(text))
+        log.append(kwargs["cancel"])
+        return result
+
+    monkeypatch.setattr(speaker, "speak_shaped", speak)
+    monkeypatch.setattr(speaker, "speak_stream", speak)
+
+
+def test_listen_returns_the_utterance_with_its_timing(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, recorder, _ = _engine(
+        monkeypatch, clip=_wav(1.5), heard=Transcript("hello there", asr_ms=120.0)
+    )
+    seen, off = _events()
+    with engine:
+        said = engine.listen()
+    off()
+    assert said == Utterance("hello there", duration_s=1.5, asr_ms=120.0)
+    assert recorder.calls[0]["give_up_frames"] is None
+    assert [type(e) for e in seen] == [Listening, Heard]
+    assert engine.state == "idle"
+
+
+def test_listen_timeout_becomes_frames_and_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, recorder, _ = _engine(monkeypatch, clip=None)
+    assert engine.listen(timeout_s=1.0) is None
+    assert recorder.calls[0]["give_up_frames"] == 34  # ceil(1000 / 30)
+    with pytest.raises(ValueError, match="timeout_s"):
+        engine.listen(timeout_s=-1)
+
+
+@pytest.mark.parametrize("words", ["thanks for watching", "um"])
+def test_listen_drops_junk_and_says_why(monkeypatch: pytest.MonkeyPatch, words: str) -> None:
+    engine, _, _ = _engine(monkeypatch, clip=_wav(), heard=Transcript(words))
+    seen, off = _events()
+    assert engine.listen() is None
+    off()
+    assert any(isinstance(e, Dropped) for e in seen)
+
+
+def test_listen_gives_none_when_recognition_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, _ = _engine(monkeypatch, clip=_wav(), heard=NoTurn("again"))
+    assert engine.listen() is None
+
+
+def test_speak_whole_text_completes(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    log: list[Any] = []
+    _speak_with(
+        monkeypatch, speaker, make_result("Hello world.", bytes_played=9, got_audio=True), log
+    )
+    result = engine.speak("Hello world.")
+    assert result == SpeakResult(completed=True, heard="Hello world.")
+    assert log[0] == "Hello world."
+    assert engine.state == "idle"
+
+
+def test_speak_skips_junk(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    log: list[Any] = []
+    _speak_with(monkeypatch, speaker, make_result(), log)
+    assert engine.speak("...") == SpeakResult(completed=True, heard="")
+    assert log == []
+
+
+def test_speak_reports_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    _speak_with(monkeypatch, speaker, make_result(error_message="socket dropped"), [])
+    result = engine.speak("Hi there")
+    assert not result.completed
+    assert result.error == "socket dropped"
+
+
+def test_speak_joins_a_stream_of_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    log: list[Any] = []
+
+    def speak_stream(deltas: Any, sink: Any, **kwargs: Any) -> TtsResult:
+        del sink
+        import asyncio
+
+        async def drain() -> str:
+            return "".join([piece async for piece in deltas])
+
+        log.append(asyncio.run(drain()))
+        log.append(kwargs["cancel"])
+        return make_result("One two three.", bytes_played=1, got_audio=True)
+
+    monkeypatch.setattr(speaker, "speak_stream", speak_stream)
+
+    def chunks() -> Iterator[str]:
+        yield from ("One ", "two ", "three.")
+
+    result = engine.speak(chunks())
+    assert log[0] == "One two three."
+    assert result.completed
+    assert result.heard == "One two three."
+
+
+def test_a_barge_in_returns_what_was_heard_and_the_next_listen_starts_from_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = b"\x01\x00" * 480
+    gate = FakeGate(clip, resume_at=77)
+    engine, recorder, speaker = _engine(
+        monkeypatch, clip=_wav(), heard=Transcript("wait, stop"), gate=gate
+    )
+    _speak_with(
+        monkeypatch,
+        speaker,
+        make_result("[calm] First part of", bytes_played=5, got_audio=True, cancelled=True),
+        [],
+    )
+    spoken = engine.speak("First part of a long reply.")
+    assert not spoken.completed
+    assert spoken.interrupted_by == "barge_in"
+    assert spoken.heard == "First part of"
+    assert isinstance(spoken.interruption, BargeIn)
+    assert spoken.interruption.pcm == clip
+    assert spoken.interruption.since == 77
+    said = engine.listen(timeout_s=5)
+    assert said is not None
+    assert said.over_reply
+    assert recorder.calls[0]["carried"] == spoken.interruption
+    assert recorder.calls[0]["give_up_frames"] is None  # speech is already under way
+    engine.listen()
+    assert recorder.calls[1]["carried"] is None  # taken once
+
+
+def test_speak_without_barge_in_builds_no_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+
+    def no_gate(**_kw: Any) -> FakeGate:
+        raise AssertionError("barge_in=False must not watch the mic")
+
+    monkeypatch.setattr(engine_module, "BargeGate", no_gate)
+    _speak_with(monkeypatch, speaker, make_result("Hi there", bytes_played=1, got_audio=True), [])
+    assert engine.speak("Hi there", barge_in=False).completed
+
+
+def test_stop_from_another_thread_ends_a_speak(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, speaker = _engine(monkeypatch)
+    started = threading.Event()
+
+    def speak(text: str, sink: Any, **kwargs: Any) -> TtsResult:
+        del text, sink
+        started.set()
+        assert kwargs["cancel"].wait(timeout=5), "stop() never reached the turn"
+        return make_result("Hel", bytes_played=1, got_audio=True, cancelled=True)
+
+    monkeypatch.setattr(speaker, "speak_shaped", speak)
+    results: list[SpeakResult] = []
+    worker = threading.Thread(target=lambda: results.append(engine.speak("Hello there")))
+    worker.start()
+    assert started.wait(timeout=5)
+    assert engine.state == "speaking"
+    engine.stop()  # does not wait for the engine's lock
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert results[0].interrupted_by == "stop"
+    assert results[0].heard == "Hel"
+    assert engine.state == "idle"
+
+
+def test_stop_from_another_thread_ends_a_listen(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, _ = _engine(monkeypatch)
+    waiting = threading.Event()
+
+    def record(mic: object, stop: threading.Event, **_kw: Any) -> bytes | None:
+        del mic
+        waiting.set()
+        stop.wait(timeout=5)
+        return _wav()
+
+    monkeypatch.setattr(engine_module, "record_utterance", record)
+    results: list[Utterance | None] = []
+    worker = threading.Thread(target=lambda: results.append(engine.listen()))
+    worker.start()
+    assert waiting.wait(timeout=5)
+    assert engine.state == "listening"
+    engine.stop()
+    worker.join(timeout=5)
+    assert results == [None]
+
+
+def test_voice_and_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, _, _ = _engine(monkeypatch)
+    assert engine.voice_id == "voice"
+    engine.set_voice(" other ")
+    assert engine.voice_id == "other"
+    with pytest.raises(ValueError, match="voice_id"):
+        engine.set_voice(" ")
+    engine.close()
+    engine.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.listen()
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.speak("hi")
+
+
+def test_the_fish_transcriber_runs_on_its_own_loop_and_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake(wav: bytes, config: object, **kwargs: Any) -> Transcript:
+        del config, kwargs
+        return Transcript(f"{len(wav)} bytes")
+
+    monkeypatch.setattr(engine_module, "transcribe_clip", fake)
+    fish = engine_module.FishTranscriber(make_config())
+    assert fish(b"abc", threading.Event()) == Transcript("3 bytes")
+    fish.close()
+    fish.close()
+    assert fish(b"ab", threading.Event()) == Transcript("2 bytes")  # reopens on demand
+    fish.close()
+
+
+def test_the_fish_transcriber_stops_waiting_once_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+
+    async def slow(wav: bytes, config: object, **kwargs: Any) -> Transcript:
+        del wav, config, kwargs
+        while not release.is_set():
+            await engine_module.asyncio.sleep(0.01)
+        return Transcript("late")
+
+    monkeypatch.setattr(engine_module, "transcribe_clip", slow)
+    fish = engine_module.FishTranscriber(make_config())
+    cancel = threading.Event()
+    cancel.set()
+    assert fish(b"abc", cancel) == NoTurn("stopped")
+    release.set()
+    fish.close()
