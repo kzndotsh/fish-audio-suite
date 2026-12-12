@@ -445,6 +445,7 @@ t('talk arms the microphone, and stops speech first when Claude is speaking', as
   await w.clock.advance(250)
   await $.command.run({ command: 'fish', args: 'talk' })
   expect(w.paths('/v1/stop')).toHaveLength(1)
+  expect(w.paths('/v1/stop')[0].body).toEqual({ session: SESSION }) // only this session's speech
   expect(w.paths('/v1/arm')).toHaveLength(2)
 })
 

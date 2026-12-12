@@ -276,7 +276,7 @@ async function toggleTalk($) {
     return
   }
   // Pressing the key while Claude speaks cuts the speech off first, then opens the mic.
-  if (S.voiceState === 'speaking') await postQuiet($, '/v1/stop', {})
+  if (S.voiceState === 'speaking') await postQuiet($, '/v1/stop', stopBody())
   const reply = await postQuiet($, '/v1/arm', {})
   if (reply === null) return
   if (!reply.ok) $.ui.toast(String(reply.json?.message ?? 'The daemon refused to listen'))
@@ -286,10 +286,16 @@ async function toggleTalk($) {
   }
 }
 
+// Stop this session's speech and listening, and nobody else's: another session may have speech
+// queued. Without a session id yet there is nothing of ours to name, so everything stops.
+function stopBody() {
+  return S.sessionId === null ? {} : { session: S.sessionId }
+}
+
 async function stopVoice($) {
   S.hushedTurn = S.turnId
   S.partial = ''
-  await postQuiet($, '/v1/stop', {})
+  await postQuiet($, '/v1/stop', stopBody())
   show($)
 }
 
@@ -494,7 +500,7 @@ async function runFish($, args) {
     case 'off':
       S.enabled = false
       S.online = false
-      await postQuiet($, '/v1/stop', {})
+      await postQuiet($, '/v1/stop', stopBody())
       await postQuiet($, '/v1/disarm', {})
       await postQuiet($, '/v1/mod', { session: S.sessionId, attached: false })
       S.daemon = null

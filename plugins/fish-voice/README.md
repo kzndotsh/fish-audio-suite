@@ -68,7 +68,8 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
   line shows nothing while voice is idle.
 - **Keys** (terminal only, key presses only): `meta+h` opens the microphone and a second press
   closes it (it cuts off Claude's speech first when it is speaking); `meta+k` stops the speech and
-  keeps Claude quiet for the rest of the turn. Both are settings. There is no hold to talk:
+  keeps Claude quiet for the rest of the turn (only this session's speech: another session's
+  queued speech goes on, and so it does for `/fish stop` and for talking over Claude). Both are settings. There is no hold to talk:
   Claude Code's key events carry no release. The built-in `/voice` dictation holds Space and does
   not clash.
 - **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
