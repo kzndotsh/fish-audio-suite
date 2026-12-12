@@ -110,7 +110,7 @@ Each file is named with the run's timestamp, the voice id and the model, so a ru
 clips sort together:
 
 ```text
-tmp/20261004-123456_0123456789abcdef0123456789abcdef_s2.1-pro.wav
+tmp/20261004-123456_0123456789abcdef0123456789abcdef_s3-pro.wav
 ```
 
 It calls the live Fish API and spends credits, a few hundredths of a cent for a short line.
@@ -120,7 +120,7 @@ It calls the live Fish API and spends credits, a few hundredths of a cent for a 
 | Setting | Meaning |
 | --- | --- |
 | `VOICES` | Fish voice ids. A `# note` after an id is just for you. Empty uses `FISH_VOICE_ID` from `.env` |
-| `TTS_MODELS` | Fish TTS models to try with each voice (default `s2.1-pro`) |
+| `TTS_MODELS` | Fish TTS models to try with each voice (default `s3-pro`, the suite's default) |
 | `TEXT` | What to say. Fish `[cue]` tags work in it |
 | `OUT_DIR` | Where clips go, from the repository root (default `tmp`) |
 
