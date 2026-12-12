@@ -47,6 +47,10 @@ class EnginePort(Protocol):
         """Speak ``text`` and wait until it is over."""
         ...
 
+    def play(self, pcm: bytes, *, sample_rate: int, wait_s: float = ...) -> bool:
+        """Play a short mono 16-bit PCM sound; False when it was dropped or cut off."""
+        ...
+
     def stop(self) -> None:
         """End the speech or the listen in progress."""
         ...

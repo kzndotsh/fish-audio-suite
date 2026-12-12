@@ -335,7 +335,7 @@ layers = [
     "server : client",
     "service",
     "hub : engine_port : config : state",
-    "protocol : _version",
+    "protocol : _version : earcons",
 ]
 
 [[tool.importlinter.contracts]]

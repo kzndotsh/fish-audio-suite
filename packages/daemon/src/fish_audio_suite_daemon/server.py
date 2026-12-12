@@ -89,6 +89,7 @@ ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("POST", "/v1/speak"): _speak,
     ("POST", "/v1/listen"): _listen,
     ("POST", "/v1/converse"): _converse,
+    ("POST", "/v1/play"): lambda s, b: (202, s.play(_text(b, "sound"))),
     ("POST", "/v1/stop"): lambda s, _b: (200, s.stop()),
     ("POST", "/v1/mute"): _mute,
     ("POST", "/v1/voice"): lambda s, b: (200, s.set_voice(_text(b, "voice_id"))),
