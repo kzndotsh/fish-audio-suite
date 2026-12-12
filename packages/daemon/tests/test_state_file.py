@@ -140,7 +140,7 @@ def test_start_never_removes_the_file_of_a_daemon_that_started_meanwhile(
         publish_state(tmp_path, rival)
         return False
 
-    monkeypatch.setattr("fish_audio_suite_daemon.runner._answers", stale_but_a_rival_publishes)
+    monkeypatch.setattr("fish_audio_suite_daemon.runner.answers", stale_but_a_rival_publishes)
     daemon = Daemon(FakeEngine(), DaemonConfig(), tmp_path)
     with pytest.raises(AlreadyRunningError):
         daemon.start()

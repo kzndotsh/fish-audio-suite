@@ -9,17 +9,19 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from daemon_helpers import FakeEngine, Running, said
+from daemon_helpers import FakeEngine, Running, eventually, said
 
-from fish_audio_suite_daemon import cli, runner
+from fish_audio_suite_daemon import cli, launch, runner
 from fish_audio_suite_daemon.cli import main
 from fish_audio_suite_daemon.config import DaemonConfig
-from fish_audio_suite_daemon.state import STATE_FILENAME, read_state
+from fish_audio_suite_daemon.state import STATE_FILENAME, publish_state, read_state
 from fish_audio_suite_voice import SpeakResult
 
 
@@ -233,7 +235,7 @@ def test_start_gives_up_after_its_wait(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeProcess(None))
-    monkeypatch.setattr(cli, "_START_WAIT_S", 0.05)
+    monkeypatch.setattr(launch, "START_WAIT_S", 0.05)
     assert main(["--state-dir", str(tmp_path / "s"), "start"]) == 1
     assert "did not start" in capsys.readouterr().err
 
@@ -248,8 +250,6 @@ def test_serve_runs_until_asked_to_shut_down(
     directory = tmp_path / "state"
 
     def stop_when_up() -> None:
-        from daemon_helpers import eventually
-
         from fish_audio_suite_daemon import DaemonClient
 
         state = eventually(lambda: read_state(directory))
@@ -330,7 +330,7 @@ def test_start_refuses_a_symlinked_state_folder_before_reading_it(
 ) -> None:
     (tmp_path / "real").mkdir(mode=0o700)
     (tmp_path / "link").symlink_to(tmp_path / "real")
-    monkeypatch.setattr(cli, "find_running", lambda _d: pytest.fail("read the state file"))
+    monkeypatch.setattr(launch, "find_running", lambda _d: pytest.fail("read the state file"))
     assert main(["--state-dir", str(tmp_path / "link"), "start"]) == 1
     assert "symbolic link" in capsys.readouterr().err
 
@@ -349,3 +349,62 @@ def test_serve_releases_the_engine_when_the_state_file_cannot_be_written(
     with pytest.raises(PermissionError):
         runner.serve(DaemonConfig(), tmp_path / "state")
     assert engine.closed
+
+
+# -- hook commands: play and hush ----------------------------------------------------------
+
+
+def test_play_asks_the_daemon_for_the_sound(
+    running: Running, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(running, "play", "attention") == 0
+    eventually(lambda: running.engine.played)
+    assert capsys.readouterr() == ("", "")
+
+
+def test_play_with_no_daemon_exits_0_quickly_and_silently(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    started = time.monotonic()
+    assert main(["--state-dir", str(tmp_path / "nothing"), "play", "done"]) == 0
+    assert time.monotonic() - started < 0.3
+    assert capsys.readouterr() == ("", "")
+
+
+def test_play_with_a_stale_state_file_exits_0(
+    make_daemon: Callable[..., Running], capsys: pytest.CaptureFixture[str]
+) -> None:
+    running = make_daemon()
+    running.daemon.request_stop()
+    running.thread.join(timeout=5)
+    publish_state(running.directory, replace(running.daemon.state, port=_free_port()))
+    assert _run(running.directory, "play", "error") == 0
+    assert capsys.readouterr() == ("", "")
+    (running.directory / STATE_FILENAME).unlink()
+
+
+def test_play_with_an_unsafe_state_folder_exits_0(tmp_path: Path) -> None:
+    folder = tmp_path / "open"
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    assert main(["--state-dir", str(folder), "play", "ready"]) == 0
+
+
+def test_play_rejects_a_sound_it_does_not_have(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as caught:
+        main(["--state-dir", str(tmp_path), "play", "kazoo"])
+    assert caught.value.code == 2
+
+
+def test_hush_stops_the_speech_and_leaves_the_daemon_running(running: Running) -> None:
+    running.client.arm()
+    assert running.client.status()["armed"] is True
+    assert _run(running, "hush") == 0
+    assert running.engine.stops >= 1
+    assert running.client.status()["armed"] is False  # a toggle listen ends with it
+    assert running.client.status()["pid"]  # and the daemon still answers
+
+
+def test_hush_with_no_daemon_exits_0(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--state-dir", str(tmp_path / "nothing"), "hush"]) == 0
+    assert capsys.readouterr() == ("", "")

@@ -13,7 +13,7 @@ from fish_audio_suite_daemon.config import state_dir
 from fish_audio_suite_daemon.protocol import PROTOCOL
 from fish_audio_suite_daemon.state import StateFile, folder_problem, read_state
 
-__all__ = ["DaemonClient", "DaemonError"]
+__all__ = ["DaemonClient", "DaemonError", "answers", "find_running"]
 
 type Json = dict[str, Any]
 
@@ -412,3 +412,42 @@ class DaemonClient:
             raise self._error(e) from e
         except (urllib.error.URLError, OSError) as e:
             raise DaemonError(f"the event stream ended: {e}") from e
+
+
+def answers(state: StateFile) -> bool:
+    """Say whether a daemon answers on the port a state file names.
+
+    Parameters
+    ----------
+    state : StateFile
+        The state file's contents.
+
+    Returns
+    -------
+    bool
+        True when ``/v1/status`` answers, or answers 401 (a daemon with another token).
+        The port is probed whatever protocol the file names, so a file left by another
+        version is stale when nothing answers.
+    """
+    try:
+        DaemonClient(state.port, state.token, timeout_s=2.0).status()
+    except DaemonError as e:
+        return e.code == "unauthorized"
+    return True
+
+
+def find_running(directory: Path) -> StateFile | None:
+    """Return the state of a daemon that answers ``/v1/status``.
+
+    Parameters
+    ----------
+    directory : Path
+        The state folder.
+
+    Returns
+    -------
+    StateFile or None
+        None when there is no state file or nothing answers, which is a stale file.
+    """
+    state = read_state(directory)
+    return state if state is not None and answers(state) else None

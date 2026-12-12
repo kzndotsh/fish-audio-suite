@@ -93,6 +93,8 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | `start` | Spawn a detached `serve` (its log is `daemon.log` in the state folder), wait until `/v1/status` answers, print the port |
 | `stop` | Stop speech and listening, ask the daemon to exit, wait until it has |
 | `status [--json]` | One line, or the raw status. Exit 1 when no daemon runs |
+| `hush` | Stop the speech and the listen in progress, and end a toggle listen, but leave the daemon running. Exit 0 when none runs, and quickly (0.3 s timeout), so a hook can run it |
+| `play SOUND` | Play an earcon (`ready`, `done`, `attention`, `error`) through the daemon, so the echo canceller hears it. Exit 0 when no daemon runs, or it is slow (0.3 s timeout), so a hook never fails or waits |
 | `say TEXT...` | Speak and wait. Exit 2 when it was cut off, 1 on an error |
 | `listen [--timeout S]` | Print one utterance. Exit 3 when nothing was heard |
 | `doctor` | Check PortAudio, `FISH_API_KEY`, a voice id, `daemon.toml`, the state folder's permissions and whether the daemon answers, with a `fix:` line per failure. No network calls |
@@ -109,7 +111,7 @@ for event in client.events():  # hello first, then each event
     ...
 ```
 
-`DaemonClient` has a method per route, raises `DaemonError` (with `status`, `code` and `fatal`) when a request fails or the daemon is not running, and uses `urllib` only.
+`DaemonClient` has a method per route, `launch.start_background(directory)` starts a detached daemon from code (what `start` and the MCP server call), and the package imports the voice engine only when a daemon runs, so `play` and `hush` start fast. The client raises `DaemonError` (with `status`, `code` and `fatal`) when a request fails or the daemon is not running, and uses `urllib` only.
 
 ## Testing
 
