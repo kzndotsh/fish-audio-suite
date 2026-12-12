@@ -16,16 +16,16 @@ hooks:
 
 # Ruff check and the format check, as CI runs them.
 lint:
-    uv run ruff check packages .github/scripts scripts examples tests
-    uv run ruff format --check packages .github/scripts scripts examples tests
+    uv run ruff check packages .github/scripts plugins scripts examples tests
+    uv run ruff format --check packages .github/scripts plugins scripts examples tests
 
 # Rewrite the code in the project's format.
 fmt:
-    uv run ruff format packages .github/scripts scripts examples tests
+    uv run ruff format packages .github/scripts plugins scripts examples tests
 
 # Docstrings that match their signatures. Ruff's D rules already run in `lint`.
 docstrings:
-    uv run pydoclint --config=pyproject.toml packages
+    uv run pydoclint --config=pyproject.toml packages plugins
 
 # Strict type check.
 types:
@@ -46,6 +46,7 @@ cov:
     uv run coverage report --include="packages/proxy/*" --fail-under=94 --skip-covered
     uv run coverage report --include="packages/voice/*" --fail-under=85 --skip-covered
     uv run coverage report --include="packages/daemon/*" --fail-under=95 --skip-covered
+    uv run coverage report --include="plugins/*" --fail-under=95 --skip-covered
 
 # The import contracts in pyproject.toml: which package and voice module may import which.
 layers:

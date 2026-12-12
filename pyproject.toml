@@ -83,6 +83,7 @@ source = [
     "fish_audio_suite_proxy",
     "fish_audio_suite_voice",
     "fish_audio_suite_daemon",
+    "plugins/fish-voice/scripts",
 ]
 branch = true
 relative_files = true
@@ -252,6 +253,8 @@ max-branches = 15
 "packages/daemon/src/fish_audio_suite_daemon/cli.py" = ["T20"]
 # A command-line script prints its results, and is not a package.
 "scripts/*.py" = ["T20", "INP001"]
+# A hook script of the Claude Code plugin: run by path, not imported as a package.
+"plugins/*/scripts/*.py" = ["INP001"]
 "examples/*.py" = ["T20", "INP001", "D"]
 
 [tool.pydoclint]
@@ -397,7 +400,7 @@ pythonPlatform = "All"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
-include = ["packages", "tests", "scripts", "examples"]
+include = ["packages", "plugins", "tests", "scripts", "examples"]
 # openai is not a dependency of this repo, so the OpenAI SDK example cannot resolve its import.
 exclude = [".venv", "dist", "**/__pycache__", "examples/openai_sdk_proxy.py"]
 extraPaths = [
