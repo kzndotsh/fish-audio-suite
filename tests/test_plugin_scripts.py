@@ -1,0 +1,227 @@
+"""The plugin's shell wrapper and its Stop hook script, run for real against stand-ins."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "plugins" / "fish-voice"
+WRAPPER = PLUGIN / "scripts" / "fish-voice-daemon.sh"
+SPEAK_FINAL = PLUGIN / "scripts" / "speak_final.py"
+
+posix = pytest.mark.skipif(sys.platform == "win32", reason="the hooks run through sh")
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("speak_final", SPEAK_FINAL)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+speak_final = _load()
+
+
+def _bin(tmp_path: Path, *names: str) -> tuple[Path, Path]:
+    """A PATH folder of stand-ins that write their arguments to a log, and that log."""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    log = tmp_path / "calls.log"
+    for name in names:
+        stub = folder / name
+        stub.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(log))}\n')
+        stub.chmod(0o755)
+    shell = shutil.which("sh")
+    assert shell is not None
+    (folder / "sh").symlink_to(shell)
+    return folder, log
+
+
+def _run(command: str, path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    full = {"PATH": str(path), "CLAUDE_PLUGIN_ROOT": str(PLUGIN), **env}
+    return subprocess.run(  # noqa: S603 - a shell and a command line written by this file
+        ["sh", "-c", command],  # noqa: S607
+        env=full,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+# -- the wrapper -----------------------------------------------------------------------------
+
+
+@posix
+def test_the_wrapper_runs_the_pinned_release_through_uvx(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    done = _run(f"sh {shlex.quote(str(WRAPPER))} play done", folder)
+    assert done.returncode == 0
+    args = log.read_text()
+    assert (
+        "--from fish-audio-suite-daemon[mcp] @ git+https://github.com/kzndotsh/fish-audio-suite@v"
+        in args
+    )
+    assert args.count("--with") == 2
+    assert args.strip().endswith("fish-voice-daemon play done")
+
+
+@posix
+def test_a_source_checkout_runs_through_uv_instead(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uv", "uvx")
+    done = _run(f"sh {shlex.quote(str(WRAPPER))} hush", folder, FISH_VOICE_SOURCE="/work/suite")
+    assert done.returncode == 0
+    assert log.read_text().strip() == (
+        "run --quiet --project /work/suite --package fish-audio-suite-daemon --extra mcp "
+        "fish-voice-daemon hush"
+    )
+
+
+@posix
+@pytest.mark.parametrize("verb", ["play done", "hush"])
+def test_every_hook_command_exits_0_and_prints_nothing_even_with_no_uvx(
+    tmp_path: Path, verb: str
+) -> None:
+    folder, _ = _bin(tmp_path)  # only sh: there is no uvx at all
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    commands = [
+        h["command"]
+        for groups in hooks.values()
+        for g in groups
+        for h in g["hooks"]
+        if verb in h["command"]
+    ]
+    assert commands
+    for command in commands:
+        done = _run(command, folder)
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+@posix
+def test_a_failing_uvx_does_not_fail_the_hook(tmp_path: Path) -> None:
+    folder, _ = _bin(tmp_path)
+    (folder / "uvx").write_text("#!/bin/sh\necho boom >&2\nexit 7\n")
+    (folder / "uvx").chmod(0o755)
+    command = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0][
+        "hooks"
+    ][0]["command"]
+    done = _run(command, folder)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+# -- speaking the final answer ---------------------------------------------------------------
+
+
+def test_prose_is_read_as_written() -> None:
+    assert speak_final.speakable("All tests pass. Nothing else changed.") == (
+        "All tests pass. Nothing else changed."
+    )
+
+
+def test_code_tables_and_links_are_not_read_out() -> None:
+    message = (
+        "## Done\n"
+        "- I fixed the loop in `main.py`.\n"
+        "```python\nprint('hi')\n```\n"
+        "| a | b |\n|---|---|\n| 1 | 2 |\n"
+        "See [the docs](https://example.com/docs) or https://example.com/x for more."
+    )
+    spoken = speak_final.speakable(message)
+    assert "print" not in spoken
+    assert "|" not in spoken
+    assert "https" not in spoken
+    assert "`" not in spoken
+    assert spoken.startswith("Done I fixed the loop in main.py.")
+    assert "the docs" in spoken
+    assert "a link" in spoken
+    assert spoken.endswith(speak_final.ON_SCREEN)
+
+
+def test_an_unclosed_code_fence_is_still_dropped() -> None:
+    assert speak_final.speakable("Here:\n```py\nx = 1") == f"Here: {speak_final.ON_SCREEN}"
+
+
+def test_a_long_answer_is_cut_at_a_sentence_and_points_to_the_screen() -> None:
+    sentence = "This sentence has some words in it. "
+    spoken = speak_final.speakable(sentence * 40)
+    assert spoken.endswith(f"in it. {speak_final.ON_SCREEN}")
+    assert len(spoken) <= speak_final.MAX_CHARS + len(speak_final.ON_SCREEN) + 1
+
+
+def test_a_long_answer_with_no_sentence_end_is_cut_at_a_word() -> None:
+    spoken = speak_final.speakable("word " * 400)
+    assert spoken.endswith(f"word {speak_final.ON_SCREEN}")
+    assert len(spoken) < speak_final.MAX_CHARS + 40
+
+
+def test_an_answer_of_only_code_is_not_spoken() -> None:
+    assert speak_final.speakable("```\nonly code\n```") == ""
+
+
+def _main(
+    monkeypatch: pytest.MonkeyPatch, stdin: str, *, mode: str | None, runner: Path | None
+) -> int:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    if mode is None:
+        monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_SPEAK_MODE", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_SPEAK_MODE", mode)
+    if runner is None:
+        monkeypatch.delenv("FISH_VOICE_DAEMON_SH", raising=False)
+    else:
+        monkeypatch.setenv("FISH_VOICE_DAEMON_SH", str(runner))
+    return speak_final.main()
+
+
+@posix
+def test_the_hook_says_the_last_message_when_the_mode_is_final(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    log = tmp_path / "say.log"
+    runner = tmp_path / "runner.sh"
+    runner.write_text(f'#!/bin/sh\nprintf "%s|" "$@" >> {shlex.quote(str(log))}\n')
+    event = json.dumps({"hook_event_name": "Stop", "last_assistant_message": "All green."})
+    assert _main(monkeypatch, event, mode="final", runner=runner) == 0
+    assert log.read_text() == "say|All green.|"
+
+
+@pytest.mark.parametrize("mode", [None, "all", "off"])
+def test_the_hook_stays_quiet_in_the_other_modes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str | None
+) -> None:
+    marker = tmp_path / "ran"
+    runner = tmp_path / "runner.sh"
+    runner.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    event = json.dumps({"last_assistant_message": "All green."})
+    assert _main(monkeypatch, event, mode=mode, runner=runner) == 0
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "stdin", ["", "not json", "[]", "{}", json.dumps({"last_assistant_message": None})]
+)
+def test_the_hook_exits_0_on_any_input(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stdin: str
+) -> None:
+    assert _main(monkeypatch, stdin, mode="final", runner=tmp_path / "missing.sh") == 0
+
+
+@posix
+def test_the_hook_exits_0_when_the_daemon_command_cannot_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event = json.dumps({"last_assistant_message": "Hello there."})
+    monkeypatch.setenv("PATH", "")
+    assert _main(monkeypatch, event, mode="final", runner=Path("/nonexistent/runner.sh")) == 0
