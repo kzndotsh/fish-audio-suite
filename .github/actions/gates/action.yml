@@ -9,7 +9,7 @@ runs:
   steps:
     - name: Sync
       shell: bash
-      run: uv sync --frozen --all-packages --extra cli --group dev --group test
+      run: uv sync --frozen --all-packages --extra cli --extra mcp --group dev --group test
     - name: Ruff check
       shell: bash
       run: uv run ruff check packages .github/scripts scripts examples tests

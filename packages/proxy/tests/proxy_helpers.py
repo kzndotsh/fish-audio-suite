@@ -141,7 +141,9 @@ def capture_upstream(monkeypatch: pytest.MonkeyPatch, result: Any) -> dict[str, 
 def post_speech(
     monkeypatch: pytest.MonkeyPatch,
     body: dict[str, Any],
-) -> tuple[httpx.Response, dict[str, Any]]:
+) -> tuple[
+    Any, dict[str, Any]
+]:  # Starlette's TestClient answers with httpx2's Response when it is installed
     captured = capture_upstream(monkeypatch, AudioStream())
     with TestClient(app) as client:
         return client.post("/v1/audio/speech", json=body), captured
