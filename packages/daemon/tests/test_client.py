@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -79,3 +80,16 @@ def test_an_error_body_that_is_not_json_still_raises_a_daemon_error() -> None:
     error = urllib.error.HTTPError("http://x", 502, "Bad Gateway", {}, io.BytesIO(b"<html>"))  # type: ignore[arg-type]
     result = DaemonClient._error(error)  # pyright: ignore[reportPrivateUsage]
     assert (result.status, result.code, str(result)) == (502, "error", "Bad Gateway")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
+def test_from_state_refuses_a_folder_other_users_can_write(tmp_path: Path) -> None:
+    publish_state(tmp_path / "state", StateFile(1, 1, "t", 1, "x"))
+    (tmp_path / "state").chmod(0o777)
+    with pytest.raises(DaemonError) as raised:
+        DaemonClient.from_state(tmp_path / "state")
+    assert raised.value.code == "unsafe_state"
+    (tmp_path / "state").chmod(0o700)
+    (tmp_path / "link").symlink_to(tmp_path / "state")
+    with pytest.raises(DaemonError, match="symbolic link"):
+        DaemonClient.from_state(tmp_path / "link")

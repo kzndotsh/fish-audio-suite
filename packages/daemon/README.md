@@ -24,7 +24,7 @@ The daemon binds `127.0.0.1` on a free port and writes `daemon.json` (`protocol`
 | `$XDG_RUNTIME_DIR` is set | `$XDG_RUNTIME_DIR/fish-voice/` |
 | otherwise | `$XDG_STATE_HOME/fish-voice/`, or `~/.local/state/fish-voice/` (`%LOCALAPPDATA%\fish-voice` on Windows) |
 
-The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
+The daemon refuses a folder that another user owns or that is a symbolic link, and `DaemonClient.from_state` also refuses one other users can open (`unsafe_state`). The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
 
 Every request needs `Authorization: Bearer <token>`, compared in constant time. A request that carries an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, is refused with 403 before the token is looked at, which keeps browsers and DNS-rebinding pages out. Bodies are limited to 1 MiB (413). Unknown routes are 404, a wrong method 405, bad JSON or a bad field 400.
 
