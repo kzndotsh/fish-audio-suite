@@ -40,6 +40,8 @@ _MAX_SPOKE: Final = 1000
 STREAM_IDLE_S: Final = 60.0
 """How long a speech stream waits for its next piece before it ends, so a client that died
 without closing its stream cannot hold the speaker."""
+BARGE_LISTEN_S: Final = 15.0
+"""How long the daemon waits for the end of the words that cut a streamed speech off."""
 _MAX_STREAMS: Final = 8
 _REMEMBERED_STREAMS: Final = 64
 """How many ended streams are remembered, so late pieces of one are dropped, not re-opened."""
@@ -572,17 +574,47 @@ class DaemonService:
 
         def background() -> None:
             try:
-                self._speak(stream, caller)
+                spoken = self._speak(stream, caller)
+                self._retire(key, stream)
+                if spoken["interrupted_by"] == "barge_in":
+                    self._hear_interruption(caller)
             except ServiceError as e:
                 _log.warning("streamed speech failed: %s", e)
             finally:
-                with self._cond:
-                    if self._streams.get(key) is stream:
-                        del self._streams[key]
-                    self._ended.append(key)
+                self._retire(key, stream)
                 context.__exit__(None, None, None)
 
         threading.Thread(target=background, name="daemon-speak-stream", daemon=True).start()
+
+    def _retire(self, key: tuple[str, str], stream: _Stream) -> None:
+        """Forget a stream that has ended, so late pieces of it are dropped, not re-opened."""
+        stream.cancel()
+        with self._cond:
+            if self._streams.get(key) is stream:
+                del self._streams[key]
+            if key not in self._ended:
+                self._ended.append(key)
+
+    def _hear_interruption(self, session: str | None) -> None:
+        """Take the words that cut a streamed speech off, which nobody else is listening for.
+
+        The engine keeps the speech that caused a barge-in for the next listen. A streamed
+        reply has no converse call to listen next, so the daemon does and publishes an
+        ``utterance`` event, marked ``barge_in``, for the session whose speech was cut off.
+        """
+        try:
+            heard = self._listen(BARGE_LISTEN_S)
+        except ServiceError as e:
+            _log.warning("could not hear the interruption: %s", e)
+            return
+        if heard.get("text"):
+            self.hub.publish(
+                "utterance",
+                text=heard["text"],
+                duration_s=heard["duration_s"],
+                session=session,
+                barge_in=True,
+            )
 
     def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Result:
         """Note that a hands-free mod is attached to a session, or gone.
