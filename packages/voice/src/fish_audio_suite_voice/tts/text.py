@@ -271,7 +271,8 @@ _EARLY_FLUSH_WINDOWS: Final = 2
 # Fish renders a pause that opens a freshly flushed segment as almost no silence (measured
 # on drama-3, 2026-12-12: a long pause gap of 0.9 s became 0.3 s), so the early flush is
 # never sent right before one.
-_LEAD_CUE_RE: Final = re.compile(r"\[([^\]\n]{1,200})\]")  # the cue parser's own bound
+_MAX_HELD_CUE: Final = 200  # the cue parser's own bound
+_LEAD_CUE_RE: Final = re.compile(rf"\[([^\]\n]{{1,{_MAX_HELD_CUE}}})\]")
 _PAUSE_WORD_RE: Final = re.compile(r"\b(?:pause|break)\b", re.IGNORECASE)
 
 
@@ -367,7 +368,11 @@ class _StreamShaper:
         # Only shaped text: held raw text can be markup the scrubber removes ("<!--").
         upcoming = self._ready.lstrip()
         if not upcoming:
-            return  # nothing to judge yet
+            # Held text longer than any cue is not a pause cue still being written, so the
+            # voice is not kept waiting on it.
+            if len(self._raw) > _MAX_HELD_CUE:
+                yield from self._flush_now()
+            return
         # Plain words, or a closed cue that is not a pause: neither opens with a pause.
         if not upcoming.startswith("[") or ("]" in upcoming and not _opens_with_pause(upcoming)):
             yield from self._flush_now()

@@ -635,6 +635,27 @@ def test_a_long_pause_direction_and_held_markup_still_keep_the_flush_off_the_pau
     assert "|" not in text[: text.index("[long pause]")]
 
 
+def test_an_unclosed_bracket_does_not_hold_the_first_flush_forever() -> None:
+    deltas = ["Hello there. ", "[", *(["word "] * 60), "end."]
+    read = 0
+
+    def tokens():  # counts how much of the reply was read when the flush came
+        nonlocal read
+        for tok in deltas:
+            read += 1
+            yield tok
+
+    async def flushed_at() -> int:
+        async for event in delta_events(
+            tokens(), threading.Event(), partial_chars=40, style=CueStyle()
+        ):
+            if isinstance(event, FlushEvent):
+                return read
+        return -1
+
+    assert 0 < asyncio.run(flushed_at()) < len(deltas)
+
+
 def test_a_cancel_at_the_held_flush_sends_no_more_text() -> None:
     cancel = threading.Event()
 
