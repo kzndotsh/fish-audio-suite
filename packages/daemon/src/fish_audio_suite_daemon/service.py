@@ -452,8 +452,10 @@ class DaemonService:
         Returns
         -------
         dict
-            ``accepted``: True, at once. The sound plays on a worker thread, and is dropped
-            when a speech or a listen keeps the engine busy for more than a moment.
+            ``accepted``: True, at once. The sound plays on a worker thread. It is dropped
+            while a ``speak``, ``listen`` or ``converse`` runs, so it never lands in the gap
+            between a converse's speech and its listen, and when anything else keeps the
+            engine busy for more than a moment.
 
         Raises
         ------
@@ -462,6 +464,11 @@ class DaemonService:
         """
         if sound not in EARCONS:
             raise ServiceError(400, "bad_request", f"sound must be one of {', '.join(EARCONS)}")
+        with self._cond:
+            busy = self._foreground > 0
+        if busy:
+            _log.debug("dropped the %s earcon: a foreground call is running", sound)
+            return {"accepted": True}
         pcm = render(sound)
 
         def background() -> None:
