@@ -139,13 +139,16 @@ def _logical_lines(text: str) -> list[str]:
     return folded
 
 
-def load_dotenv(path: Path) -> bool:
+def load_dotenv(path: Path, *, prefix: str = "") -> bool:
     """Fill ``os.environ`` from ``KEY=VAL`` lines. Existing keys win.
 
     Parameters
     ----------
     path : Path
         The dotenv file.
+    prefix : str, optional
+        Take only keys that start with this (``"FISH_"``), and ignore the rest, so a file
+        a service reads cannot set ``PATH`` or ``LD_PRELOAD``. Every key when empty.
 
     Returns
     -------
@@ -171,7 +174,7 @@ def load_dotenv(path: Path) -> bool:
         key, _, val = line.partition("=")
         key = key.strip()
         val = _env_value(val)
-        if key and key not in os.environ:
+        if key and key.startswith(prefix) and key not in os.environ:
             try:
                 os.environ[key] = val
             except ValueError:

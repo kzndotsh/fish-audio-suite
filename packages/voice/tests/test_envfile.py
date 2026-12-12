@@ -90,3 +90,18 @@ def test_dotenv_skips_a_value_with_a_nul_byte_and_keeps_loading(
     finally:
         for name in ("ENVF_NUL_A", "ENVF_NUL_B", "ENVF_NUL_C"):
             os.environ.pop(name, None)
+
+
+def test_a_prefix_takes_only_the_keys_that_start_with_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("FISH_API_KEY", "FISH_VOICE_ID", "NOT_FISH", "LD_PRELOAD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FISH_VOICE_ID", "already-set")
+    path = tmp_path / ".env"
+    path.write_text("FISH_API_KEY=k\nFISH_VOICE_ID=other\nNOT_FISH=1\nexport LD_PRELOAD=x\n")
+    assert load_dotenv(path, prefix="FISH_")
+    assert os.environ["FISH_API_KEY"] == "k"
+    assert os.environ["FISH_VOICE_ID"] == "already-set"  # the environment still wins
+    assert "NOT_FISH" not in os.environ
+    assert "LD_PRELOAD" not in os.environ
