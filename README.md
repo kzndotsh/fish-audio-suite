@@ -100,11 +100,11 @@ llm ▸  [quick, light] Pretty much instant, right? Hope that passes the test.
 > Clean what an LLM wrote, then cut it into pieces Fish can speak one at a time:
 >
 > ```python
-> from fish_audio_suite_kit import normalize_cues, scrub_tts, split_tts_piece
+> from fish_audio_suite_kit import CueStyle, split_tts_piece
 >
 > llm_text = "**Oh** really? (happy) That's [laugh] great. <think>hmm</think> Dr. Smith agrees."
 >
-> spoken = normalize_cues(scrub_tts(llm_text))
+> spoken = CueStyle().shape(llm_text)
 > # 'Oh really? [happy] That's [laughing] great. Dr. Smith agrees.'
 >
 > pieces, rest = [], spoken
@@ -114,7 +114,7 @@ llm ▸  [quick, light] Pretty much instant, right? Hope that passes the test.
 > # ['Oh really? ', "[happy] That's [laughing] great. ", 'Dr. Smith agrees.']
 > ```
 >
-> `scrub_tts` strips markdown, `<think>` blocks and URLs but keeps Fish `[cue]` tags, and `normalize_cues` rewrites `(happy)` to `[happy]` and `[laugh]` to `[laughing]`. Run them in that order. A cut falls at a sentence end, and `Dr.` is not one.
+> `CueStyle.shape` strips markdown, `<think>` blocks and URLs but keeps Fish `[cue]` tags, and rewrites `(happy)` to `[happy]` and `[laugh]` to `[laughing]`. A cut falls at a sentence end, and `Dr.` is not one.
 >
 > For a reply that is still streaming, use `FishSpeaker.speak_stream` from the voice package: it also holds back half-finished spans such as an open `**` or a URL that has not ended. The [kit README](packages/kit/README.md) lists every helper, including the ASR ones (`scrub_asr`, `is_asr_hallucination`) and caption output (`format_as_srt`).
 

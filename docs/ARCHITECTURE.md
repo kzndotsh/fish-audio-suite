@@ -375,7 +375,7 @@ The rules most easily broken, each with its reason. Rules enforced by a check li
 ### Text rules
 
 - **The user's tone is context for one request, never history and never speech.** `HistoryView.messages` appends it to a copy of the last user message for that request only; the hint never reaches the TTS cue path.
-- **Roleplay helpers are opt-in.** `normalize_cues(lead=True)`, `tts_hold_at(lead=True)` and `is_tts_junk(drop_narration=True)` rewrite or drop ordinary-looking English, so nothing in the default path may match it.
+- **Roleplay helpers are opt-in.** `CueStyle(lead=True)` (its `shape` and `hold_at`) and `is_tts_junk(drop_narration=True)` rewrite or drop ordinary-looking English, so nothing in the default path may match it.
 - **`Retry-After` is parsed in one place** (`retry_after_s`). Other packages must not write their own.
 
 ### Settings

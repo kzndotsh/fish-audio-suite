@@ -7,11 +7,17 @@ from kit_helpers import assert_linear_time
 
 from fish_audio_suite_kit import (
     ends_sentence,
-    next_tts_cut,
-    normalize_cues,
-    scrub_tts,
-    sentence_cuts,
     split_tts_piece,
+)
+from fish_audio_suite_kit.tts.cues import (
+    normalize_cues,
+)
+from fish_audio_suite_kit.tts.cuts import (
+    next_tts_cut,
+    sentence_cuts,
+)
+from fish_audio_suite_kit.tts.scrub_tts import (
+    scrub_tts,
 )
 from fish_audio_suite_kit.tts.stream_holds import sentence_closer_hold_at
 

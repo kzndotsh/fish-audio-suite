@@ -16,7 +16,7 @@ handling with no network calls:
 You will see the cleaned text, then one line per piece that would be sent.
 """
 
-from fish_audio_suite_kit import CueStyle, next_tts_cut
+from fish_audio_suite_kit import CueStyle, split_tts_piece
 
 # A typical messy reply. It has a `<think>` block the user should never hear,
 # markdown bold, a markdown link, an oddly capitalized cue tag, and extra spaces.
@@ -41,26 +41,25 @@ def main() -> None:
     # Step 2. Cut a stream into pieces.
     # A real LLM sends its reply in small chunks. Waiting for the whole reply
     # before speaking makes the user wait too. Instead, keep a buffer and ask
-    # `next_tts_cut` whether the start of the buffer is ready to send.
+    # `split_tts_piece` whether the start of the buffer is ready to send.
     #
-    # `next_tts_cut` returns the index where a piece ends, or `-1` for "not yet,
-    # keep buffering". It prefers to cut at the end of a sentence, but it knows
-    # that `Dr.` is not one. If a sentence runs long, it cuts at a space near
-    # 40 characters, so the first audio does not wait for a long sentence.
+    # `split_tts_piece(buffer, 40, flush_rest=False)` returns `(piece, rest)`, or
+    # `None` for "not yet, keep buffering". It prefers to cut at the end of a
+    # sentence, but it knows that `Dr.` is not one. If a sentence runs long, it
+    # cuts at a space near 40 characters, so the first audio does not wait for a
+    # long sentence.
     buffer = ""
 
     # Feed the cleaned text in 7-character chunks to imitate a streaming model.
     # `chunk_start` is where each chunk begins in the cleaned text: 0, 7, 14, ...
     for chunk_start in range(0, len(cleaned), 7):
         buffer += cleaned[chunk_start : chunk_start + 7]
-        piece_end = next_tts_cut(buffer)
 
         # One chunk can complete more than one piece, so keep cutting until
         # the buffer has nothing ready.
-        while piece_end > 0:
-            print(f"piece: {buffer[:piece_end]!r}")
-            buffer = buffer[piece_end:]
-            piece_end = next_tts_cut(buffer)
+        while (split := split_tts_piece(buffer, 40, flush_rest=False)) is not None:
+            piece, buffer = split
+            print(f"piece: {piece!r}")
 
     # The stream has ended. Whatever is left in `buffer` is the final piece.
     if buffer:

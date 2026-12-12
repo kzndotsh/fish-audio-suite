@@ -379,9 +379,9 @@ The kit is a dependency-free library for any speech pipeline, Fish or not:
 Install it from the repository ([INSTALL.md](INSTALL.md#as-a-library)).
 
 ```python
-from fish_audio_suite_kit import normalize_cues, scrub_tts, split_tts_piece
+from fish_audio_suite_kit import CueStyle, split_tts_piece
 
-spoken = normalize_cues(scrub_tts(llm_text))    # strip markdown/thoughts/URLs, tidy [cues]
+spoken = CueStyle().shape(llm_text)             # strip markdown/thoughts/URLs, tidy [cues]
 rest = spoken
 while rest:
     piece, rest = split_tts_piece(rest, 40, flush_rest=True)
@@ -390,8 +390,8 @@ while rest:
 
 | Need | Helpers |
 | --- | --- |
-| Clean LLM output for any TTS | `scrub_tts`, `normalize_cues`, `strip_cue_tags`, `extract_quoted_speech`, `is_tts_junk` |
-| Cut streaming text into speakable pieces | `next_tts_cut`, `split_tts_piece`, `tts_hold_at`, `ends_sentence` |
+| Clean LLM output for any TTS | `CueStyle` (`shape`), `strip_cue_tags`, `is_tts_junk` |
+| Cut streaming text into speakable pieces | `split_tts_piece`, `CueStyle.hold_at`, `ends_sentence` |
 | Clean speech-to-text output | `scrub_asr`, `is_asr_hallucination`, `is_backchannel`, `is_same_utterance` |
 | Subtitles | `CaptionCue`, `format_as_srt`, `format_as_vtt` |
 | Fish errors and retries | `parse_fish_error`, `FishHttpError` and subclasses, `should_retry_fish_status`, `retry_after_s` |

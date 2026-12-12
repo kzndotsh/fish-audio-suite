@@ -38,10 +38,14 @@ import eval_models
 
 from fish_audio_suite_kit import (
     CueStyle,
+    split_cues,
+)
+from fish_audio_suite_kit.tts.cues import (
     last_emotion,
     official_cue,
+)
+from fish_audio_suite_kit.tts.cuts import (
     sentence_cuts,
-    split_cues,
 )
 from fish_audio_suite_voice.config.dotenv import load_dotenv
 from fish_audio_suite_voice.llm.prompt import DEFAULT_SYSTEM_PROMPT

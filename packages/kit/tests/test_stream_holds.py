@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from fish_audio_suite_kit import (
+from fish_audio_suite_kit.tts.stream_holds import (
     tts_hold_at,
 )
 

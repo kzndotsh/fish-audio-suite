@@ -6,7 +6,6 @@ import pytest
 from kit_helpers import assert_linear_time
 
 from fish_audio_suite_kit import (
-    DEFAULT_BACKCHANNELS,
     AsrBody,
     AsrSegment,
     CleanTranscript,
@@ -20,8 +19,13 @@ from fish_audio_suite_kit import (
     is_same_utterance,
     is_tts_junk,
     scrub_asr,
-    scrub_tts,
+)
+from fish_audio_suite_kit.asr.asr_text import (
+    DEFAULT_BACKCHANNELS,
     without_watermark_segments,
+)
+from fish_audio_suite_kit.tts.scrub_tts import (
+    scrub_tts,
 )
 
 
