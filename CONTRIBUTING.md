@@ -8,7 +8,7 @@ first: the rules most easily broken, each with its reason.
 ## Set up
 
 ```sh
-uv sync --all-packages --extra cli --group dev --group test
+uv sync --all-packages --extra cli --extra mcp --group dev --group test
 ```
 
 Use uv for everything. With Nix, `nix develop` gives a shell with the toolchain and

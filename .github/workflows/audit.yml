@@ -35,7 +35,7 @@ jobs:
       - name: Export the locked requirements
         # Hashed, so pip-audit checks exactly what uv.lock installs. The workspace
         # packages are ours and not on PyPI, so they are left out.
-        run: uv export --frozen --all-packages --no-emit-workspace --extra cli --group dev --group test --output-file requirements-audit.txt
+        run: uv export --frozen --all-packages --no-emit-workspace --extra cli --extra mcp --group dev --group test --output-file requirements-audit.txt
       - name: Audit
         # Fails the job when a pinned version has a known vulnerability.
         run: uvx pip-audit==2.10.1 --requirement requirements-audit.txt --disable-pip --progress-spinner off

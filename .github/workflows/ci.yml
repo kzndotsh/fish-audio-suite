@@ -134,7 +134,7 @@ jobs:
       - name: Sync the lowest direct versions
         # Not --frozen: the resolver picks the declared minimum of every direct
         # dependency, so the floors in pyproject.toml are tested, not assumed.
-        run: uv sync --resolution lowest-direct --all-packages --extra cli --group dev --group test
+        run: uv sync --resolution lowest-direct --all-packages --extra cli --extra mcp --group dev --group test
       - name: Tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
@@ -166,7 +166,7 @@ jobs:
           enable-cache: true
       - name: Sync
         shell: bash
-        run: uv sync --frozen --all-packages --extra cli --group test
+        run: uv sync --frozen --all-packages --extra cli --extra mcp --group test
       - name: Load the native audio libraries
         # Each extra wraps a C library. A missing wheel fails the sync above; a wheel that
         # installs but cannot load its library fails here.

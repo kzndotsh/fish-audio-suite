@@ -8,7 +8,7 @@ default:
 
 # Install every workspace member with the dev and test groups.
 sync:
-    uv sync --all-packages --extra cli --group dev --group test
+    uv sync --all-packages --extra cli --extra mcp --group dev --group test
 
 # Install the git hooks in lefthook.yml: lint on commit, the message check, the gate on push.
 hooks:
@@ -61,7 +61,7 @@ workflows:
 
 # Check the locked dependencies for known vulnerabilities.
 audit:
-    uv export --frozen --all-packages --no-emit-workspace --extra cli --group dev --group test --output-file "${TMPDIR:-/tmp}/fish-audit-requirements.txt"
+    uv export --frozen --all-packages --no-emit-workspace --extra cli --extra mcp --group dev --group test --output-file "${TMPDIR:-/tmp}/fish-audit-requirements.txt"
     uvx pip-audit==2.10.1 --requirement "${TMPDIR:-/tmp}/fish-audit-requirements.txt" --disable-pip --progress-spinner off
 
 # Build the four wheels and check their metadata and the data files they ship.
