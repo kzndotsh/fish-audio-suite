@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import sys
@@ -31,6 +32,7 @@ from fish_audio_suite_daemon.state import (
     read_state,
     remove_state,
 )
+from fish_audio_suite_daemon.tail import follow
 
 __all__ = ["main"]
 
@@ -100,6 +102,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     actions.add_parser("uninstall", help="stop the service and remove its file")
     actions.add_parser("status", help="say whether the service is installed and running")
+    tail = sub.add_parser(
+        "tail", help="print each thing the user says as 'heard: <text>', one line each, forever"
+    )
+    tail.add_argument("--session", help="only utterances addressed to this session")
+    tail.add_argument(
+        "--unless-mod",
+        action="store_true",
+        help="print nothing for a session that has the hands-free mod attached",
+    )
     sub.add_parser("doctor", help="check this machine, with a fix for each problem")
     return parser
 
@@ -199,6 +210,12 @@ def _doctor(directory: Path) -> int:
     return 1 if failed else 0
 
 
+def _tail(args: argparse.Namespace, directory: Path) -> int:
+    with contextlib.suppress(KeyboardInterrupt):
+        follow(directory, session=args.session, unless_mod=args.unless_mod)
+    return 0
+
+
 def _service(args: argparse.Namespace) -> int:
     action: str = args.action
     service = user_service.plan(env_file=getattr(args, "env_file", None), state_dir=args.state_dir)
@@ -228,6 +245,8 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
     command: str = args.command
     if command == "service":
         return _service(args)
+    if command == "tail":
+        return _tail(args, directory)
     if command == "serve":
         from fish_audio_suite_daemon.runner import serve  # noqa: PLC0415 - heavy: audio libraries
 
