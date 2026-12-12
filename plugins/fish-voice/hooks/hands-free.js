@@ -527,6 +527,11 @@ export function register(on, options) {
     if (e.surface === null || e.isInteractive === false) return next(e)
     S.sessionId = await $.session.id()
     $.clock.every(TICK_MS, () => tick($))
+    for (const spec of [cfg.talkKey, cfg.stopKey]) {
+      if (spec.trim() !== '' && keyMatcher(spec) === null) {
+        $.ui.log('fish-voice: the key "' + spec + '" is not used: it needs ctrl or meta, or is F1 to F24')
+      }
+    }
     try {
       // Last, because a taken name makes this call throw and ends the hook.
       await $.command.register({
