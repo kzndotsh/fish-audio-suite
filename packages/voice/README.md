@@ -62,6 +62,30 @@ brew install portaudio
 
 On NixOS use `./packages/voice/dev.sh` or `nix run .#fish-audio-suite-voice`. Both put PortAudio on `LD_LIBRARY_PATH`. A missing library raises `PortAudioMissingError` when the stream opens.
 
+### Headless engine (no LLM)
+
+`VoiceEngine` is for a host that owns the conversation and only needs ears and a mouth, such as a daemon in front of Claude Code. It has no LLM, history or screen. It uses the same mic, echo canceller, VAD endpointing, Fish batch speech to text, `FishSpeaker` and barge-in gate as `fish-voice`.
+
+```python
+from fish_audio_suite_voice import VoiceEngine
+from fish_audio_suite_voice.config.settings import load_config
+
+with VoiceEngine(load_config()) as engine:
+    said = engine.listen(
+        timeout_s=10
+    )  # Utterance(text, duration_s, asr_ms, over_reply, tone) or None
+    if said:
+        result = engine.speak(f"You said {said.text}")  # SpeakResult
+```
+
+- `VoiceEngine(config, *, device=None, mic=None, speaker=None, transcriber=None)`: the last three are injected collaborators for tests. It is a context manager; `close()` releases the mic and the recogniser.
+- `listen(timeout_s=None) -> Utterance | None`: blocks for one utterance. None on timeout, `stop()`, a too-short clip, or words dropped as a hallucination, a filler or a lone "yeah" said over a reply. Quit words such as "bye" are returned as text.
+- `speak(text_or_chunks, *, barge_in=True) -> SpeakResult`: speaks a string, or an iterable of text pieces (a streamed reply). `SpeakResult` has `completed`, `heard` (the text played, without cues), `interrupted_by` (`"barge_in"`, `"stop"` or None), `interruption` (the `BargeIn` clip) and `error`. After a barge-in the next `listen()` starts from the clip that interrupted, so no words are lost.
+- `stop()`: safe from any thread and never waits on the engine's lock; ends a speech or a listen at once.
+- `set_voice(voice_id)`, and read-only `voice_id` and `state` (`"idle"`, `"listening"`, `"speaking"`). `subscribe(callback)` forwards the events on `session.events.EVENTS`, which one process shares: run one engine per process.
+
+`listen` and `speak` are serialized with a lock. Streaming speech recognition is not used yet; the `Transcriber` callable is the seam where it will go.
+
 ### Echo and barge-in
 
 The `cli` extra includes WebRTC's audio processor, which cleans every mic frame before voice activity detection and speech recognition, as a call app does:
