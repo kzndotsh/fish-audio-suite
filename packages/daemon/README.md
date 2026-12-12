@@ -59,7 +59,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `hello` | `protocol` |
 | `state` | `state` |
 | `utterance` | `text`, `duration_s`, `session` (the floor holder) |
-| `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` |
+| `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` (the session that spoke, or the floor holder when it named none) |
 | `barge_in` | `heard`, `session` |
 | `listening`, `speaking` | (from the engine) |
 | `interim` | `text`, while the user is still speaking, when the recogniser streams |

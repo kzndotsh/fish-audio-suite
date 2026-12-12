@@ -257,13 +257,19 @@ class DaemonService:
     # -- foreground calls ----------------------------------------------------------------
 
     @contextlib.contextmanager
-    def _foreground_call(self, session: str | None) -> Generator[None]:
-        self._claim(self._session(session))
+    def _foreground_call(self, session: str | None) -> Generator[str | None]:
+        """Run a call with the mic to itself, and yield whom its events name.
+
+        That is the calling session, or the floor holder when the call named none.
+        """
+        cleaned = self._session(session)
+        self._claim(cleaned)
         with self._cond:
             self._foreground += 1
+            caller = cleaned if cleaned is not None else self._floor
         try:
             self._end_worker_listen(lambda: True)
-            yield
+            yield caller
         finally:
             with self._cond:
                 self._foreground -= 1
@@ -296,7 +302,7 @@ class DaemonService:
             return ServiceError(503, "engine_closed", str(e))
         return ServiceError(400, "bad_request", str(e))
 
-    def _speak(self, text: str) -> Result:
+    def _speak(self, text: str, session: str | None) -> Result:
         try:
             result = self._engine.speak(text)
         except (OSError, RuntimeError, ValueError) as e:
@@ -304,9 +310,9 @@ class DaemonService:
             self.hub.publish("error", code=failure.code, message=str(failure))
             raise failure from e
         done = _speak_dict(result)
-        self.hub.publish("speak_done", session=self._floor, **done)
+        self.hub.publish("speak_done", session=session, **done)
         if result.interrupted_by == "barge_in":
-            self.hub.publish("barge_in", heard=result.heard, session=self._floor)
+            self.hub.publish("barge_in", heard=result.heard, session=session)
         return done
 
     def _listen(self, timeout_s: float | None) -> Result:
@@ -352,14 +358,14 @@ class DaemonService:
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
         if wait:
-            with self._foreground_call(session):
-                return self._speak(text)
+            with self._foreground_call(session) as caller:
+                return self._speak(text, caller)
         context = self._foreground_call(session)
-        context.__enter__()
+        caller = context.__enter__()
 
         def background() -> None:
             try:
-                self._speak(text)
+                self._speak(text, caller)
             except ServiceError as e:
                 _log.warning("background speech failed: %s", e)
             finally:
@@ -427,8 +433,8 @@ class DaemonService:
         """
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
-        with self._foreground_call(session):
-            spoken = self._speak(text)
+        with self._foreground_call(session) as caller:
+            spoken = self._speak(text, caller)
             heard = None
             if listen and spoken["interrupted_by"] != "stop" and spoken["error"] is None:
                 heard = self._listen(timeout_s)
