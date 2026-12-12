@@ -111,8 +111,9 @@ _HINT_CODES: Final = frozenset(
 _SUBTAG_RE: Final = re.compile(r"[-_]")
 # Fish closes a session after 30 s without a message from the client.
 _KEEPALIVE_S: Final = 10.0
-# Fish ends a session at 3600 s. One older than this is replaced before a turn, not during it.
-_MAX_AGE_S: Final = 3300.0
+# Fish ends a session at 10,800 s (3 hours). One older than this is replaced before a turn,
+# not during it, so a long turn near the limit still has room to finish.
+_MAX_AGE_S: Final = 10500.0
 # The longest the end of a reply waits to tell Fish it is over. A send that takes longer
 # means the connection is stuck, so it is closed and the next turn opens a new one.
 _END_REPLY_WAIT_S: Final = 2.0
