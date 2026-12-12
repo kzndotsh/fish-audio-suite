@@ -1,0 +1,206 @@
+"""Fakes and helpers for the daemon tests: an engine with no audio, and a daemon on a real socket."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import queue
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from fish_audio_suite_daemon import Daemon, DaemonClient
+from fish_audio_suite_voice import SpeakResult, Utterance
+from fish_audio_suite_voice.session.events import Event, Listening, Speaking
+
+
+def eventually(check: Callable[[], Any], timeout: float = 3.0) -> Any:
+    """Poll until ``check()`` is truthy and return it, or fail after ``timeout`` seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = check()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out waiting for {check}")
+        time.sleep(0.005)
+
+
+def said(text: str, duration_s: float = 1.5) -> Utterance:
+    return Utterance(text, duration_s=duration_s, asr_ms=10.0)
+
+
+@dataclass
+class FakeEngine:
+    """Scripted stand-in for ``VoiceEngine``: ``listen`` pops ``heard``, ``speak`` pops ``spoken``."""
+
+    voice_id: str = "voice-1"
+    heard: queue.Queue[Utterance | Exception | None] = field(default_factory=queue.Queue)
+    spoken: queue.Queue[SpeakResult | Exception] = field(default_factory=queue.Queue)
+    listen_calls: list[float | None] = field(default_factory=list)
+    speak_calls: list[str] = field(default_factory=list)
+    stops: int = 0
+    closed: bool = False
+    hold_speech: threading.Event | None = None
+    _state: Literal["idle", "listening", "speaking"] = "idle"
+    _callbacks: list[Callable[[Event], None]] = field(default_factory=list)
+    _active: set[threading.Event] = field(default_factory=set)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _busy: threading.Lock = field(default_factory=threading.Lock)
+
+    @property
+    def state(self) -> Literal["idle", "listening", "speaking"]:
+        return self._state
+
+    def set_voice(self, voice_id: str) -> None:
+        if not voice_id.strip():
+            raise ValueError("voice_id must not be blank")
+        self.voice_id = voice_id.strip()
+
+    def subscribe(self, callback: Callable[[Event], None]) -> Callable[[], None]:
+        self._callbacks.append(callback)
+        return lambda: self._callbacks.remove(callback) if callback in self._callbacks else None
+
+    def emit(self, event: Event) -> None:
+        for callback in list(self._callbacks):
+            callback(event)
+
+    def _begin(self) -> threading.Event:
+        call = threading.Event()
+        with self._lock:
+            self._active.add(call)
+        return call
+
+    def _end(self, call: threading.Event) -> None:
+        with self._lock:
+            self._active.discard(call)
+
+    def stop(self) -> None:
+        with self._lock:
+            self.stops += 1
+            calls = list(self._active)
+        for call in calls:
+            call.set()
+
+    def close(self) -> None:
+        self.closed = True
+        self.stop()
+
+    def listen(self, timeout_s: float | None = None) -> Utterance | None:
+        call = self._begin()
+        with self._busy:
+            self.listen_calls.append(timeout_s)
+            self._state = "listening"
+            self.emit(Listening())
+            try:
+                deadline = None if timeout_s is None else time.monotonic() + timeout_s
+                while not call.is_set():
+                    try:
+                        item = self.heard.get(timeout=0.01)
+                    except queue.Empty:
+                        if deadline is not None and time.monotonic() >= deadline:
+                            return None
+                        continue
+                    if isinstance(item, Exception):
+                        raise item
+                    return item
+                return None
+            finally:
+                self._state = "idle"
+                self._end(call)
+
+    def speak(self, text: str, *, barge_in: bool = True) -> SpeakResult:
+        del barge_in
+        call = self._begin()
+        with self._busy:
+            self.speak_calls.append(text)
+            self._state = "speaking"
+            self.emit(Speaking())
+            try:
+                if self.hold_speech is not None:
+                    while not (call.is_set() or self.hold_speech.is_set()):
+                        time.sleep(0.005)
+                if call.is_set():
+                    return SpeakResult(completed=False, heard="", interrupted_by="stop")
+                try:
+                    item = self.spoken.get_nowait()
+                except queue.Empty:
+                    return SpeakResult(completed=True, heard=text)
+                if isinstance(item, Exception):
+                    raise item
+                return item
+            finally:
+                self._state = "idle"
+                self._end(call)
+
+
+@dataclass
+class Running:
+    """A daemon serving on a real loopback socket."""
+
+    daemon: Daemon
+    engine: FakeEngine
+    client: DaemonClient
+    directory: Path
+    thread: threading.Thread
+
+    @property
+    def port(self) -> int:
+        return self.daemon.state.port
+
+    @property
+    def token(self) -> str:
+        return self.daemon.state.token
+
+    def raw(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        *,
+        headers: dict[str, str] | None = None,
+        token: str | None = "",
+        host: str | None = None,
+    ) -> tuple[int, dict[str, Any], dict[str, str]]:
+        """Send a request by hand. ``token=""`` is the right one, None sends none."""
+        sent: dict[str, str] = {}
+        if token is not None:
+            sent["Authorization"] = f"Bearer {token or self.token}"
+        sent.update(headers or {})
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            payload = body if isinstance(body, bytes) else json.dumps(body).encode()
+            conn.putrequest(method, path, skip_host=host is not None)
+            if host is not None:
+                conn.putheader("Host", host)
+            for name, value in sent.items():
+                conn.putheader(name, value)
+            if body is not None:
+                conn.putheader("Content-Length", str(len(payload)))
+            conn.endheaders(payload if body is not None else None)
+            response = conn.getresponse()
+            data = response.read()
+            parsed: dict[str, Any] = json.loads(data) if data else {}
+            return response.status, parsed, dict(response.getheaders())
+        finally:
+            conn.close()
+
+    def post(self, path: str, body: Any = None) -> tuple[int, dict[str, Any]]:
+        status, data, _ = self.raw("POST", path, {} if body is None else body)
+        return status, data
+
+    def events(self, *, until: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Collect events from a new stream up to and including the first of type ``until``."""
+        seen: list[dict[str, Any]] = []
+        stream = self.client.events(idle_timeout_s=5)
+        try:
+            for event in stream:
+                seen.append(event)
+                if event["type"] == until or len(seen) >= limit:
+                    break
+        finally:
+            stream.close()
+        return seen
