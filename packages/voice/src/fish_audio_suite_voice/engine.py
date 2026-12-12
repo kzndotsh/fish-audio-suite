@@ -15,9 +15,9 @@ import io
 import math
 import threading
 import wave
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal, Self
 
 import httpx
@@ -203,6 +203,14 @@ async def _pieces(chunks: Iterable[str], cancel: threading.Event) -> AsyncIterat
         yield piece
 
 
+@dataclass(slots=True, eq=False)
+class _Call:
+    """One ``listen`` or ``speak`` from the moment it is called until it returns."""
+
+    cancel: threading.Event = field(default_factory=threading.Event)
+    stopped: bool = False
+
+
 def _clip_seconds(wav: bytes) -> float:
     try:
         with wave.open(io.BytesIO(wav)) as clip:
@@ -271,10 +279,9 @@ class VoiceEngine:
         self._transcribe: Transcriber = transcriber
         self._latency = sink_latency(config.output_latency, full_screen=False)
         self._busy = threading.Lock()  # one listen or speak at a time
-        self._signal = threading.Lock()  # guards the fields stop() reads
+        self._signal = threading.Lock()  # guards the fields stop() reads, never held long
         self._state: EngineState = "idle"
-        self._active: threading.Event | None = None
-        self._stopped = False
+        self._calls: set[_Call] = set()  # every listen and speak called and not yet returned
         self._closed = False
         self._carry: BargeIn | None = None
 
@@ -333,15 +340,18 @@ class VoiceEngine:
 
         Notes
         -----
-        It never waits for the engine's lock. Does nothing when the engine is idle. A
+        It never waits for the engine's lock. It ends every ``listen`` and ``speak`` that was
+        called before it, the one running and any waiting for it, even one that has not
+        reached the mic or the speaker yet. Does nothing when the engine is idle. A
         ``listen`` that was stopped returns None, and a ``speak`` returns with
         ``interrupted_by="stop"``.
         """
         with self._signal:
-            self._stopped = True
-            active = self._active
-        if active is not None:
-            active.set()
+            calls = list(self._calls)
+            for call in calls:
+                call.stopped = True
+        for call in calls:
+            call.cancel.set()
 
     def close(self) -> None:
         """Stop what is running and release the mic (if the engine opened it) and the recogniser.
@@ -350,25 +360,35 @@ class VoiceEngine:
         -----
         Calling it twice is harmless. Afterwards ``listen`` and ``speak`` raise ``RuntimeError``.
         """
-        self._closed = True
+        with self._signal:
+            self._closed = True
         self.stop()
         with self._busy:
             self._stack.close()
 
-    def _begin(self, state: EngineState) -> threading.Event:
-        if self._closed:
-            raise RuntimeError("the voice engine is closed")
-        cancel = threading.Event()
+    @contextlib.contextmanager
+    def _turn(self, state: EngineState) -> Iterator[_Call]:
+        # The call is registered before it waits for the lock, so a stop() that comes while it
+        # waits, or before it has set anything up, still reaches it.
+        call = _Call()
         with self._signal:
-            self._stopped = False
-            self._active = cancel
-            self._state = state
-        return cancel
-
-    def _end(self) -> None:
-        with self._signal:
-            self._active = None
-            self._state = "idle"
+            if self._closed:
+                raise RuntimeError("the voice engine is closed")
+            self._calls.add(call)
+        try:
+            with self._busy:
+                if self._closed:  # closed while this call waited for the lock
+                    raise RuntimeError("the voice engine is closed")
+                with self._signal:
+                    self._state = state
+                try:
+                    yield call
+                finally:
+                    with self._signal:
+                        self._state = "idle"
+        finally:
+            with self._signal:
+                self._calls.discard(call)
 
     def listen(self, timeout_s: float | None = None) -> Utterance | None:
         """Wait for the user to say something and return it.
@@ -403,12 +423,8 @@ class VoiceEngine:
         """
         if timeout_s is not None and timeout_s < 0:
             raise ValueError("timeout_s must not be negative")
-        with self._busy:
-            cancel = self._begin("listening")
-            try:
-                return self._listen(cancel, timeout_s)
-            finally:
-                self._end()
+        with self._turn("listening") as call:
+            return self._listen(call.cancel, timeout_s)
 
     def _listen(self, cancel: threading.Event, timeout_s: float | None) -> Utterance | None:
         carried, self._carry = self._carry, None
@@ -475,17 +491,12 @@ class VoiceEngine:
         Text that is only narration or punctuation is skipped and counts as completed with
         nothing heard. An iterable is read on a worker thread, so it may block between pieces.
         """
-        with self._busy:
-            cancel = self._begin("speaking")
-            try:
-                return self._speak(text, cancel, barge_in=barge_in)
-            finally:
-                self._end()
+        with self._turn("speaking") as call:
+            return self._speak(text, call, barge_in=barge_in)
 
-    def _speak(
-        self, text: str | Iterable[str], cancel: threading.Event, *, barge_in: bool
-    ) -> SpeakResult:
+    def _speak(self, text: str | Iterable[str], call: _Call, *, barge_in: bool) -> SpeakResult:
         config = self._config
+        cancel = call.cancel
         prepared = ""
         if isinstance(text, str):
             prepared = config.cue_style.shape(text)
@@ -528,12 +539,12 @@ class VoiceEngine:
             cancel.set()
             if thread is not None:
                 thread.join(timeout=_BARGE_JOIN_S)
-        return self._outcome(result, gate)
+        return self._outcome(result, gate, call)
 
-    def _outcome(self, result: TtsResult, gate: BargeGate | None) -> SpeakResult:
+    def _outcome(self, result: TtsResult, gate: BargeGate | None, call: _Call) -> SpeakResult:
         clip = gate.clip() if gate is not None else None
         with self._signal:
-            stopped = self._stopped
+            stopped = call.stopped
         heard = " ".join(strip_cue_tags(result.spoken_so_far).split())
         if result.cancelled and clip is not None and not stopped:
             self._carry = clip
