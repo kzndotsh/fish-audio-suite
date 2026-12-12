@@ -25,6 +25,9 @@ _log = logging.getLogger(__name__)
 LISTEN_SLICE_S: Final = 1.0
 """How long a background listen waits for speech before it checks for a stop, mute or speak."""
 _RETRY_S: Final = 1.0
+"""The always-on loop's first wait after a failure worth another listen; it doubles from there."""
+_MAX_RETRY_S: Final = 30.0
+"""The longest the always-on loop waits between attempts while recognition keeps failing."""
 _HANDOFF_S: Final = 0.05
 """How often a call that needs the background listen to end repeats ``engine.stop``."""
 _MAX_SESSION_CHARS: Final = 200
@@ -607,6 +610,7 @@ class DaemonService:
             self._finish(worker)
 
     def _work_loop(self, worker: _Worker) -> None:
+        failures = 0
         while not worker.stop.is_set():
             if worker.deadline is not None and self._clock() >= worker.deadline:
                 return
@@ -629,7 +633,8 @@ class DaemonService:
                 )
                 if worker.one_shot or failure.fatal or failure.status != 502:
                     return
-                worker.stop.wait(_RETRY_S)
+                worker.stop.wait(min(_MAX_RETRY_S, _RETRY_S * 2**failures))
+                failures = min(failures + 1, 16)
                 continue
             finally:
                 with self._cond:
@@ -637,6 +642,7 @@ class DaemonService:
                     self._listening -= 1
                     self._cond.notify_all()
                 self._refresh_state()
+            failures = 0
             if said is not None:
                 self.hub.publish(
                     "utterance", text=said.text, duration_s=said.duration_s, session=self._floor
