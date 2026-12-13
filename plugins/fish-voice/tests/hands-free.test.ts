@@ -549,7 +549,7 @@ t('/fish listen reports the mode, switches it live and arms for always-on', asyn
   expect(w.paths('/v1/arm')).toHaveLength(1)
   expect(await run('listen sideways')).toContain('Usage')
   w.pushed({ type: 'listen_mode', listen_mode: 'always-on' })
-  await w.clock.settle()
+  await w.clock.advance(250)
   expect(await run('listen')).toBe('Listening mode: always-on.')
 })
 
@@ -571,11 +571,12 @@ t('the listening setting applies to a daemon that started in the other mode', as
   expect(w.paths('/v1/arm')).toHaveLength(1)
 }, { listen_mode: 'always-on' })
 
-t('the listening setting leaves a daemon already in that mode alone', async ($, on) => {
+t('the default listening setting leaves the mode the daemon started in alone', async ($, on) => {
   const w = world(on)
+  w.status.listen_mode = 'always-on'
   await startedMod($, w)
   expect(w.paths('/v1/listen-mode')).toHaveLength(0)
-  expect(w.paths('/v1/arm')).toHaveLength(0)
+  expect(w.paths('/v1/arm')).toHaveLength(1)
 }, { listen_mode: 'toggle' })
 
 t('/fish quit stops the daemon, and the mod reconnects when it is back', async ($, on) => {
