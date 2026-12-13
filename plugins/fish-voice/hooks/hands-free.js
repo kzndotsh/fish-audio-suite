@@ -322,7 +322,10 @@ async function drain($, step) {
       step.outbox = []
       const end = step.isEnded
       const reply = await call($, 'POST', '/v1/speak/stream', { session: S.sessionId, stream: step.id, text, end }, 5_000)
-      if (!reply.ok || reply.json?.active === false) step.isDead = true
+      if (!reply.ok) {
+        step.isDead = true
+        $.ui.log('fish-voice: the daemon would not speak this reply (' + String(reply.json?.message ?? reply.status) + ')')
+      } else if (reply.json?.active === false) step.isDead = true
       else if (end) step.isSent = true
     }
   } catch (error) {

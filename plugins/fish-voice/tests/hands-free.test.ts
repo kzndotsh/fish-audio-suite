@@ -35,6 +35,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     netDown: false,
     status: { state: 'idle', muted: false, armed: false, listen_mode: 'toggle' } as any,
     speakActive: true,
+    speakRefused: false,
     submitResult: (_e: any): any => ({ text: 'ok' }),
     daemonUp: files.daemon !== false,
     seq: 0,
@@ -81,6 +82,10 @@ function world(on: any, files: { daemon?: boolean } = {}) {
       if (!url.searchParams.has('after')) return json({ events: [], seq: w.seq, lost: 0 })
       const after = Number(url.searchParams.get('after'))
       return json({ events: events.filter(x => x.seq > after), seq: w.seq, lost: 0 })
+    }
+    if (url.pathname === '/v1/speak/stream' && w.speakRefused) {
+      const refusal = { error: 'too_many_streams', message: 'too many speech streams are open' }
+      return { value: { status: 429, ok: false, headers: {}, text: JSON.stringify(refusal) } }
     }
     if (url.pathname === '/v1/speak/stream') return json({ accepted: true, active: w.speakActive })
     if (url.pathname === '/v1/arm') return json({ armed: true, listen_mode: 'toggle' })
@@ -200,6 +205,21 @@ t('the stream goes on without waiting when the daemon is slow, and stops sending
   // The daemon said the stream was over: nothing more is sent after the first reply.
   expect(w.paths('/v1/speak/stream')).toHaveLength(1)
   expect(w.logs).toEqual([])
+})
+
+t('a reply the daemon refuses to speak is logged, and nothing more is sent', async ($, on) => {
+  const w = world(on)
+  w.speakRefused = true
+  stepStub(on, [
+    { kind: 'text', index: 0, text: 'One. ' },
+    { kind: 'text', index: 0, text: 'Two. ' },
+    { kind: 'stop', stopReason: 'end_turn', usage: null },
+  ])
+  await startedMod($, w)
+  await turnStep($, 't1', 0, [])
+  await w.clock.settle()
+  expect(w.paths('/v1/speak/stream')).toHaveLength(1)
+  expect(w.logs.some(line => line.includes('too many speech streams are open'))).toBe(true)
 })
 
 t('a heard utterance for this session starts a prompt as the user when idle', async ($, on) => {
