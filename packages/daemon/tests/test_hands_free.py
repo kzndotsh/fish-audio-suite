@@ -308,6 +308,7 @@ def test_a_mod_note_expires_unless_repeated(make_daemon: Any) -> None:
     "body",
     [
         {"session": "s", "attached": True, "speak_mode": "loud"},
+        {"session": "s", "attached": True, "speak_mode": ""},
         {"session": "s"},
         {"session": " ", "attached": True},
         {"attached": True},
