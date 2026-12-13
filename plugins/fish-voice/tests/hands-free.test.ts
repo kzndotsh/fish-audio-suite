@@ -614,7 +614,7 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   expect(w.paths('/v1/shutdown')).toHaveLength(1)
   expect(await run('status')).toContain('voice daemon not connected')
   // A command cannot start the daemon, so on says what will.
-  expect(await run('on')).toBe('Hands-free voice is on. The voice daemon is off: it starts with your next message.')
+  expect(await run('on')).toBe('Hands-free voice is on. If the voice daemon is off, it starts with your next message.')
   expect(await run('quit')).toBe(
     'The voice daemon is not running. It starts again with your next message, or ask Claude to say something.',
   )

@@ -267,6 +267,11 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path, _, query = self.path.partition("?")
         service = self._daemon.service
+        if service.shutdown_requested.is_set():
+            # A start that sees this daemon still answering would leave it to exit and start
+            # nothing. Refused, it counts as gone, and the start runs a new daemon at once.
+            self._fail(503, "shutting_down", "the daemon is shutting down")
+            return
         service.touch()
         if method == "GET" and path == EVENTS_PATH:
             self._stream()
