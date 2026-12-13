@@ -260,6 +260,7 @@ def test_voice_status_reports_the_daemon_and_whether_this_session_has_the_floor(
         "muted": False,
         "voice_id": "v1",
         "floor": SESSION,
+        "mods": [SESSION],
     }
     client = FakeClient({"status": status})
     text, is_error = _call(_bridge(client, tmp_path), "voice_status", {})
@@ -269,6 +270,24 @@ def test_voice_status_reports_the_daemon_and_whether_this_session_has_the_floor(
     assert reported["this_session_has_the_floor"] is True
     assert reported["voice_id"] == "v1"
     assert reported["speak_mode"] == "all"
+    # The mod speaks this session's replies, so Claude can tell it is being heard.
+    assert reported["hands_free_mod_attached"] is True
+    assert reported["written_replies_are_spoken"] is True
+
+
+def test_voice_status_without_a_mod_says_replies_are_not_spoken(tmp_path: Path) -> None:
+    status = {
+        "state": "idle",
+        "listen_mode": "toggle",
+        "muted": False,
+        "voice_id": "v1",
+        "floor": None,
+        "mods": ["another-session"],
+    }
+    client = FakeClient({"status": status})
+    reported = json.loads(_call(_bridge(client, tmp_path), "voice_status", {})[0])
+    assert reported["hands_free_mod_attached"] is False
+    assert reported["written_replies_are_spoken"] is False
 
 
 def test_voice_status_never_starts_the_daemon(tmp_path: Path) -> None:
@@ -465,15 +484,22 @@ def test_the_modes_come_from_the_plugin_settings_and_bad_values_fall_back() -> N
 
 @pytest.mark.parametrize(
     ("mode", "phrase"),
-    [("all", "Narrate"), ("final", "read aloud for you"), ("off", "Do not speak unless")],
+    [
+        ("all", "your text is your voice"),
+        ("final", "read aloud for you"),
+        ("off", "Do not speak unless"),
+    ],
 )
 def test_the_instructions_follow_the_speak_mode(mode: Any, phrase: str) -> None:
     text = instructions(mode)
     assert phrase in text
-    assert "Never read code" in text
-    # A transcribed prompt is speech: Claude must not answer that it cannot hear.
+    # A transcribed prompt is speech, marked by the mod: Claude must recognise it.
+    assert "starts with [voice]" in text
     assert "never say you cannot hear them" in text
-    assert "follows the mode above" in text
+    assert "did not use voice" in text
+    # Paths are spoken naturally by the daemon now, so the old on-screen rule is gone.
+    assert "Never read code, paths" not in text
+    assert "does not need to look" in text
 
 
 def test_main_runs_the_server_on_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
