@@ -100,10 +100,12 @@ class _Stream:
     def __init__(self, idle_s: float) -> None:
         self.pieces: queue.Queue[str | None] = queue.Queue()
         self.cancelled = threading.Event()
+        self.finished = False  # the client said no more pieces are coming
         self._idle_s = idle_s
 
     def finish(self) -> None:
         """Say no more pieces are coming. What was sent is still spoken."""
+        self.finished = True
         self.pieces.put(None)
 
     def cancel(self) -> None:
@@ -534,8 +536,8 @@ class DaemonService:
         -------
         dict
             ``accepted``: True, and ``active``: False when the piece was dropped because the
-            stream already ended (it finished, was stopped, or went idle), so the client can
-            stop sending. The call never waits for the speech.
+            stream already ended (it was closed, finished, was stopped, or went idle), so the
+            client can stop sending. The call never waits for the speech.
 
         Raises
         ------
@@ -557,8 +559,10 @@ class DaemonService:
         ticket = 0
         with self._cond:
             current = self._streams.get(key)
-            if current is not None and current.cancelled.is_set():
-                return {"accepted": True, "active": False}  # stopped, not yet retired
+            if current is not None and (current.cancelled.is_set() or current.finished):
+                # Stopped, or closed by the client, and not yet retired: a piece queued after
+                # the end would never be read.
+                return {"accepted": True, "active": False}
             if current is None:
                 if key in self._ended or not text.strip():
                     return {"accepted": True, "active": False}

@@ -157,6 +157,18 @@ def test_a_piece_for_a_stopped_stream_is_dropped_before_it_is_retired(running: R
     running.engine.hold_speech.set()
 
 
+def test_a_piece_after_the_end_of_a_stream_is_dropped_while_it_still_speaks(
+    running: Running,
+) -> None:
+    client = running.client
+    running.engine.hold_speech = threading.Event()
+    client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    assert client.speak_stream(session="s1", stream="t:0", text="More.")["active"] is False
+    running.engine.hold_speech.set()
+    eventually(lambda: client.status()["state"] == "idle")
+    assert running.engine.speak_calls == ["Hi."]
+
+
 def test_streams_speak_in_the_order_they_opened(running: Running) -> None:
     client = running.client
     running.engine.hold_speech = threading.Event()
