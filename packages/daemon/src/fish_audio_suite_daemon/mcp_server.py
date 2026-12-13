@@ -319,7 +319,14 @@ class VoiceBridge:
         except DaemonError as e:
             # No daemon yet is normal: this tool never starts one, and the next voice call does.
             detail = _NOT_STARTED if e.code == "not_running" else explain(e)
-            return {"running": False, "speak_mode": self.settings.speak_mode, "detail": detail}
+            # No daemon means nothing is read aloud, so say so rather than leave Claude guessing.
+            return {
+                "running": False,
+                "speak_mode": self.settings.speak_mode,
+                "hands_free_mod_attached": False,
+                "written_replies_are_spoken": False,
+                "detail": detail,
+            }
         has_mod = self.settings.session in status.get("mods", [])
         return {
             "running": True,
@@ -393,9 +400,10 @@ def instructions(speak_mode: SpeakMode) -> str:
     """
     mode = {
         "all": (
-            "Speak mode is all. With the hands-free mod on, everything you write in your reply "
-            "is read aloud as you write it: your text is your voice, so when you answer in text "
-            "the user hears it, and speak is not needed (it says so and does nothing). Without "
+            "Speak mode is all. With the hands-free mod on, the prose you write in your reply is "
+            "read aloud as you write it: your text is your voice, so when you answer in text the "
+            "user hears it, and speak is not needed (it says so and does nothing). Code blocks "
+            "and tables are skipped and stay on screen, so say in prose what they show. Without "
             "the mod, say a short line with speak before long work and sum up with speak when "
             "you finish."
         ),
