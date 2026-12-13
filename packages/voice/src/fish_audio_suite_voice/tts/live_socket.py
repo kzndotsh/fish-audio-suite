@@ -375,6 +375,8 @@ class LiveSocket:
         self._conn: _Conn | None = None
         self._closing = False  # close() was called: a drop now is the turn's own doing
         self._resumes = 0
+        # Audio of words a resume played a second time, left out of what the turn heard.
+        self.repeated_bytes = 0
 
     def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
         """Run one session on the link's socket. See ``FishSocket.stream``.
@@ -426,10 +428,15 @@ class LiveSocket:
             failed=True,
             speed=spec.speed,
         )
-        # Every unheard word goes again, however short: this is the end of the reply.
-        rest = unspoken_text(sent, whole_sentences(heard), min_chars=1)
-        if not rest and outbox.ended:
+        if outbox.ended and not unspoken_text(sent, heard, min_chars=1):
             return None  # every word was spoken: only Fish's finish was lost
+        whole = whole_sentences(heard)
+        # Every unheard word goes again, however short: this is the end of the reply.
+        rest = unspoken_text(sent, whole, min_chars=1)
+        # The words after the last whole sentence are played twice. The turn's count of
+        # what was heard must not move on for the second time.
+        if heard:
+            self.repeated_bytes += outbox.audio_bytes * (len(heard) - len(whole)) // len(heard)
         debug(
             "tts.resume {} of {} chars heard, {} chars to send again",
             len(heard),
