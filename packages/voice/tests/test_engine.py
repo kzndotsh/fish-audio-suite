@@ -526,6 +526,14 @@ def test_play_writes_the_pcm_through_the_speaker_sink(monkeypatch: pytest.Monkey
     assert engine.state == "idle"
 
 
+def test_auto_output_latency_takes_the_larger_buffer(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A daemon's other threads starve a small buffer, and the speech crackles.
+    sink = _RecordingSink()
+    engine, made = _play_engine(monkeypatch, sink)
+    assert engine.play(b"\0\0", sample_rate=24_000) is True
+    assert made[0]["latency"] == "high"
+
+
 def test_play_reports_a_stop_and_kills_the_sink(monkeypatch: pytest.MonkeyPatch) -> None:
     sink = _RecordingSink()
     engine, _ = _play_engine(monkeypatch, sink)
