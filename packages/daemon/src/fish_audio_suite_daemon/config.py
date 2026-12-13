@@ -316,7 +316,9 @@ def load_env_file(config: DaemonConfig, env: Mapping[str, str] | None = None) ->
     return path
 
 
-def voice_config(config: DaemonConfig, *, load_file: bool = True) -> VoiceCliConfig:
+def voice_config(
+    config: DaemonConfig, *, load_file: bool = True, env: Mapping[str, str] | None = None
+) -> VoiceCliConfig:
     """Build the engine's settings.
 
     Parameters
@@ -326,6 +328,8 @@ def voice_config(config: DaemonConfig, *, load_file: bool = True) -> VoiceCliCon
     load_file : bool, optional
         Load the env file first (see ``load_env_file``). ``doctor`` turns it off for a file
         it has reported as unsafe.
+    env : Mapping or None, optional
+        The environment that locates the default env file, as for ``load_env_file``.
 
     Returns
     -------
@@ -341,7 +345,7 @@ def voice_config(config: DaemonConfig, *, load_file: bool = True) -> VoiceCliCon
     from fish_audio_suite_voice.config.settings import load_config  # noqa: PLC0415 - heavy
 
     if load_file:
-        load_env_file(config)
+        load_env_file(config, env)
     loaded = load_config()
     if config.voice_id and not loaded.fish_voice_id.strip():
         return replace(loaded, fish_voice_id=config.voice_id)

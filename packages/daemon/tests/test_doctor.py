@@ -270,6 +270,34 @@ def test_an_env_file_that_is_not_text_fails_to_read(
     assert not checks["FISH_API_KEY"].ok
 
 
+@posix_only
+def test_an_env_file_over_64_kib_fails_with_a_fix_that_names_the_limit(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FISH_API_KEY")
+    _env_file(home, text="# padding\n" * 7000)
+    check = _by_name(home / "state")["env file (read)"]
+    assert not check.ok
+    assert "64 KiB" in check.fix
+
+
+@posix_only
+def test_the_key_comes_from_the_env_file_the_check_looked_at(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The doctor is handed an environment that points at another config folder: the file it
+    # checks there is the one it loads, not the default the process environment points at.
+    monkeypatch.delenv("FISH_API_KEY")
+    other = home / "other"
+    _env_file(other)
+    checks = {
+        c.name: c
+        for c in doctor.run_checks(home / "state", {"XDG_CONFIG_HOME": str(other / "config")})
+    }
+    assert str(other) in checks["env file"].detail
+    assert checks["FISH_API_KEY"].ok
+
+
 # -- audio devices, the macOS hint, uvx -------------------------------------------------------
 
 
