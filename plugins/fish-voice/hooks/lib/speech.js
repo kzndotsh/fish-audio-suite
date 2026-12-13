@@ -95,10 +95,13 @@ export function speakable(sentence) {
   let text = line.replace(/^(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/, '')
   text = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
   text = text.replace(/https?:\/\/\S+?(?=[.,;:!?)]*(?:\s|$))/g, 'a link')
-  // An underscore inside a word is part of a name (speak_stream), which the daemon says as
-  // words; only one at a word's edge is emphasis. Backticks stay: they tell the daemon a
-  // token is code, and it drops them.
-  text = text.replace(/[*~]/g, '').replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
+  // Inline code keeps its marks: the backticks tell the daemon it is code (`__init__`),
+  // and the daemon drops them. Outside it, an underscore run inside a word is part of a name
+  // (speak_stream, foo__bar); only one at a word's edge is emphasis.
+  text = text.replace(
+    /`[^`]*`|[*~]|(?<![\p{L}\p{N}_])_+(?=[\p{L}\p{N}])|(?<=[\p{L}\p{N}])_+(?![\p{L}\p{N}_])/gu,
+    (match) => (match.startsWith('`') ? match : ''),
+  )
   text = text.replace(/\s+/g, ' ').trim()
   return /[\p{L}\p{N}]/u.test(text) ? text : ''
 }
