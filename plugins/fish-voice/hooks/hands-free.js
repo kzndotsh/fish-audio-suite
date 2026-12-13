@@ -33,7 +33,7 @@ const REFUSED = [
 const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
-const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id>'
+const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle]'
 
 // Settings from the plugin's userConfig, set by register().
 const cfg = {
@@ -59,6 +59,7 @@ const S = {
   voiceState: 'idle',
   muted: false,
   armed: false,
+  listenMode: 'toggle', // as the daemon last said
   partial: '',
   // Claude's side
   turnId: null,
@@ -155,6 +156,7 @@ function applyStatus(status) {
   S.voiceState = status.state ?? 'idle'
   S.muted = status.muted === true
   S.armed = status.armed === true
+  S.listenMode = status.listen_mode ?? S.listenMode
 }
 
 // Say a mod is attached, so the MCP speak tool and the end-of-turn reading do not repeat
@@ -460,6 +462,9 @@ function handleEvent($, event) {
     case 'armed':
       S.armed = event.armed === true
       break
+    case 'listen_mode':
+      S.listenMode = event.listen_mode ?? S.listenMode
+      break
     case 'interim':
       S.partial = String(event.text ?? '')
       break
@@ -487,6 +492,29 @@ function describe() {
   parts.push(bandWord())
   if (S.lockout) parts.push('waiting for you to type')
   return parts.join(', ')
+}
+
+const LISTEN_ALIASES = { always: 'always-on', 'always-on': 'always-on', toggle: 'toggle' }
+
+// /fish listen [always-on|toggle]: report the mode, or switch it in the running daemon. Always-on
+// starts listening right away, as it does when the mod connects.
+async function setListenMode($, word) {
+  if (word === '') return 'Listening mode: ' + S.listenMode + '.'
+  const mode = LISTEN_ALIASES[word]
+  if (mode === undefined) return 'Usage: /fish listen always-on | toggle'
+  const reply = await postQuiet($, '/v1/listen-mode', { mode })
+  if (reply === null) return 'Could not reach the voice daemon.'
+  if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused that mode.')
+  S.listenMode = reply.json.listen_mode
+  S.armed = reply.json.armed === true
+  if (mode === 'always-on' && !S.armed && !S.muted) {
+    const armed = await postQuiet($, '/v1/arm', {})
+    S.armed = armed?.ok === true && armed.json.armed === true
+  }
+  show($)
+  return mode === 'always-on'
+    ? 'Always listening' + (S.muted ? ' (muted: run /fish unmute).' : '.')
+    : 'Listening on demand: press ' + cfg.talkKey + ' or run /fish talk.'
 }
 
 async function runFish($, args) {
@@ -523,6 +551,8 @@ async function runFish($, args) {
       if (reply === null) return 'Could not reach the voice daemon.'
       return reply.ok ? 'Voice is now ' + reply.json.voice_id + '.' : String(reply.json?.message ?? 'The daemon refused that voice.')
     }
+    case 'listen':
+      return setListenMode($, rest.join(' '))
     case '':
     case 'status':
       return describe()
@@ -550,8 +580,8 @@ export function register(on, options) {
       // Last, because a taken name makes this call throw and ends the hook.
       await $.command.register({
         name: 'fish',
-        description: 'Hands-free voice: on, off, mute, unmute, talk, stop, status, voice <id>',
-        argumentHint: 'on|off|mute|unmute|talk|stop|status|voice <id>',
+        description: 'Hands-free voice: on, off, mute, unmute, talk, stop, status, voice <id>, listen',
+        argumentHint: 'on|off|mute|unmute|talk|stop|status|voice <id>|listen [always-on|toggle]',
         immediate: true,
       })
     } catch (error) {
