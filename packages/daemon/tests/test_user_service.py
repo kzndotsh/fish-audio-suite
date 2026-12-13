@@ -68,6 +68,7 @@ def test_the_linux_plan_runs_this_interpreter_with_the_env_file(home: dict[str, 
     )
 
 
+@posix_only
 def test_the_plan_forwards_an_env_file_and_a_state_folder(home: dict[str, str]) -> None:
     service = user_service.plan(
         home, env_file=Path("/secure/k.env"), state_dir=Path("/run/me"), platform="linux"
@@ -95,6 +96,7 @@ def test_windows_has_no_plan_and_rendering_says_so(home: dict[str, str]) -> None
     assert not user_service.status(service).installed
 
 
+@posix_only
 def test_the_unit_runs_serve_and_restarts_on_failure(home: dict[str, str]) -> None:
     text = user_service.render(user_service.plan(home, platform="linux"))
     assert "[Service]" in text
@@ -104,6 +106,7 @@ def test_the_unit_runs_serve_and_restarts_on_failure(home: dict[str, str]) -> No
     assert "FISH_API_KEY" not in text  # the key lives in the env file, never in the unit
 
 
+@posix_only
 def test_a_path_with_spaces_or_percent_is_quoted_for_systemd(home: dict[str, str]) -> None:
     service = user_service.plan(home, env_file=Path("/my keys/100%/d$.env"), platform="linux")
     text = user_service.render(service)
@@ -122,6 +125,7 @@ def test_a_path_with_a_line_break_is_refused_not_written_into_the_file(
         user_service.render(service, home)
 
 
+@posix_only
 def test_the_plist_is_valid_and_keeps_the_agent_alive(home: dict[str, str]) -> None:
     service = user_service.plan(home, platform="darwin")
     parsed = plistlib.loads(user_service.render(service, home).encode())
@@ -294,6 +298,7 @@ def test_the_real_runner_captures_output() -> None:
 # -- the command ------------------------------------------------------------------------------
 
 
+@posix_only
 def test_service_install_print_shows_the_unit_and_installs_nothing(
     home: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
