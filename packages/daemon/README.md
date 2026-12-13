@@ -44,6 +44,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `POST` | `/v1/stop` | `session?` | Ends the speech or listen in progress, and a toggle listen. An always-on loop stays armed. With `session` it ends only that session's calls and speech streams (including its audible speech), and a toggle listen only when that session holds the floor; other sessions' running and queued speech is left alone. Without it, everything |
 | `POST` | `/v1/mute` | `muted` | Muted means no listening: a listen in progress ends, a toggle `arm` is disarmed, `listen` returns null at once, the always-on loop pauses. Only listening stops: speech, including what other sessions have queued, carries on |
 | `POST` | `/v1/voice` | `voice_id` | The voice in effect |
+| `POST` | `/v1/listen-mode` | `mode` (`toggle`, `always-on`) | `listen_mode` in effect and `armed`. Switches the mode without a restart and ends the background listen the old mode had running; it never arms, so `arm` afterwards to start the always-on loop. A bad `mode` is a 400 |
 | `POST` | `/v1/floor` | `session` | The floor holder |
 | `POST` | `/v1/arm`, `/v1/disarm` | `timeout_s?` (arm, toggle mode) | See below |
 | `POST` | `/v1/shutdown` | | The daemon exits after replying |
@@ -69,6 +70,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `interim` | `text`, while the user is still speaking, when the recogniser streams |
 | `dropped` | `reason`, `chars`: speech heard and not answered |
 | `muted`, `armed`, `floor`, `voice` | the new value, and `listen_mode` for `armed` |
+| `listen_mode` | the mode now in effect |
 | `error` | `code`, `message`, `fatal?` |
 | `overflow` | `dropped`: this client was too slow and missed that many events |
 

@@ -141,6 +141,9 @@ def test_a_bad_content_length_is_a_400(running: Running) -> None:
         ("/v1/mute", {"muted": "yes"}),
         ("/v1/voice", {"voice_id": "  "}),
         ("/v1/voice", {}),
+        ("/v1/listen-mode", {}),
+        ("/v1/listen-mode", {"mode": 3}),
+        ("/v1/listen-mode", {"mode": "push"}),
         ("/v1/floor", {"session": ""}),
         ("/v1/floor", {"session": "x" * 201}),
         ("/v1/arm", {"timeout_s": -2}),
@@ -154,6 +157,11 @@ def test_a_bad_field_is_a_400(running: Running, path: str, body: dict[str, objec
     assert status == 400, data
     assert data["error"] == "bad_request"
     assert data["fatal"] is False
+
+
+def test_the_listen_mode_route_switches_the_mode(running: Running) -> None:
+    status, body, _ = running.raw("POST", "/v1/listen-mode", {"mode": "always-on"})
+    assert (status, body) == (200, {"listen_mode": "always-on", "armed": False})
 
 
 def test_a_failure_inside_a_route_is_a_500_and_the_daemon_carries_on(

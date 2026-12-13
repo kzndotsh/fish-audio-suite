@@ -412,6 +412,21 @@ class DaemonClient:
         """
         return self._post("/v1/voice", {"voice_id": voice_id})
 
+    def set_listen_mode(self, mode: str) -> Json:
+        """Switch the listening mode without restarting the daemon.
+
+        Parameters
+        ----------
+        mode : {"toggle", "always-on"}
+            The mode from now on. A change ends the background listen; it does not arm.
+
+        Returns
+        -------
+        dict
+            ``listen_mode`` in effect and ``armed``.
+        """
+        return self._post("/v1/listen-mode", {"mode": mode})
+
     def claim_floor(self, session: str) -> Json:
         """Make a session the one that background utterances are addressed to.
 

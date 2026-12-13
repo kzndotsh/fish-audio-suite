@@ -413,3 +413,43 @@ def test_shutdown_ends_the_loop_and_the_daemon(always_on: Running) -> None:
     always_on.thread.join(timeout=3)
     assert not always_on.thread.is_alive()
     assert always_on.engine.closed is True
+
+
+# -- switching the mode while running -------------------------------------------------------
+
+
+def test_the_mode_switches_live_and_status_follows(running: Running) -> None:
+    stream = running.client.events(idle_timeout_s=5)
+    next(stream)
+    assert running.client.set_listen_mode("always-on") == {
+        "listen_mode": "always-on",
+        "armed": False,
+    }
+    assert running.client.status()["listen_mode"] == "always-on"
+    event = _wait_for(stream, "listen_mode")
+    stream.close()
+    assert event["listen_mode"] == "always-on"
+    # Switching does not arm; arming now starts the always-on loop.
+    assert running.client.arm() == {"armed": True, "listen_mode": "always-on"}
+    assert running.client.set_listen_mode("always-on") == {
+        "listen_mode": "always-on",
+        "armed": True,
+    }
+
+
+def test_an_invalid_mode_is_a_400_and_changes_nothing(running: Running) -> None:
+    with pytest.raises(DaemonError) as raised:
+        running.client.set_listen_mode("push")
+    assert (raised.value.status, raised.value.code) == (400, "bad_request")
+    assert running.client.status()["listen_mode"] == "toggle"
+
+
+def test_switching_to_toggle_stops_the_always_on_loop(always_on: Running) -> None:
+    always_on.client.arm()
+    eventually(lambda: always_on.engine.state == "listening")
+    assert always_on.client.set_listen_mode("toggle") == {"listen_mode": "toggle", "armed": False}
+    assert always_on.client.status()["armed"] is False
+    always_on.engine.heard.put(said("too late"))
+    assert always_on.engine.heard.qsize() == 1
+    # The toggle key works from here on.
+    assert always_on.client.arm() == {"armed": True, "listen_mode": "toggle"}

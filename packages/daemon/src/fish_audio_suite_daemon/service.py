@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
 from fish_audio_suite_daemon._version import read_version
@@ -18,7 +18,7 @@ from fish_audio_suite_daemon.config import DaemonConfig
 from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.hub import EventHub
-from fish_audio_suite_daemon.protocol import PROTOCOL, DaemonState
+from fish_audio_suite_daemon.protocol import LISTEN_MODES, PROTOCOL, DaemonState
 from fish_audio_suite_voice import (
     CallHandle,
     PortAudioMissingError,
@@ -983,6 +983,41 @@ class DaemonService:
             raise ServiceError(400, "bad_request", str(e)) from e
         self.hub.publish("voice", voice_id=self._engine.voice_id)
         return {"voice_id": self._engine.voice_id}
+
+    def set_listen_mode(self, mode: str) -> Result:
+        """Switch between ``toggle`` and ``always-on`` listening while the daemon runs.
+
+        A change ends the background listen that is running, since a toggle listen and the
+        always-on loop are different workers; a change to the mode already in effect does
+        nothing. Switching never arms: the caller arms afterwards when it wants to listen.
+
+        Parameters
+        ----------
+        mode : {"toggle", "always-on"}
+            The listening mode from now on.
+
+        Returns
+        -------
+        dict
+            ``listen_mode`` in effect and ``armed``.
+
+        Raises
+        ------
+        ServiceError
+            400 when the mode is neither of the two.
+        """
+        chosen = next((m for m in LISTEN_MODES if m == mode), None)
+        if chosen is None:
+            raise ServiceError(400, "bad_request", f"mode must be one of {', '.join(LISTEN_MODES)}")
+        with self._cond:
+            changed = chosen != self._config.listen_mode
+            self._config = replace(self._config, listen_mode=chosen)
+        if changed:
+            self.disarm()
+            self.hub.publish("listen_mode", listen_mode=chosen)
+        with self._cond:
+            armed = self._worker is not None
+        return {"listen_mode": chosen, "armed": armed}
 
     def request_shutdown(self) -> Result:
         """Ask the daemon to exit: end the background listen and wake the server loop.
