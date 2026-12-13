@@ -1059,10 +1059,10 @@ class DaemonService:
         Raises
         ------
         ServiceError
-            409 when muted in ``toggle`` mode.
+            409 when muted in ``toggle`` mode, or when the listening mode changed while arming.
         """
-        mode = self._config.listen_mode
         with self._cond:
+            mode = self._config.listen_mode
             if self._worker is not None:
                 if mode == "always-on":
                     return {"armed": True, "listen_mode": mode}
@@ -1080,6 +1080,8 @@ class DaemonService:
         with self._cond:
             if self._worker is not None:  # another request armed first
                 return {"armed": True, "listen_mode": mode}
+            if self._config.listen_mode != mode:  # set_listen_mode ran meanwhile
+                raise ServiceError(409, "mode_changed", "the listening mode changed; arm again")
             self._worker = worker
         worker.thread = threading.Thread(
             target=self._work, args=(worker,), name="daemon-listen", daemon=True

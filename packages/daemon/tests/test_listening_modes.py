@@ -437,6 +437,27 @@ def test_the_mode_switches_live_and_status_follows(running: Running) -> None:
     }
 
 
+def test_an_arm_that_races_a_mode_switch_starts_no_stale_worker(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fish_audio_suite_daemon import service
+
+    daemon_service = running.daemon.service
+
+    class Worker(service._Worker):  # pyright: ignore[reportPrivateUsage]
+        def __init__(self, *, one_shot: bool, deadline: float | None) -> None:
+            super().__init__(one_shot=one_shot, deadline=deadline)
+            monkeypatch.setattr(service, "_Worker", service._Worker)  # pyright: ignore[reportPrivateUsage]
+            daemon_service.set_listen_mode("always-on")
+
+    monkeypatch.setattr(service, "_Worker", Worker)
+    with pytest.raises(DaemonError) as raised:
+        running.client.arm()
+    assert (raised.value.status, raised.value.code) == (409, "mode_changed")
+    assert running.client.status()["armed"] is False
+    assert running.client.arm() == {"armed": True, "listen_mode": "always-on"}
+
+
 def test_an_invalid_mode_is_a_400_and_changes_nothing(running: Running) -> None:
     with pytest.raises(DaemonError) as raised:
         running.client.set_listen_mode("push")
