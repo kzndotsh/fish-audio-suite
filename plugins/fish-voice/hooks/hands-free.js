@@ -5,6 +5,7 @@
 //   - utterances     the daemon's heard-speech events become prompts, with no tool call
 //   - barge-in       talking over Claude stops the audio, and "stop", "wait", "actually ..." end the turn
 //   - band + status  idle, listening, speaking or muted, the partial transcript, Mute and Stop
+//                    (offline: a note on what starts the daemon, and no buttons)
 //   - keys, /fish    toggle-to-talk and stop keys, and instant commands
 //
 // Nothing here waits on the network inside Claude's stream: text goes out through a queue that
@@ -105,7 +106,7 @@ function wantsStreaming(turnId) {
 function statusText() {
   if (!S.enabled) return undefined
   if (S.lockout) return 'type anything to resume voice'
-  if (!S.online) return S.everOnline ? 'voice daemon not reachable, retrying' : undefined
+  if (!S.online) return undefined // the band says offline; one place is enough
   if (S.muted) return 'voice muted'
   if (S.voiceState === 'listening') return S.partial ? 'listening: ' + S.partial : 'listening'
   if (S.voiceState === 'speaking') return 'speaking'
@@ -738,6 +739,11 @@ export function register(on, options) {
       children.push(Text({ dimColor: true, wrap: 'truncate-end', children: ['"' + S.partial + '"'] }))
     }
     if (S.lockout) children.push(Text({ color: 'warning', children: ['type anything to resume voice'] }))
+    // Offline the buttons would do nothing. A mod cannot start the daemon, so say what does.
+    if (!S.online) {
+      children.push(Text({ dimColor: true, children: ['starts with the next session or voice request'] }))
+      return Box({ flexDirection: 'row', columnGap: 2, children })
+    }
     children.push(
       Button({
         key: 'mute',

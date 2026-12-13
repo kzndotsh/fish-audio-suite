@@ -442,6 +442,18 @@ t('the band shows the state, the words heard and works Mute and Stop', async ($,
   await ui.unmount()
 })
 
+t('offline, the band says so and drops Mute and Stop', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  await $.command.run({ command: 'fish', args: 'quit' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'voice offline' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'starts with the next session or voice request' })).toBeDefined()
+  expect(await ui.find({ key: 'mute' })).toBeUndefined()
+  expect(await ui.find({ key: 'stop' })).toBeUndefined()
+  await ui.unmount()
+})
+
 t('the band is not drawn until a daemon has been seen', async ($, on) => {
   const w = world(on, { daemon: false })
   on('ui.render', () => ({ type: 'Text', props: {}, children: ['engine'] }))
@@ -668,7 +680,11 @@ t('losing the daemon shows it, then it reconnects with a growing wait', async ($
   expect(w.paths('/v1/floor')).toHaveLength(1)
   w.netDown = true
   await w.clock.advance(250)
-  expect(w.statuses[w.statuses.length - 1]).toBe('voice daemon not reachable, retrying')
+  // Only the band says so: the status line stays clear rather than repeat it.
+  expect(w.statuses[w.statuses.length - 1]).toBeUndefined()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'voice offline' })).toBeDefined()
+  await ui.unmount()
   // The first retry is 1 s away, the second 2 s after that failure.
   w.netDown = false
   await w.clock.advance(500)

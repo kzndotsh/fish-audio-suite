@@ -67,7 +67,7 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
 - **Band and status.** A row above the prompt shows `voice idle`, `listening`, `speaking` or
   `muted`, what is being heard, and Mute and Stop buttons. The same state is mirrored on the status
   line under the prompt, because you can collapse the band (the mod cannot reopen it). The status
-  line shows nothing while voice is idle.
+  line shows nothing while voice is idle. When the daemon is offline (after `/fish quit`, say) the band says `voice offline` and what starts it again, with no buttons, and the status line stays clear.
 - **Keys** (terminal only, key presses only): `meta+h` opens the microphone and a second press
   closes it (it cuts off Claude's speech first when it is speaking); `meta+k` stops the speech and
   keeps Claude quiet for the rest of the turn (only this session's speech: another session's
