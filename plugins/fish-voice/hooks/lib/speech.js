@@ -83,7 +83,8 @@ function softCut(text) {
 
 /**
  * Make one sentence of markdown speakable: no emphasis marks, link labels instead of links,
- * "a link" instead of a bare URL. A table row, or a line with nothing to say, gives ''.
+ * "a link" instead of a bare URL. Code names and backticks are left for the daemon, which
+ * says them as words. A table row, or a line with nothing to say, gives ''.
  *
  * @param {string} sentence
  * @returns {string}
@@ -94,7 +95,10 @@ export function speakable(sentence) {
   let text = line.replace(/^(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/, '')
   text = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
   text = text.replace(/https?:\/\/\S+?(?=[.,;:!?)]*(?:\s|$))/g, 'a link')
-  text = text.replace(/[`*_~]/g, '')
+  // An underscore inside a word is part of a name (speak_stream), which the daemon says as
+  // words; only one at a word's edge is emphasis. Backticks stay: they tell the daemon a
+  // token is code, and it drops them.
+  text = text.replace(/[*~]/g, '').replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
   text = text.replace(/\s+/g, ' ').trim()
   return /[\p{L}\p{N}]/u.test(text) ? text : ''
 }
