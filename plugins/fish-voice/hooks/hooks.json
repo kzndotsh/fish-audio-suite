@@ -1,9 +1,22 @@
 {
-  "description": "Earcons, the end-of-turn reading, and the hands-free mod",
+  "description": "Start the daemon with the session, earcons, the end-of-turn reading, and the hands-free mod",
   "modules": [
     "./hands-free.js"
   ],
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-start.sh\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "Notification": [
       {
         "matcher": "idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",

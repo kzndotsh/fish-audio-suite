@@ -33,6 +33,8 @@ const REFUSED = [
 const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
+const NOT_RUNNING =
+  'The voice daemon is not running. It starts with each new Claude Code session, or ask Claude to say something.'
 const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle] | quit'
 
 // Settings from the plugin's userConfig, set by register().
@@ -519,7 +521,7 @@ async function setListenMode($, word) {
   const mode = LISTEN_ALIASES[word]
   if (mode === undefined) return 'Usage: /fish listen always-on | toggle'
   const reply = await postQuiet($, '/v1/listen-mode', { mode })
-  if (reply === null) return 'Could not reach the voice daemon.'
+  if (reply === null) return NOT_RUNNING
   if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused that mode.')
   S.listenMode = reply.json.listen_mode
   S.armed = reply.json.armed === true
@@ -547,7 +549,7 @@ async function quitDaemon($) {
   const reply = await postQuiet($, '/v1/shutdown', {})
   if (reply === null || !reply.ok) {
     if (!S.online) S.daemon = null
-    return reply === null ? 'The voice daemon is not running.' : String(reply.json?.message ?? 'The daemon refused to stop.')
+    return reply === null ? NOT_RUNNING : String(reply.json?.message ?? 'The daemon refused to stop.')
   }
   S.online = false
   S.daemon = null
@@ -578,9 +580,9 @@ async function runFish($, args) {
       show($)
       return 'Hands-free voice is off. The voice tools still work.'
     case 'mute':
-      return (await setMuted($, true)) ? 'Microphone muted.' : 'Could not reach the voice daemon.'
+      return (await setMuted($, true)) ? 'Microphone muted.' : NOT_RUNNING
     case 'unmute':
-      return (await setMuted($, false)) ? 'Microphone on.' : 'Could not reach the voice daemon.'
+      return (await setMuted($, false)) ? 'Microphone on.' : NOT_RUNNING
     case 'talk':
       await toggleTalk($)
       return 'Toggled the microphone.'
@@ -591,7 +593,7 @@ async function runFish($, args) {
       const id = rest.join(' ')
       if (id === '') return USAGE
       const reply = await postQuiet($, '/v1/voice', { voice_id: id })
-      if (reply === null) return 'Could not reach the voice daemon.'
+      if (reply === null) return NOT_RUNNING
       return reply.ok ? 'Voice is now ' + reply.json.voice_id + '.' : String(reply.json?.message ?? 'The daemon refused that voice.')
     }
     case 'listen':
