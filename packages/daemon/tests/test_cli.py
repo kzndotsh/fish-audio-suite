@@ -535,7 +535,15 @@ def test_hush_from_a_hook_stops_the_session_named_in_its_input(
 
 @pytest.mark.parametrize(
     "data",
-    [b"", b"not json", b"[1]", b'{"session_id": 7}', b'{"session_id": "  "}', b"\xff\xfe"],
+    [
+        b"",
+        b"not json",
+        b"[1]",
+        b'{"session_id": 7}',
+        b'{"session_id": "  "}',
+        b"\xff\xfe",
+        b"[" * 200_000,  # nested too deep for json: RecursionError
+    ],
 )
 def test_hush_from_a_hook_without_a_session_hushes_everything(
     running: Running, monkeypatch: pytest.MonkeyPatch, data: bytes
