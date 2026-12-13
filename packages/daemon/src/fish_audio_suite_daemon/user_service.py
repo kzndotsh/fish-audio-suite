@@ -210,13 +210,17 @@ def render(service: ServicePlan, env: Mapping[str, str] | None = None) -> str:
     raise ServiceError("a user service is not supported on this platform yet")
 
 
+def _failure(what: str, done: subprocess.CompletedProcess[str]) -> ServiceError:
+    detail = (done.stderr or done.stdout).strip().splitlines()
+    return ServiceError(
+        f"{what} failed: {detail[-1] if detail else 'exit ' + str(done.returncode)}"
+    )
+
+
 def _check(command: Sequence[str], what: str) -> None:
     done = _run(command)
     if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip().splitlines()
-        raise ServiceError(
-            f"{what} failed: {detail[-1] if detail else 'exit ' + str(done.returncode)}"
-        )
+        raise _failure(what, done)
 
 
 def _need_file(service: ServicePlan) -> Path:
@@ -285,17 +289,23 @@ def uninstall(service: ServicePlan) -> str:
     Raises
     ------
     ServiceError
-        If the platform is unsupported or ``systemctl`` fails to reload.
+        If the platform is unsupported, or the manager fails to stop the service (the file is
+        then kept, so the service is not left running with nothing to remove it by), or
+        ``systemctl`` fails to reload.
     """
     path = _need_file(service)
     if not path.exists():
         return "not installed"
     if service.kind == "systemd":
-        _run(["systemctl", "--user", "disable", "--now", UNIT_NAME])
+        _check(["systemctl", "--user", "disable", "--now", UNIT_NAME], "systemctl disable --now")
         path.unlink()
         _check(["systemctl", "--user", "daemon-reload"], "systemctl daemon-reload")
     else:
-        _run(["launchctl", "bootout", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"])
+        agent = f"gui/{os.getuid()}/{LAUNCHD_LABEL}"
+        stopped = _run(["launchctl", "bootout", agent])
+        # A failed bootout is fine only when the agent was not loaded to begin with.
+        if stopped.returncode != 0 and _run(["launchctl", "print", agent]).returncode == 0:
+            raise _failure("launchctl bootout", stopped)
         path.unlink()
     return f"stopped and removed {path}"
 
