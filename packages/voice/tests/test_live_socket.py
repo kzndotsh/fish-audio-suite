@@ -59,7 +59,8 @@ class FakeFish:
     sends audio as long as each text takes to say and closes the socket with code 1011 after
     the Nth text, ``speak-drop-stop`` does the same at the stop, without a finish, and
     ``speak`` sends that audio and finishes as usual. ``echo-quiet-drop-stop`` echoes as
-    ``echo`` does and, at the stop, waits a moment and closes the socket without a finish.
+    ``echo`` does and, at the stop, waits a moment and closes the socket without a finish. ``echo-hang`` echoes and then
+    ignores the stop, as a dead connection would.
     """
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
@@ -90,7 +91,7 @@ class FakeFish:
                 elif event == "text":
                     self.sessions[-1].append(message["text"])
                     how = self.fail.get(len(self.sessions) - 1, "")
-                    if how in ("echo", "echo-quiet-drop-stop"):
+                    if how in ("echo", "echo-quiet-drop-stop", "echo-hang"):
                         await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
                     elif how.startswith("speak"):
                         await ws.send(
@@ -99,6 +100,8 @@ class FakeFish:
                         if how == f"speak-drop-{len(self.sessions[-1])}":
                             await ws.close(1011, "idle timeout")
                             return
+                elif event == "stop" and self.fail.get(len(self.sessions) - 1) == "echo-hang":
+                    continue
                 elif event == "stop" and self.fail.get(len(self.sessions) - 1) == "speak-drop-stop":
                     await ws.close(1011, "idle timeout")
                     return
@@ -844,9 +847,9 @@ def test_fish_voiced_all_only_once_its_audio_came_after_the_last_text_and_stoppe
     assert not outbox.voiced_all()  # no audio yet
     outbox.last_audio = 89.0
     assert not outbox.voiced_all()  # text came after the last audio
-    outbox.last_audio = 99.0
-    assert not outbox.voiced_all()  # audio may still be coming
     outbox.last_audio = 97.0
+    assert not outbox.voiced_all()  # audio may still be coming
+    outbox.last_audio = 94.0
     assert outbox.voiced_all()
     outbox.resume_with("rest")
     assert outbox.last_audio is None
@@ -863,3 +866,15 @@ def test_a_socket_this_side_closed_says_so_with_its_code() -> None:
         "WebSocket disconnected unexpectedly (no close frame, closed here with code 1011 "
         "'keepalive ping timeout', 0 kB of audio)"
     )
+
+
+def test_a_socket_silent_long_after_the_stop_ends_the_turn_instead_of_hanging(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A late pong no longer closes the socket, so a dead network is caught by this instead.
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket._NO_REPLY_S", 0.2)
+    fish = FakeFish(fail={0: "echo-hang", 1: "echo-hang", 2: "echo-hang"})
+
+    with pytest.raises(WebSocketError, match=r"nothing from Fish for 0s after the stop"):
+        _resumed_turn(fish, sock_dir, monkeypatch, "Hello there. ", "More.")
+    assert fish.connections == 3  # resumed twice, as for any drop, then given up
