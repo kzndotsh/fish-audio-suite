@@ -39,6 +39,7 @@ from fish_audio_suite_daemon.spoken_forms import SpokenStream, spoken_form
         ("Pass --dry-run or -v.", "Pass dash dash dry run or dash v."),
         ("Set FISH_VOICE_VAD=2", "Set fish voice VAD equals 2"),
         ("Set PORT=8080", "Set port equals 8080"),
+        ("Set PATTERN=foo()", "Set pattern equals foo()"),
         ("End with foo_bar()```", "End with foo bar```"),
         ("Unset BARGE_RMS", "Unset barge RMS"),
     ],
@@ -58,6 +59,7 @@ def test_code_is_said_as_words(written: str, said: str) -> None:
         "My iPhone, eBay and McDonald stay.",
         "The end. Next sentence...",
         "Mr. Smith said so (quietly).",
+        "Jo, a.k.a. the boss, i.e. me.",
         "Plain engine.speak stays, since one dot between words may be a typo.",
     ],
 )
@@ -111,6 +113,17 @@ def test_long_runs_of_capitals_and_marks_stay_fast() -> None:
     import time
 
     start = time.perf_counter()
-    for hostile in ["A" * 5000 + "!", "aA" * 3000 + "_", "x" * 20000 + " y"]:
+    for hostile in [
+        "A" * 5000 + "!",
+        "aA" * 3000 + "_",
+        "x" * 20000 + " y",
+        "a" + "." * 20000 + "json",
+    ]:
         spoken_form(hostile)
     assert time.perf_counter() - start < 1.0
+
+
+def test_a_stream_releases_text_written_without_spaces() -> None:
+    stream = SpokenStream()
+    assert stream.feed("你好。我们") == "你好。"
+    assert stream.feed("x" * 300) == "我们" + "x" * 300
