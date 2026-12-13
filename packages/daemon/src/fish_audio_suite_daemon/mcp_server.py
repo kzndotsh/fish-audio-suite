@@ -268,7 +268,10 @@ class VoiceBridge:
         session = self.settings.session
         sent = self._call(lambda c: c.speak(message, session=session, wait=False, unless_mod=True))
         if sent.get("skipped"):
-            return "Not spoken: the hands-free mod already speaks every reply as it is written."
+            return (
+                "Not spoken: the hands-free mod speaks what you write as you write it, "
+                "so write this in your reply for the user to hear it."
+            )
         return "Speaking."
 
     def listen(self, timeout_s: float | None) -> str:

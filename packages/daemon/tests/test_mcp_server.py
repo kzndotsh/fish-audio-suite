@@ -233,6 +233,7 @@ def test_speak_says_so_when_the_hands_free_mod_already_speaks(tmp_path: Path) ->
     text, is_error = _call(_bridge(client, tmp_path), "speak", {"message": "Building now."})
     assert not is_error
     assert text.startswith("Not spoken")
+    assert "write this in your reply" in text  # so a note given only to speak is not lost
 
 
 def test_listen_returns_the_transcript(tmp_path: Path) -> None:
