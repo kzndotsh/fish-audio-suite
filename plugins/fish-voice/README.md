@@ -54,8 +54,9 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
   out ("The details are on screen."). With `final` the mod leaves speaking to the Stop hook, and
   with `off` nothing is spoken unasked. The mod tells the daemon it speaks everything, so the MCP
   `speak` tool and the Stop hook stay quiet for that session and nothing is said twice.
-- **Hears you without a tool call.** What you say becomes a prompt: your own words when Claude is
-  idle, and added to the running turn when Claude is working. With `listen_mode` `toggle` you press
+- **Hears you without a tool call.** What you say becomes a prompt, starting with `[voice]` so
+  Claude can tell your speech from typing: your own words when Claude is idle, and added to the
+  running turn when Claude is working. With `listen_mode` `toggle` you press
   the talk key first; with `always-on` the daemon listens in the background.
 - **Talking over Claude.** The speech stops at once. By default Claude carries on and reads your
   words at its next step. If you open with a stop phrase (`stop`, `wait`, `hold on`, `cancel`,
@@ -175,10 +176,10 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
   The hooks run `scripts/fish-voice-daemon.sh`, which runs the same pinned release as the MCP
   server through `uvx` with `UV_OFFLINE=1`. They need the MCP server to have started once so the
   release is cached; before that they do nothing.
-- **Skill** `fish-voice`: when to use `converse` or `speak`, keeping spoken replies short, putting
-  code on screen. **Skill** `setup` (`/fish-voice:setup`). **Output style** `voice`, opt in with
-  `/output-style voice`: conversational, one short line before tool calls, code on screen with a
-  spoken summary.
+- **Skill** `fish-voice`: when to use `converse` or `speak`, keeping spoken replies short and
+  complete, and spotting `[voice]` prompts. **Skill** `setup` (`/fish-voice:setup`). **Output style** `voice`, opt in with
+  `/output-style voice`: conversational, one short line before tool calls, and answers you can
+  follow without looking (code and logs summed up, not read out).
 
 Test the mod with `just mod` (or `claude plugin validate plugins/fish-voice` and, in
 `plugins/fish-voice`, `claude plugin test`): no session, network or audio. The tests cannot press a
