@@ -481,6 +481,8 @@ class DaemonService:
         if not text.strip():
             raise ServiceError(400, "bad_request", "text must not be blank")
         if (final or unless_mod) and self._mod_speaks(session):
+            if final:  # the turn is over: its note must not skip the next turn's final speech
+                self._spoke_since_final(session)
             return self._skipped(wait=wait)
         if final and self._spoke_since_final(session):
             return self._skipped(wait=wait)
