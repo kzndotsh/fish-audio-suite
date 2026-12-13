@@ -37,6 +37,7 @@ test('markdown is made speakable, and tables and bare marks say nothing', () => 
 test('code names keep their underscores and backticks for the daemon to say', () => {
   expect(speakable('Call `speak_stream()` in _hands_free.js_ now.')).toBe('Call `speak_stream()` in hands_free.js now.')
   expect(speakable('Override `__init__` and foo__bar, *really*.')).toBe('Override `__init__` and foo__bar, really.')
+  expect(speakable('Use ``a*b`c`` now, *ok*.')).toBe('Use ``a*b`c`` now, ok.')
 })
 
 test('the speaker buffers sentences across chunks and leaves code on screen', () => {
