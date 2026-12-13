@@ -136,9 +136,6 @@ def explain(e: DaemonError) -> str:
     return messages.get(e.code) or f"The voice daemon said: {e}"
 
 
-_RESTARTABLE: Final = frozenset({"not_running", "unreachable"})
-
-
 def _never_arrived(e: DaemonError) -> bool:
     """Say whether a request surely reached no daemon, so sending it again cannot repeat it.
 
@@ -351,12 +348,13 @@ class VoiceBridge:
         Raises
         ------
         ToolError
-            When the daemon is running but refuses.
+            When the daemon is running but refuses, or the request may have reached it but
+            got no answer.
         """
         try:
             self._client().stop()
         except DaemonError as e:
-            if e.code in _RESTARTABLE:
+            if _never_arrived(e):  # a timeout or a dropped reply may have reached a daemon
                 return "Nothing to stop: the voice daemon is not running."
             raise ToolError(explain(e)) from e
         return "Stopped."

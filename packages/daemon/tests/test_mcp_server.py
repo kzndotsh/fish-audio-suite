@@ -267,6 +267,23 @@ def test_stop_with_no_daemon_is_harmless_and_starts_nothing(tmp_path: Path) -> N
     assert started == []
 
 
+def test_stop_with_a_refused_connection_is_harmless(tmp_path: Path) -> None:
+    refused = urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    bridge = _bridge(FakeClient({"stop": _unreachable(refused)}), tmp_path)
+    assert "not running" in bridge.stop()
+
+
+@pytest.mark.parametrize(
+    "cause", [TimeoutError("timed out"), ConnectionResetError(104, "reset")], ids=str
+)
+def test_stop_reports_a_request_that_may_have_reached_a_daemon(
+    tmp_path: Path, cause: BaseException
+) -> None:
+    bridge = _bridge(FakeClient({"stop": _unreachable(cause)}), tmp_path)
+    with pytest.raises(ToolError, match="could not be reached"):
+        bridge.stop()
+
+
 def test_stop_reports_a_daemon_that_refuses(tmp_path: Path) -> None:
     bridge = _bridge(FakeClient({"stop": DaemonError("no", code="unauthorized")}), tmp_path)
     with pytest.raises(ToolError, match="token"):
