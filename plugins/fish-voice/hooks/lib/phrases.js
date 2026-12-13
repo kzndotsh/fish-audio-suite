@@ -43,6 +43,9 @@ export const CHANGE_WORDS = [
   'ignore that',
 ]
 
+/** Said before stop phrases, these add nothing: "actually, no" is still only a stop. */
+const SOFTENERS = ['actually']
+
 function normalise(text) {
   return text
     .toLowerCase()
@@ -62,20 +65,21 @@ function startsWith(words, phrase) {
  * @param {string} text the transcript
  * @returns {{ isStop: boolean, isChange: boolean, isOnlyStop: boolean }} `isStop`: it opens with
  *   a stop phrase; `isChange`: it opens with a change-of-task phrase; `isOnlyStop`: it is nothing
- *   but stop phrases, so there is no instruction to pass on
+ *   but stop phrases, perhaps after "actually", so there is no instruction to pass on
  */
 export function judge(text) {
   const words = normalise(text)
   const isStop = STOP_WORDS.some(p => startsWith(words, p))
   const isChange = CHANGE_WORDS.some(p => startsWith(words, p))
-  let rest = words
+  const softener = SOFTENERS.find(p => startsWith(words, p))
+  let rest = softener === undefined ? words : words.slice(softener.length).trim()
   let isOnlyStop = rest.length > 0
   while (rest.length > 0 && isOnlyStop) {
     const hit = STOP_WORDS.find(p => startsWith(rest, p))
     if (hit === undefined) isOnlyStop = false
     else rest = rest.slice(hit.length).trim()
   }
-  return { isStop, isChange, isOnlyStop: isOnlyStop && words.length > 0 }
+  return { isStop, isChange, isOnlyStop }
 }
 
 /**

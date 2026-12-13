@@ -59,8 +59,9 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
   words at its next step. If you open with a stop phrase (`stop`, `wait`, `hold on`, `cancel`,
   `never mind`, `no`, `not that`) or a change of task (`actually`, `instead`, `don't`, `change of
   plan`), the turn is ended and your words, if there are more than the stop phrase, start the next
-  one. A bare stop phrase sends nothing. With `barge_in` `abort-turn` any talking over Claude ends
-  the turn. The phrase lists are in `hooks/lib/phrases.js`.
+  one. A bare stop phrase sends nothing, even after `actually` (`actually, no`). With `barge_in`
+  `abort-turn` any talking over Claude ends the turn. The phrase lists are in
+  `hooks/lib/phrases.js`.
 - **Band and status.** A row above the prompt shows `voice idle`, `listening`, `speaking` or
   `muted`, what is being heard, and Mute and Stop buttons. The same state is mirrored on the status
   line under the prompt, because you can collapse the band (the mod cannot reopen it). The status
