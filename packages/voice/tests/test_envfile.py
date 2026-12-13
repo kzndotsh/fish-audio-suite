@@ -65,6 +65,14 @@ def test_dotenv_never_overrides_the_process_environment(
     assert os.environ["ENVF_H"] == "from-shell"
 
 
+def test_dotenv_fills_a_variable_that_is_set_but_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ENVF_E", "")  # how a plugin passes a setting left blank
+    _load(tmp_path, "ENVF_E=from-file\n")
+    assert os.environ["ENVF_E"] == "from-file"
+
+
 def test_apply_cli_env_files_warns_for_a_missing_required_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
