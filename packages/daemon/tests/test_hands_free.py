@@ -303,6 +303,18 @@ def test_the_end_of_turn_reading_is_left_to_a_mod_that_speaks_all(running: Runni
     assert running.engine.speak_calls == ["Answer"]
 
 
+def test_a_final_speech_left_to_the_mod_still_ends_the_turn(running: Running) -> None:
+    client = running.client
+    client.set_mod("s1", attached=True, speak_mode="all")
+    client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    eventually(lambda: client.status()["state"] == "idle")
+    assert client.speak("Answer", session="s1", final=True)["skipped"] is True
+    client.set_mod("s1", attached=False)
+    # The next turn spoke nothing, so its final speech is read.
+    assert "skipped" not in client.speak("Next", session="s1", final=True)
+    assert running.engine.speak_calls[-1] == "Next"
+
+
 def test_a_stream_counts_as_speaking_this_turn(running: Running) -> None:
     client = running.client
     client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
