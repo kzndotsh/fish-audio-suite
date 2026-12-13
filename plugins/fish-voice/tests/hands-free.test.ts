@@ -38,6 +38,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     speakRefused: false,
     listenRefused: false,
     armRefused: false,
+    muteRefused: false,
     submitResult: (_e: any): any => ({ text: 'ok' }),
     daemonUp: files.daemon !== false,
     seq: 0,
@@ -94,6 +95,9 @@ function world(on: any, files: { daemon?: boolean } = {}) {
       return { value: { status: 409, ok: false, headers: {}, text: JSON.stringify({ error: 'muted', message: 'unmute before arming' }) } }
     }
     if (url.pathname === '/v1/arm') return json({ armed: true, listen_mode: 'toggle' })
+    if (url.pathname === '/v1/mute' && w.muteRefused) {
+      return { value: { status: 400, ok: false, headers: {}, text: JSON.stringify({ error: 'bad_request', message: 'muted must be a boolean' }) } }
+    }
     if (url.pathname === '/v1/mute') return json({ muted: body.muted })
     if (url.pathname === '/v1/listen-mode') {
       if (w.listenRefused) return { value: { status: 400, ok: false, headers: {}, text: JSON.stringify({ error: 'bad_request', message: 'mode must be one of toggle, always-on' }) } }
@@ -597,7 +601,9 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
   expect(w.paths('/v1/shutdown')).toHaveLength(1)
   expect(await run('status')).toContain('voice daemon not connected')
-  expect(await run('quit')).toContain('The voice daemon is not running.')
+  expect(await run('quit')).toBe(
+    'The voice daemon is not running. It starts with each new Claude Code session, or ask Claude to say something.',
+  )
   w.daemonUp = true
   await w.clock.advance(60_000)
   expect(await run('status')).toContain('voice daemon connected')
@@ -605,6 +611,14 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   await run('off')
   expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
   expect(w.paths('/v1/shutdown')).toHaveLength(2)
+})
+
+t('/fish mute reports a refusal from a running daemon as it is', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  const run = async (args: string) => (await $.command.run({ command: 'fish', args })).text
+  w.muteRefused = true
+  expect(await run('mute')).toBe('muted must be a boolean')
 })
 
 t('/fish off detaches the mod and silences everything, /fish on brings it back', async ($, on) => {
