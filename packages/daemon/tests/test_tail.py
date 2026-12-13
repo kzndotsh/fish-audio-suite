@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from daemon_helpers import Running, eventually
@@ -147,12 +148,23 @@ def test_it_waits_quietly_for_a_daemon_and_reconnects(
     assert capsys.readouterr() == ("", "")  # no chatter on stdout or stderr
 
 
-def test_it_reconnects_when_the_daemon_drops_the_stream(running: Running) -> None:
+def test_it_reconnects_when_the_daemon_drops_the_stream(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connects: list[None] = []
+    real = tail.DaemonClient.events
+
+    def counted(self: tail.DaemonClient, **kwargs: Any) -> Generator[Any]:
+        connects.append(None)
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(tail.DaemonClient, "events", counted)
     with _following(running) as follower:
         _say(running, "one", "a")
         eventually(lambda: follower.lines() == ["heard: one"])
+        assert len(connects) == 1
         running.daemon.service.hub.close()  # ends every stream, as a restart would
-        time.sleep(0.1)
+        eventually(lambda: len(connects) >= 2)  # it tried again (the closed hub refuses it)
         assert follower.thread.is_alive()
 
 
