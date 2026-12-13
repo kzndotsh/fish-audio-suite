@@ -111,14 +111,18 @@ def test_the_folders_read_the_process_environment_by_default(
     assert config_dir() == tmp_path / "c" / "fish-voice"
 
 
-def test_windows_reads_appdata_and_localappdata(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_reads_appdata_and_localappdata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(sys, "platform", "win32")
-    env = {"APPDATA": "/roaming", "LOCALAPPDATA": "/local", "HOME": "/h"}
-    assert config_dir(env) == Path("/roaming/fish-voice")
-    assert state_dir(env) == Path("/local/fish-voice")
+    # Absolute on the host too: a bare "/run" has no drive, so real Windows ignores it.
+    roaming, local, run, home = (tmp_path / name for name in ("roaming", "local", "run", "h"))
+    env = {"APPDATA": str(roaming), "LOCALAPPDATA": str(local), "HOME": str(home)}
+    assert config_dir(env) == roaming / "fish-voice"
+    assert state_dir(env) == local / "fish-voice"
     # XDG_RUNTIME_DIR still wins for the state folder, and a missing APPDATA falls back.
-    assert state_dir({**env, "XDG_RUNTIME_DIR": "/run"}) == Path("/run/fish-voice")
-    assert config_dir({"HOME": "/h"}) == Path("/h/.config/fish-voice")
+    assert state_dir({**env, "XDG_RUNTIME_DIR": str(run)}) == run / "fish-voice"
+    assert config_dir({"HOME": str(home)}) == home / ".config" / "fish-voice"
 
 
 def test_the_environment_voice_wins_over_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
