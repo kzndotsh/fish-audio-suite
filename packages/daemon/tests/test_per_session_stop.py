@@ -123,7 +123,7 @@ def test_mute_ends_a_listen_but_not_a_speech_another_session_has_queued(
     eventually(lambda: len(running.daemon.service._calls) == 2)  # pyright: ignore[reportPrivateUsage]
     running.client.mute(True)
     listening.join(timeout=3)
-    assert heard[0] == {"text": None, "muted": True} or heard[0]["text"] is None
+    assert heard[0] == {"text": None}  # ended by the mute, after it was called
     assert running.engine.stops == 0
     assert running.engine.state == "speaking"  # the speech carried on
     running.engine.hold_speech.set()
@@ -163,14 +163,16 @@ def test_a_converse_muted_while_it_speaks_finishes_the_speech_and_skips_the_list
 def test_a_foreground_call_takes_the_mic_without_ending_other_sessions_calls(
     running: Running,
 ) -> None:
-    # The always-on loop's listen is ended for a call; nothing else is.
-    running.engine.hold_speech = threading.Event()
-    first, second, one, two = _two_speeches(running)
+    # The armed loop's listen is ended for a call; nothing else is.
+    running.client.arm()
+    eventually(lambda: running.engine.state == "listening")
+    first, second, one, two = _two_speeches(running)  # a's speech took the mic from the loop
+    assert running.engine.hold_speech is not None
     running.engine.hold_speech.set()
     one.join(timeout=3)
     two.join(timeout=3)
     assert first[0]["completed"]
-    assert second[0]["completed"]
+    assert second[0]["completed"]  # b's queued call was not ended with the loop's listen
     assert running.engine.stops == 0
 
 
