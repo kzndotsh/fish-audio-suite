@@ -57,7 +57,8 @@ class FakeFish:
     as the session starts, ``chatter-drop`` sends a message that is not audio and then
     closes it, and ``echo`` sends audio for each text and never finishes. ``speak-drop-N``
     sends audio as long as each text takes to say and closes the socket with code 1011 after
-    the Nth text, ``speak-drop-stop`` does the same at the stop, without a finish.
+    the Nth text, ``speak-drop-stop`` does the same at the stop, without a finish, and
+    ``speak`` sends that audio and finishes as usual.
     """
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
@@ -90,7 +91,7 @@ class FakeFish:
                     how = self.fail.get(len(self.sessions) - 1, "")
                     if how == "echo":
                         await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
-                    elif how.startswith("speak-drop"):
+                    elif how.startswith("speak"):
                         await ws.send(
                             ormsgpack.packb({"event": "audio", "audio": _said(message["text"])})
                         )
@@ -781,7 +782,7 @@ def test_a_reply_without_a_stop_that_was_all_spoken_is_not_resumed(
 def test_words_a_resume_says_twice_are_not_counted_twice(
     sock_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fish = FakeFish(fail={0: "speak-drop-2"})
+    fish = FakeFish(fail={0: "speak-drop-2", 1: "speak"})
 
     async def scene() -> int:
         socket = LiveSocket({}, FishLink())
@@ -792,3 +793,19 @@ def test_words_a_resume_says_twice_are_not_counted_twice(
     repeated = asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
     # About "Second one is cut" was played on the first socket and again on the second.
     assert len(_said("Second one is")) < repeated < len(_said("Second one is cut off"))
+
+
+def test_a_resume_that_plays_nothing_takes_nothing_off_what_was_heard(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The new socket drops at once: none of the words owed a second time were played.
+    fish = FakeFish(fail={0: "speak-drop-2", 1: "drop", 2: "drop"})
+
+    async def scene() -> int:
+        socket = LiveSocket({}, FishLink())
+        with pytest.raises(WebSocketError, match="disconnected"):
+            await _turn(socket, "First sentence here. ", "Second one is cut ", "off here.")
+        await socket.close()
+        return socket.repeated_bytes
+
+    assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == 0
