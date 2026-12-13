@@ -208,7 +208,7 @@ def _hook_session(stream: TextIO | None) -> str | None:
         return None
     try:
         event: object = json.loads(box[0])
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: arrays or objects nested too deep
         return None
     if not isinstance(event, dict):
         return None
