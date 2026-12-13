@@ -233,6 +233,50 @@ def test_uninstall_stops_removes_and_reloads(
 
 
 @posix_only
+def test_uninstall_keeps_the_unit_when_systemd_cannot_stop_it(
+    home: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = FakeRun({"disable": _done(1, err="Failed to connect to bus\n")})
+    monkeypatch.setattr(user_service, "_run", run)
+    service = user_service.plan(home, platform="linux")
+    assert service.path is not None
+    service.path.parent.mkdir(parents=True)
+    service.path.write_text("x")
+    with pytest.raises(user_service.ServiceError, match="disable --now failed: Failed to connect"):
+        user_service.uninstall(service)
+    assert service.path.exists()
+
+
+@posix_only
+def test_uninstall_on_macos_keeps_the_plist_when_a_loaded_agent_will_not_stop(
+    home: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = FakeRun({"bootout": _done(5, err="Boot-out failed: 5: Input/output error\n")})
+    monkeypatch.setattr(user_service, "_run", run)
+    service = user_service.plan(home, platform="darwin")
+    assert service.path is not None
+    service.path.parent.mkdir(parents=True)
+    service.path.write_text("x")
+    with pytest.raises(user_service.ServiceError, match="bootout failed: Boot-out failed: 5"):
+        user_service.uninstall(service)
+    assert service.path.exists()
+
+
+@posix_only
+def test_uninstall_on_macos_removes_the_plist_of_an_agent_that_was_not_loaded(
+    home: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = FakeRun({"bootout": _done(113), "print": _done(113)})
+    monkeypatch.setattr(user_service, "_run", run)
+    service = user_service.plan(home, platform="darwin")
+    assert service.path is not None
+    service.path.parent.mkdir(parents=True)
+    service.path.write_text("x")
+    assert "removed" in user_service.uninstall(service)
+    assert not service.path.exists()
+
+
+@posix_only
 def test_uninstall_on_macos_boots_the_agent_out(
     home: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
