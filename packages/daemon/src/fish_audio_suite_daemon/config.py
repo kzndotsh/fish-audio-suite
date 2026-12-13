@@ -45,6 +45,10 @@ ENV_FILENAME: Final = "daemon.env"
 ENV_PREFIX: Final = "FISH_"
 _MAX_ENV_BYTES: Final = 64 * 1024
 _APP_DIR: Final = "fish-voice"
+DAEMON_VAD: Final = 2
+"""``FISH_VOICE_VAD`` unless set: the pickier detector, since a terminal user types all the time."""
+DAEMON_BARGE_RMS: Final = 800.0
+"""``FISH_VOICE_BARGE_RMS`` unless set: above most key clicks with the mic gain on (issue #58)."""
 _KEYS: Final = frozenset({"listen_mode", "voice_id", "idle_exit_s", "env_file"})
 
 
@@ -335,7 +339,10 @@ def voice_config(
     -------
     VoiceCliConfig
         The voice package's settings from the environment. ``voice_id`` from the config file
-        fills in only when ``FISH_VOICE_ID`` is blank.
+        fills in only when ``FISH_VOICE_ID`` is blank. Unless the environment or the env file
+        sets them, ``FISH_VOICE_VAD`` is ``DAEMON_VAD`` and ``FISH_VOICE_BARGE_RMS`` is
+        ``DAEMON_BARGE_RMS``: harder to trip than ``fish-voice``'s defaults, because the
+        daemon speaks while its user types, and it has no Fish judge to catch a key click.
 
     Raises
     ------
@@ -347,6 +354,10 @@ def voice_config(
     if load_file:
         load_env_file(config, env)
     loaded = load_config()
+    if "FISH_VOICE_VAD" not in os.environ:
+        loaded = replace(loaded, listen=replace(loaded.listen, vad_aggressiveness=DAEMON_VAD))
+    if "FISH_VOICE_BARGE_RMS" not in os.environ:
+        loaded = replace(loaded, barge=replace(loaded.barge, min_rms=DAEMON_BARGE_RMS))
     if config.voice_id and not loaded.fish_voice_id.strip():
         return replace(loaded, fish_voice_id=config.voice_id)
     return loaded

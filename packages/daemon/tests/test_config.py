@@ -147,6 +147,22 @@ def test_the_file_voice_fills_in_when_the_environment_has_none(
     assert voice_config(DaemonConfig()).fish_voice_id == ""
 
 
+def test_the_daemon_trips_barge_in_harder_than_fish_voice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FISH_VOICE_VAD", raising=False)
+    monkeypatch.delenv("FISH_VOICE_BARGE_RMS", raising=False)
+    config = voice_config(DaemonConfig())
+    assert (config.listen.vad_aggressiveness, config.barge.min_rms) == (2, 800.0)
+
+
+def test_the_environment_still_sets_the_vad_and_barge_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FISH_VOICE_VAD", "1")
+    monkeypatch.setenv("FISH_VOICE_BARGE_RMS", "300")
+    config = voice_config(DaemonConfig())
+    assert (config.listen.vad_aggressiveness, config.barge.min_rms) == (1, 300.0)
+
+
 # -- the env file -----------------------------------------------------------------------------
 
 posix_files = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no mode bits")
