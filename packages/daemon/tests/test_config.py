@@ -152,6 +152,10 @@ def test_the_daemon_trips_barge_in_harder_than_fish_voice(monkeypatch: pytest.Mo
     monkeypatch.delenv("FISH_VOICE_BARGE_RMS", raising=False)
     config = voice_config(DaemonConfig())
     assert (config.listen.vad_aggressiveness, config.barge.min_rms) == (2, 800.0)
+    monkeypatch.setenv("FISH_VOICE_VAD", " ")  # blank counts as unset
+    monkeypatch.setenv("FISH_VOICE_BARGE_RMS", "")
+    config = voice_config(DaemonConfig())
+    assert (config.listen.vad_aggressiveness, config.barge.min_rms) == (2, 800.0)
 
 
 def test_the_environment_still_sets_the_vad_and_barge_floor(
