@@ -51,7 +51,9 @@ decides how much you speak unprompted. The server's instructions tell you the cu
 ## Hands-free mod
 
 When the plugin's hands-free mod is attached, what the user says arrives as their next message
-with no tool call. With `speak_mode` `all` your written text is also spoken as you write it, and
+with no tool call, shown as a prompt from the fish-voice plugin. That message is their speech,
+transcribed by Fish: answer it as something you heard, and never tell them you cannot hear them or
+only get text. A transcript can mishear a word or keep filler words, so answer what they meant. With `speak_mode` `all` your written text is also spoken as you write it, and
 `speak` does nothing (it says so), so just write short, speakable sentences. With `final` or `off`
 the mod speaks nothing itself: follow the server's instructions for that mode. Use `converse` only
 for a question that needs the answer before you go on. An interruption by voice may arrive as a

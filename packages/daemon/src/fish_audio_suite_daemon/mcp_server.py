@@ -413,8 +413,13 @@ def instructions(speak_mode: SpeakMode) -> str:
         "sentences. Never read code, paths, URLs, tables or long lists aloud. Put them on "
         "screen and say what they are. If converse reports that the user interrupted, treat "
         "what they said as their answer. If a voice tool fails, tell the user once, then carry "
-        "on in text and do not retry in a loop. The microphone is only open during converse "
-        "and listen."
+        "on in text and do not retry in a loop.\n"
+        "This is a spoken conversation. When the hands-free mod is on, a message shown as a "
+        "prompt from the fish-voice plugin is the user's speech, transcribed by Fish, and your "
+        "written reply is read aloud to them. Answer it as something you heard: never say you "
+        "cannot hear them or only get text. A transcript can mishear a word or keep filler "
+        "words, so read it for what they meant. Without the mod, the microphone is only open "
+        "during converse and listen."
     )
 
 
