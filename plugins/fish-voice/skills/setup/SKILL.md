@@ -42,6 +42,9 @@ options) changes them later:
   store, not in settings.json, and is used for speech and for speech to text.
 - **Fish voice id** (`voice_id`): the reference id of the voice, the last part of its URL on
   fish.audio.
+
+Both may be left empty when `FISH_API_KEY` and `FISH_VOICE_ID` are in the environment or in
+`daemon.env` in the daemon's config folder; the doctor reports either one that is still missing.
 - **Listening** (`listen_mode`): `toggle` opens the microphone only when Claude asks you something;
   `always-on` makes the daemon keep listening in the background once it is armed: the hands-free
   mod arms it when it connects and when you press the talk key.

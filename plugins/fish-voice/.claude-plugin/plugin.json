@@ -30,14 +30,12 @@
       "type": "string",
       "title": "Fish Audio API key",
       "description": "Your key from fish.audio. It is used for speech and for speech to text, and stays out of settings.json.",
-      "sensitive": true,
-      "required": true
+      "sensitive": true
     },
     "voice_id": {
       "type": "string",
       "title": "Fish voice id",
-      "description": "The reference id of the Fish voice Claude speaks in: the last part of a voice's URL on fish.audio.",
-      "required": true
+      "description": "The reference id of the Fish voice Claude speaks in: the last part of a voice's URL on fish.audio."
     },
     "listen_mode": {
       "type": "string",

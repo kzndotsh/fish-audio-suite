@@ -24,7 +24,9 @@ PortAudio, runs the doctor, and starts the daemon with a spoken test.
 ## Settings
 
 Claude Code asks for these when you enable the plugin. Change them later in `/plugin`
-(Installed, fish-voice, Configure options) and run `/reload-plugins`.
+(Installed, fish-voice, Configure options) and run `/reload-plugins`. `fish_api_key` and `voice_id`
+may be left empty: the daemon then takes `FISH_API_KEY` and `FISH_VOICE_ID` from its environment or
+from `daemon.env` in its config folder.
 
 | Setting | Values | What it does |
 | --- | --- | --- |
