@@ -1,6 +1,6 @@
 ---
 name: fish-voice
-description: Use when the user wants to talk with you out loud, asks you to speak or read something aloud, or the voice tools (converse, speak, listen) are available and a reply should be heard. Covers when to converse or speak, how to keep spoken replies short, and what stays on screen.
+description: Use when the user wants to talk with you out loud, asks you to speak or read something aloud, or the voice tools (converse, speak, listen) are available and a reply should be heard. Covers when to converse or speak, how to keep spoken replies short and complete, and how to tell the user's speech from typing.
 ---
 
 # Talking with the user
@@ -27,12 +27,14 @@ When `converse` returns `(user interrupted after: "...")`, the user cut you off 
 the transcript is what they said over you. Treat it as their answer and do not repeat yourself.
 "No speech heard" means a timeout: ask once more at most, then carry on in text.
 
-## Speak briefly, show the rest
+## Speak briefly, and say enough
 
-- Spoken replies are one or two plain sentences, as to a colleague at the next desk. No headings,
-  lists, markdown or emoji. Say numbers and names the way you would say them aloud.
-- Put code, diffs, paths, URLs, tables, logs and long lists on screen, and say what they are:
-  "I've put the patch on screen. It renames the helper and fixes the two callers."
+- Spoken replies are short, plain sentences, as to a colleague at the next desk. No headings,
+  tables, markdown or emoji. The user may not be looking, so give the answer itself, never just
+  "it's on screen".
+- Paths, file names, code names and flags are turned into natural speech by the daemon, so name
+  them when they matter. Do not read out whole code blocks, diffs, logs or long lists unless
+  asked: sum them up ("The patch renames the helper and fixes its two callers.") and offer more.
 - Before long work, say one short line ("Running the tests."), then work. Do not narrate each tool
   call. When you finish, say what happened, not how. These progress lines and results are for
   `speak_mode` `all`; with `final` or `off`, follow the server's instructions on what to say
@@ -51,14 +53,20 @@ decides how much you speak unprompted. The server's instructions tell you the cu
 ## Hands-free mod
 
 When the plugin's hands-free mod is attached, what the user says arrives as their next message
-with no tool call, shown as a prompt from the fish-voice plugin. That message is their speech,
-transcribed by Fish: answer it as something you heard, and never tell them you cannot hear them or
-only get text. A transcript can mishear a word or keep filler words, so answer what they meant. With `speak_mode` `all` your written text is also spoken as you write it, and
-`speak` does nothing (it says so), so just write short, speakable sentences. With `final` or `off`
-the mod speaks nothing itself: follow the server's instructions for that mode. Use `converse` only
-for a question that needs the answer before you go on. An interruption by voice may arrive as a
-message in the middle of your turn: treat it as the user speaking. A bare "stop" or "wait" ends the
-turn and sends nothing.
+with no tool call, starting with `[voice]`. That tag is the only way to tell: a message without it
+was typed. A `[voice]` message is their speech, transcribed by Fish, so answer it as something you
+heard, and never tell them you cannot hear them, only get text, or did not use voice. A transcript
+can mishear a word or keep filler words, so answer what they meant.
+
+With `speak_mode` `all` the mod reads your written text aloud as you write it. That is you
+speaking: if the user asks whether you talked, you did, even without calling `speak`. `speak`
+does nothing in this mode (it says so), so just write short, speakable sentences. With `final`
+or `off` the mod speaks nothing itself: follow the server's instructions for that mode. If you are
+unsure, `voice_status` reports `hands_free_mod_attached` and `written_replies_are_spoken`.
+
+Use `converse` only for a question that needs the answer before you go on. An interruption by
+voice may arrive as a `[voice]` message in the middle of your turn: treat it as the user speaking.
+A bare "stop" or "wait" ends the turn and sends nothing.
 
 ## When voice fails
 
