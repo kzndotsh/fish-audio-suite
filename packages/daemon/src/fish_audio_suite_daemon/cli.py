@@ -109,7 +109,8 @@ def _parser() -> argparse.ArgumentParser:
         "--env-file",
         type=Path,
         metavar="FILE",
-        help="the user-only dotenv file the service loads (default: daemon.env in the config folder)",
+        help="the user-only dotenv file the service loads (default: env_file in daemon.toml, "
+        "else daemon.env in the config folder)",
     )
     actions.add_parser("uninstall", help="stop the service and remove its file")
     actions.add_parser("status", help="say whether the service is installed and running")
@@ -261,7 +262,10 @@ def _tail(args: argparse.Namespace, directory: Path) -> int:
 
 def _service(args: argparse.Namespace) -> int:
     action: str = args.action
-    service = user_service.plan(env_file=getattr(args, "env_file", None), state_dir=args.state_dir)
+    env_file: Path | None = getattr(args, "env_file", None)
+    if action == "install" and env_file is None:
+        env_file = load_daemon_config().env_file  # the file a hand-started daemon would read
+    service = user_service.plan(env_file=env_file, state_dir=args.state_dir)
     if service.kind == "unsupported":
         print(
             "fish-voice-daemon: a user service is not supported on this platform yet "

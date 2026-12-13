@@ -387,6 +387,24 @@ def test_service_install_status_and_uninstall_run_end_to_end(
     assert "removed" in capsys.readouterr().out
 
 
+@posix_only
+def test_service_install_uses_the_env_file_daemon_toml_names(
+    home: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = Path(home["HOME"]) / "secure" / "k.env"
+    keys.parent.mkdir()
+    keys.write_text("FISH_API_KEY=k\n")
+    keys.chmod(0o600)
+    folder = Path(home["XDG_CONFIG_HOME"]) / "fish-voice"
+    folder.mkdir(parents=True)
+    (folder / "daemon.toml").write_text(f'env_file = "{keys}"')
+    monkeypatch.setattr(user_service, "_run", FakeRun())
+    monkeypatch.setattr(user_service.sys, "platform", "linux")
+    assert main(["service", "install"]) == 0
+    unit = Path(home["XDG_CONFIG_HOME"]) / "systemd" / "user" / "fish-voice-daemon.service"
+    assert f"--env-file {keys}" in unit.read_text()
+
+
 def test_service_on_windows_says_it_is_not_supported_yet(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
