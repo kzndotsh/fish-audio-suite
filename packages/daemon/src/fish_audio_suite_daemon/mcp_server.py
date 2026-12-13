@@ -310,7 +310,9 @@ class VoiceBridge:
         -------
         dict
             ``running``, and when it does: ``state``, ``listen_mode``, ``muted``,
-            ``voice_id``, ``floor``, whether this session holds it, and ``speak_mode``.
+            ``voice_id``, ``floor``, whether this session holds it, ``speak_mode``, whether a
+            hands-free mod is attached to this session, and so whether the replies Claude
+            writes are read aloud as it writes them.
         """
         try:
             status = self._client().status()
@@ -318,6 +320,7 @@ class VoiceBridge:
             # No daemon yet is normal: this tool never starts one, and the next voice call does.
             detail = _NOT_STARTED if e.code == "not_running" else explain(e)
             return {"running": False, "speak_mode": self.settings.speak_mode, "detail": detail}
+        has_mod = self.settings.session in status.get("mods", [])
         return {
             "running": True,
             "state": status["state"],
@@ -327,6 +330,8 @@ class VoiceBridge:
             "floor": status["floor"],
             "this_session_has_the_floor": status["floor"] == self.settings.session,
             "speak_mode": self.settings.speak_mode,
+            "hands_free_mod_attached": has_mod,
+            "written_replies_are_spoken": has_mod and self.settings.speak_mode == "all",
         }
 
     def set_voice(self, voice_id: str) -> str:
@@ -388,38 +393,46 @@ def instructions(speak_mode: SpeakMode) -> str:
     """
     mode = {
         "all": (
-            "Narrate: say a short line before long work with speak, and sum up what you did "
-            "when you finish."
+            "Speak mode is all. With the hands-free mod on, everything you write in your reply "
+            "is read aloud as you write it: your text is your voice, so when you answer in text "
+            "the user hears it, and speak is not needed (it says so and does nothing). Without "
+            "the mod, say a short line with speak before long work and sum up with speak when "
+            "you finish."
         ),
         "final": (
-            "Do not narrate. Your last reply of each turn is read aloud for you by a hook "
-            "when you finish, so keep its first sentences speakable. Call converse only when "
-            "you need the user to answer. In a turn where you used converse or speak, the hook "
-            "stays quiet so nothing is said twice: if the user should hear how it ended, say "
-            "that with speak."
+            "Speak mode is final. Do not narrate. Your last reply of each turn is read aloud "
+            "for you by a hook when you finish, so keep its first sentences speakable. Call "
+            "converse only when you need the user to answer. In a turn where you used converse "
+            "or speak, the hook stays quiet so nothing is said twice: if the user should hear "
+            "how it ended, say that with speak."
         ),
         "off": (
-            "Do not speak unless the user asks you to, or you need a spoken answer: then "
-            "use converse."
+            "Speak mode is off. Nothing you write is read aloud. Do not speak unless the user "
+            "asks you to, or you need a spoken answer: then use converse."
         ),
     }[speak_mode]
     return (
-        "The user can hear you and talk back through these voice tools. "
-        "converse speaks and then listens for one reply: use it to ask a question and wait for "
-        "the answer. speak says something and returns at once: use it for progress and results. "
-        "listen waits for the user's next words. stop cuts speech off.\n"
+        "This is a spoken conversation. The user hears you and talks back, and may not be "
+        "looking at the screen.\n"
+        "A message that starts with [voice] is the user's speech, transcribed by Fish by the "
+        "hands-free mod; messages without it were typed. Answer it as something you heard: "
+        "never say you cannot hear them, that you only got text, or that you did not use "
+        "voice. A transcript can mishear a word or keep filler words, so read it for what they "
+        "meant.\n"
         f"{mode}\n"
-        "Speak the way you would to a colleague at the next desk: one or two short plain "
-        "sentences. Never read code, paths, URLs, tables or long lists aloud. Put them on "
-        "screen and say what they are. If converse reports that the user interrupted, treat "
-        "what they said as their answer. If a voice tool fails, tell the user once, then carry "
-        "on in text and do not retry in a loop.\n"
-        "This is a spoken conversation. When the hands-free mod is on, a message shown as a "
-        "prompt from the fish-voice plugin is the user's speech, transcribed by Fish; what is "
-        "read back to them follows the mode above. Answer it as something you heard: never say you "
-        "cannot hear them or only get text. A transcript can mishear a word or keep filler "
-        "words, so read it for what they meant. Without the mod, the microphone is only open "
-        "during converse and listen."
+        "If you are unsure whether you are being heard, voice_status says whether the mod is "
+        "attached and whether your written replies are spoken. "
+        "converse speaks and then listens for one reply: use it to ask a question and wait for "
+        "the answer. speak says something and returns at once. listen waits for the user's "
+        "next words. stop cuts speech off.\n"
+        "Talk like a colleague at the next desk: short, plain sentences, no headings, tables or "
+        "markdown in what is heard. Say enough that the user does not need to look: give the "
+        'answer itself, not "it\'s on screen". File paths, code names and flags are turned '
+        "into natural speech for you, so name them when they matter, but read out a whole code "
+        "block, diff, log or long list only if asked: sum it up and offer the detail. If "
+        "converse reports that the user interrupted, treat what they said as their answer. If "
+        "a voice tool fails, tell the user once, then carry on in text and do not retry in a "
+        "loop."
     )
 
 
