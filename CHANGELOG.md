@@ -6,6 +6,35 @@ this file says what matters to users. Add a section in the commit that changes t
 The `.deb` installer ships a copy, as every Debian package must.
 
 
+
+## 0.3.0 (pre-release)
+
+### Breaking changes
+
+- kit's public API is trimmed to what proxy and voice import (#168).
+- The Nix module is renamed to `nixosModules.proxy`, and the flake adds an overlay (#157).
+
+### Added
+
+- A new package, `fish-audio-suite-daemon`: a per-user voice daemon (`fish-voice-daemon`) served over authenticated loopback HTTP, with an MCP server (`fish-voice-mcp`). `fish-voice-daemon doctor` checks the setup, `tail` prints what you say, and `service install` starts the daemon at login (systemd or launchd). It reads `FISH_*` values from a user-only `daemon.env`.
+- The `fish-voice` Claude Code plugin, listed in this repo's marketplace: speech and listening tools, a setup skill, a `voice` output style, and an opt-in hands-free mod with `/fish listen`, `/fish mute` and `/fish quit`.
+- voice: a headless `VoiceEngine` (listen, speak, stop) that the daemon runs on.
+- voice: the TUI shows cues, and drama-3 is taught pauses (#172).
+
+### Changed
+
+- voice: recognition and speech stream by default, the reply starts early, and the cooldown is 0.3 s (#166).
+- Follows Fish's December API docs changes (#167).
+
+### Fixed
+
+- voice: a Fish speech socket that drops mid-reply is resumed instead of cutting the reply.
+- voice: a turn Fish goes silent on now ends.
+- voice: Ctrl+C no longer hangs while waiting for a TTS turn (#169).
+- voice: an empty LLM reply shows in the transcript, and a token cap names the reasoning setting (#165).
+- voice: `FISH_ASR_LANGUAGE` reaches Fish's realtime speech to text (#164).
+
+
 ## 0.2.0 (pre-release)
 
 ### Changed

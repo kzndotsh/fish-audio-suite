@@ -467,7 +467,7 @@ test = [
 
 [[package]]
 name = "fish-audio-suite-daemon"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/daemon" }
 dependencies = [
     { name = "fish-audio-suite-kit" },
@@ -489,12 +489,12 @@ provides-extras = ["mcp"]
 
 [[package]]
 name = "fish-audio-suite-kit"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/kit" }
 
 [[package]]
 name = "fish-audio-suite-proxy"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/proxy" }
 dependencies = [
     { name = "fastapi" },
@@ -517,7 +517,7 @@ requires-dist = [
 
 [[package]]
 name = "fish-audio-suite-voice"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "packages/voice" }
 dependencies = [
     { name = "fish-audio-sdk" },

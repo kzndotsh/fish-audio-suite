@@ -8,7 +8,7 @@
 #
 # FISH_VOICE_SOURCE=/path/to/fish-audio-suite runs the checkout instead, for plugin development.
 # UV_OFFLINE=1 keeps a hook off the network: it then needs the MCP server to have run once.
-REF=v0.2.0
+REF=v0.3.0
 REPO="git+https://github.com/kzndotsh/fish-audio-suite@${REF}"
 
 # fish-voice-mcp.sh sets this to start the MCP server; anything else runs the daemon CLI.
