@@ -136,6 +136,12 @@ def explain(e: DaemonError) -> str:
     return messages.get(e.code) or f"The voice daemon said: {e}"
 
 
+_NOT_STARTED: Final = (
+    "The voice daemon is not running yet. That is normal: the next speak, listen or converse "
+    "call starts it."
+)
+
+
 def _never_arrived(e: DaemonError) -> bool:
     """Say whether a request surely reached no daemon, so sending it again cannot repeat it.
 
@@ -309,7 +315,9 @@ class VoiceBridge:
         try:
             status = self._client().status()
         except DaemonError as e:
-            return {"running": False, "speak_mode": self.settings.speak_mode, "detail": explain(e)}
+            # No daemon yet is normal: this tool never starts one, and the next voice call does.
+            detail = _NOT_STARTED if e.code == "not_running" else explain(e)
+            return {"running": False, "speak_mode": self.settings.speak_mode, "detail": detail}
         return {
             "running": True,
             "state": status["state"],
