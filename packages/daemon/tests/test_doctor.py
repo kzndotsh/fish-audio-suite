@@ -162,6 +162,7 @@ def test_the_command_prints_a_line_per_check_and_a_fix_per_failure(
 ) -> None:
     monkeypatch.delenv("FISH_API_KEY")
     monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/usr/bin/uvx")
     assert main(["--state-dir", str(home / "state"), "doctor"]) == 1
     lines = capsys.readouterr().out.splitlines()
     assert "ok    PortAudio (sounddevice): importable" in lines
@@ -177,6 +178,7 @@ def test_the_command_exits_0_when_everything_passes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(doctor.importlib, "import_module", lambda _name: object())
+    monkeypatch.setattr(doctor.shutil, "which", lambda _name: "/usr/bin/uvx")
     assert main(["--state-dir", str(running.directory), "doctor"]) == 0
     assert "FAIL" not in capsys.readouterr().out
 
