@@ -358,7 +358,10 @@ class VoiceEngine:
             self._stack.callback(fish.close)
             transcriber = fish
         self._transcribe: Transcriber = transcriber
-        self._latency = sink_latency(config.output_latency, full_screen=False)
+        # The engine shares its process with other work (a daemon's HTTP threads and its
+        # clients), so ``auto`` takes the bigger buffer the busy full-screen app takes: the
+        # small one underruns there and the speech crackles.
+        self._latency = sink_latency(config.output_latency, full_screen=True)
         # Guards the fields below and wakes calls waiting for their turn. Never held long.
         self._signal = threading.Condition(threading.Lock())
         self._running = False  # a listen, speak or play holds the engine
