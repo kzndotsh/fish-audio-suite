@@ -131,8 +131,8 @@ def _hook(directory: Path, command: str, sound: str | None) -> int:
             client.play(sound)
         else:
             client.stop()
-    except (DaemonError, OSError):
-        pass  # no daemon, an unsafe folder or a slow reply: a hook must never fail or wait
+    except (DaemonError, OSError, ValueError):
+        pass  # no daemon, an unsafe folder, a slow or garbled reply: a hook must never fail or wait
     return 0
 
 

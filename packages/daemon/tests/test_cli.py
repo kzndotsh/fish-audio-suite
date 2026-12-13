@@ -397,6 +397,17 @@ def test_play_with_an_unsafe_state_folder_exits_0(tmp_path: Path) -> None:
     assert main(["--state-dir", str(folder), "play", "ready"]) == 0
 
 
+@pytest.mark.parametrize("command", [["play", "done"], ["hush"]])
+def test_a_hook_exits_0_on_a_reply_that_is_not_json(
+    running: Running, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    def garbled(*_args: object, **_kwargs: object) -> object:
+        raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+    monkeypatch.setattr(cli.DaemonClient, "_request", garbled)
+    assert _run(running, *command) == 0
+
+
 def test_play_rejects_a_sound_it_does_not_have(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as caught:
         main(["--state-dir", str(tmp_path), "play", "kazoo"])
