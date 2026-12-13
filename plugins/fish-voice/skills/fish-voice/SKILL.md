@@ -42,8 +42,8 @@ the transcript is what they said over you. Treat it as their answer and do not r
 ## Listening modes
 
 The plugin's `listen_mode` setting decides how the daemon listens: `toggle` (the default) opens
-the microphone only inside `converse` and `listen`; `always-on` also keeps a background listener
-that the daemon publishes events from. In both, you only receive speech through `converse` and
+the microphone only inside `converse` and `listen`; with `always-on`, an `arm` from outside the
+plugin (a talk key) starts a background listener that the daemon publishes events from. In both, you only receive speech through `converse` and
 `listen`, so ask with `converse` when you want an answer. `speak_mode` (`all`, `final`, `off`)
 decides how much you speak unprompted. The server's instructions tell you the current one.
 

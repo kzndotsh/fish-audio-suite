@@ -30,7 +30,7 @@ Claude Code asks for these when you enable the plugin. Change them later in `/pl
 | --- | --- | --- |
 | `fish_api_key` | a Fish API key | Speech and speech to text. Sensitive: it goes to the system credential store, not `settings.json`, and reaches only the MCP server and the daemon it starts |
 | `voice_id` | a Fish voice reference id | The voice Claude speaks in |
-| `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: the daemon also keeps a background listener. Applies when the daemon starts |
+| `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: an `arm` (a talk key, or a client of the daemon's `/v1/arm`) starts a background listener that keeps going until `disarm`, instead of one listen. The plugin never arms the daemon itself, so it changes nothing on its own. Applies when the daemon starts |
 | `speak_mode` | `all` (default), `final`, `off` | `all`: Claude narrates short progress lines and sums up. `final`: a hook reads the last answer of each turn aloud, and Claude speaks only to ask. `off`: Claude speaks only when asked or when it needs an answer |
 
 A daemon that is already running keeps the key, voice and listening mode it started with. Stop it

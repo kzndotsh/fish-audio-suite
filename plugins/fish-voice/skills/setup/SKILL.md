@@ -43,7 +43,8 @@ options) changes them later:
 - **Fish voice id** (`voice_id`): the reference id of the voice, the last part of its URL on
   fish.audio.
 - **Listening** (`listen_mode`): `toggle` opens the microphone only when Claude asks you something;
-  `always-on` keeps listening in the background.
+  `always-on` makes the daemon keep listening in the background once something arms it (a talk
+  key); the plugin does not arm it on its own.
 - **What Claude speaks** (`speak_mode`): `all` narrates and sums up, `final` reads the last answer
   of each turn aloud, `off` speaks only when asked.
 

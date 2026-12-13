@@ -30,7 +30,7 @@
     "listen_mode": {
       "type": "string",
       "title": "Listening",
-      "description": "toggle: the microphone opens only when Claude asks you something. always-on: the daemon keeps listening in the background. Applies when the daemon starts.",
+      "description": "toggle: the microphone opens only when Claude asks you something. always-on: once something arms the daemon (a talk key, or fish-voice-daemon's /v1/arm), it keeps listening in the background; the plugin does not arm it itself. Applies when the daemon starts.",
       "options": ["toggle", "always-on"],
       "default": "toggle"
     },
