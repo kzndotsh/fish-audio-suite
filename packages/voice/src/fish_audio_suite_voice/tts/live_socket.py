@@ -376,7 +376,7 @@ class LiveSocket:
         self._closing = False  # close() was called: a drop now is the turn's own doing
         self._resumes = 0
         # Audio of words a resume played a second time, left out of what the turn heard.
-        self.repeated_bytes = 0
+        self.repeated_bytes: int = 0
 
     def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
         """Run one session on the link's socket. See ``FishSocket.stream``.
