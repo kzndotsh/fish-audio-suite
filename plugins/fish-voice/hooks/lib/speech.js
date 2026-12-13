@@ -8,7 +8,9 @@
 export const MAX_SENTENCE = 280
 const SOFT_CUT_FROM = 120
 
-const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|mr|mrs|ms|dr|st|no|fig|approx|cf)\.$/i
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|mr|mrs|ms|dr|st|fig|approx|cf)\.$/i
+// "No." is short for number only before one ("No. 5"); otherwise it is the word no, ending a sentence.
+const NUMBER_SIGN = /(?:^|[\s(])no\.$/i
 const INITIAL = /(?:^|\s)[A-Z]\.$/
 const LIST_NUMBER = /^\s*\d{1,3}\.$/
 const FENCE = '```'
@@ -41,7 +43,12 @@ export function splitSentences(text, isFinal = false) {
       if (next === undefined && !isFinal) break
       if (next === undefined || /\s/.test(next)) {
         const head = text.slice(start, end)
-        const isStop = !ABBREVIATION.test(head) && !INITIAL.test(head) && !LIST_NUMBER.test(head)
+        const after = text.slice(end).trimStart()
+        // Whether "No." is a number sign rests on what comes next, which may not be here yet.
+        if (NUMBER_SIGN.test(head) && after === '' && !isFinal) break
+        const isNumberSign = NUMBER_SIGN.test(head) && /^\d/.test(after)
+        const isStop =
+          !ABBREVIATION.test(head) && !isNumberSign && !INITIAL.test(head) && !LIST_NUMBER.test(head)
         if (isStop) {
           sentences.push(head)
           start = end

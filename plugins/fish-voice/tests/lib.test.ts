@@ -13,6 +13,11 @@ test('sentences are split at stops, not at abbreviations, decimals or list numbe
 test('a stop at the very end waits for what follows, unless the reply is over', () => {
   expect(splitSentences('It is 3.').sentences).toEqual([])
   expect(splitSentences('It is 3.', true).sentences).toEqual(['It is 3.'])
+  // "No." before a number is the number sign; elsewhere it is the word no.
+  expect(splitSentences('See No. 5 here. Then').sentences).toEqual(['See No. 5 here.'])
+  expect(splitSentences('That is no. Then we left. And').sentences).toEqual(['That is no.', ' Then we left.'])
+  expect(splitSentences('See No. ').sentences).toEqual([])
+  expect(splitSentences('The answer is no. ', true).sentences).toEqual(['The answer is no.'])
 })
 
 test('a long run with no stop is cut at a comma', () => {
