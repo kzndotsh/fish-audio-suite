@@ -181,7 +181,23 @@ def test_the_hooks_call_commands_and_paths_that_exist() -> None:
         if verb:
             assert verb[1] in known
     for script in (PLUGIN / "scripts").glob("*.sh"):
-        assert script.stat().st_mode & 0o111, f"{script.name} must be executable (chmod +x)"
+        assert _executable(script), f"{script.name} must be executable (chmod +x)"
+
+
+def _executable(script: Path) -> bool:
+    if sys.platform != "win32":
+        return bool(script.stat().st_mode & 0o111)
+    # Windows has no execute bit, so read the mode git will check the file out with.
+    git = shutil.which("git")
+    assert git, "git is needed to read a script's mode on Windows"
+    staged = subprocess.run(  # noqa: S603
+        [git, "ls-files", "--stage", "--", str(script.relative_to(ROOT))],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return staged.startswith("100755")
 
 
 def test_the_setup_skill_calls_scripts_and_commands_that_exist() -> None:
