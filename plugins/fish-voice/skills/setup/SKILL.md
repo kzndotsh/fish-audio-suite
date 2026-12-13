@@ -15,6 +15,10 @@ The plugin's MCP server and hooks run through `uvx`. Run `uv --version`. If it i
 user to install it (`curl -LsSf https://astral.sh/uv/install.sh | sh`, `brew install uv`, or
 `winget install astral-sh.uv`), then restart Claude Code. Do not run an installer for them.
 
+On Windows the MCP server and hooks also start through `sh`. Run `sh -c "echo ok"`. If it fails, tell
+the user to install Git for Windows and add its `usr\bin` folder (usually
+`C:\Program Files\Git\usr\bin`) to PATH, then restart Claude Code.
+
 ## 2. PortAudio
 
 The daemon opens the microphone and speaker through PortAudio. Windows and macOS wheels bundle it;
