@@ -67,7 +67,7 @@ class DaemonConfig:
         0 never exits.
     env_file : Path or None
         A user-only dotenv file whose ``FISH_*`` values the daemon loads before it builds the
-        engine, never replacing a variable already set. None means ``daemon.env`` in the config
+        engine, never replacing a variable already set to a non-blank value. None means ``daemon.env`` in the config
         folder when that exists. A path in ``daemon.toml`` may start with ``~`` and, when
         relative, is relative to the config folder.
     """
@@ -302,7 +302,7 @@ def load_env_file(config: DaemonConfig, env: Mapping[str, str] | None = None) ->
     Notes
     -----
     It parses the file as the voice package's ``load_dotenv`` does, so a variable already set
-    always wins, and takes only keys that start with ``FISH_``. The file is opened once and
+    wins unless it is blank, and takes only keys that start with ``FISH_``. The file is opened once and
     its owner and mode are checked on the open file, so it cannot be swapped between the
     check and the read.
     """

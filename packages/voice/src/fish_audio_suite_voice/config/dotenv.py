@@ -2,7 +2,7 @@
 
 Handles ``KEY=VAL``, ``export KEY=VAL``, single and double quotes, a trailing
 `` # comment``, double-quoted escapes, a BOM, and a quoted value that spans
-lines. Existing process environment always wins, unless the variable is set but empty.
+lines. Existing process environment always wins, unless the variable is set but blank.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def _logical_lines(text: str) -> list[str]:
 
 
 def load_dotenv(path: Path, *, prefix: str = "") -> bool:
-    """Fill ``os.environ`` from ``KEY=VAL`` lines. Existing keys win unless they are empty.
+    """Fill ``os.environ`` from ``KEY=VAL`` lines. Existing keys win unless they are blank.
 
     Parameters
     ----------
@@ -194,8 +194,8 @@ def apply_dotenv_text(text: str, *, source: Path, prefix: str = "") -> None:
         key, _, val = line.partition("=")
         key = key.strip()
         val = _env_value(val)
-        # An empty variable counts as unset: a plugin passes "" for a setting left blank.
-        if key and key.startswith(prefix) and not os.environ.get(key):
+        # A blank variable counts as unset: a plugin passes "" for a setting left blank.
+        if key and key.startswith(prefix) and not os.environ.get(key, "").strip():
             try:
                 os.environ[key] = val
             except ValueError:
@@ -204,7 +204,7 @@ def apply_dotenv_text(text: str, *, source: Path, prefix: str = "") -> None:
 
 
 def apply_cli_env_files(paths: list[Path], *, required: bool) -> list[Path]:
-    """Load dotenv files in order. First file wins per key. Process env already wins.
+    """Load dotenv files in order. First file wins per key. Process env already wins unless blank.
 
     Parameters
     ----------
