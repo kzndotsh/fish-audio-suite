@@ -34,6 +34,10 @@ test('markdown is made speakable, and tables and bare marks say nothing', () => 
   expect(speakable('## Heading')).toBe('Heading')
 })
 
+test('code names keep their underscores and backticks for the daemon to say', () => {
+  expect(speakable('Call `speak_stream()` in _hands_free.js_ now.')).toBe('Call `speak_stream()` in hands_free.js now.')
+})
+
 test('the speaker buffers sentences across chunks and leaves code on screen', () => {
   const speaker = createSpeaker({ onScreenNote: () => 'On screen.' })
   const said: string[] = []
