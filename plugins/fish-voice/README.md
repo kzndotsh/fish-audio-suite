@@ -78,7 +78,8 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
 **Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
 spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
 the words are sent again when you type (they join your turn). A notification, a scheduled prompt
-or another session's message does not count as typing.
+or another session's message does not count as typing. Up to 20 things said are kept; past that,
+what you say is dropped and the log says so.
 Ending a turn by voice goes through `$.turn.abort`, which is not meant to cause the lockout.
 
 **Limits.** Keys need a terminal and Claude Code 2.1.333 or later, and a 50 ms budget. Only text
