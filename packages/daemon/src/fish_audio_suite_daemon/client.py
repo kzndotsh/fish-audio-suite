@@ -166,7 +166,8 @@ class DaemonClient:
     @staticmethod
     def _error(e: urllib.error.HTTPError) -> DaemonError:
         try:
-            detail = json.loads(e.read())
+            with e:  # an unclosed HTTPError leaks its body's temporary file
+                detail = json.loads(e.read())
             return DaemonError(
                 str(detail.get("message", e.reason)),
                 status=e.code,
