@@ -24,7 +24,10 @@ DAEMON = Path(__file__).with_name("fish-voice-daemon.sh")
 
 _FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_MARKS = re.compile(r"(`+)[^`][\s\S]*?(?<!`)\1(?!`)|[*~]|(?<!\w)_+(?=[^\W_])|(?<=[^\W_])_+(?!\w)")
+_MARKS = re.compile(
+    r"(`+)[^`][\s\S]*?(?<!`)\1(?!`)|\*|~(?!/)|(?<!\w)_+(?=[^\W_])|(?<=[^\W_])_+(?!\w)"
+)
+_TILDE_FENCE = re.compile(r"~{3,}")
 _URL = re.compile(r"https?://\S+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
@@ -56,7 +59,8 @@ def speakable(message: str) -> str:
     text = _URL.sub("a link", text)
     # As the mod does: inline code keeps its backticks, which tell the daemon it is code, and
     # an underscore inside a word is part of a name (speak_stream), so only edge ones go.
-    text = _MARKS.sub(lambda m: m[0] if m[0].startswith("`") else "", text)
+    # A home path keeps its ~, and a ~~~ inside inline code goes, as it would read as a fence.
+    text = _MARKS.sub(lambda m: _TILDE_FENCE.sub("", m[0]) if m[0].startswith("`") else "", text)
     text = " ".join(text.split())
     if len(text) > MAX_CHARS:
         text = _cut(text)

@@ -438,7 +438,9 @@ def instructions(speak_mode: SpeakMode) -> str:
         'answer itself, not "it\'s on screen". Write file paths, code names and flags '
         "exactly as they are, such as packages/voice/tests/test_call.py: the daemon turns them "
         'into natural speech. Never spell out their symbols yourself (no "underscore", '
-        '"slash" or "dot py"), which sounds worse. Read out a whole code '
+        '"slash" or "dot py"), which sounds worse. A long path is shortened to '
+        "its file and folder, so when two files share a name, say which package in words. "
+        "Read out a whole code "
         "block, diff, log or long list only if asked: sum it up and offer the detail. If "
         "converse reports that the user interrupted, treat what they said as their answer. If "
         "a voice tool fails, tell the user once, then carry on in text and do not retry in a "
