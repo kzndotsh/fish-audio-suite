@@ -396,22 +396,49 @@ def test_words_that_cut_a_stream_off_become_an_utterance_for_its_session(running
     assert late["active"] is False
 
 
-def test_a_barge_in_with_nothing_recognised_publishes_no_utterance(running: Running) -> None:
-    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+def test_a_barge_in_with_nothing_recognised_resumes_the_reply(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hello there.", "barge_in"))
     running.engine.heard.put(None)
-    running.client.speak_stream(session="s1", stream="t:0", text="Hello. ", end=True)
-    eventually(lambda: _events(running, "barge_in"))
-    eventually(lambda: running.client.status()["state"] == "idle")
+    running.client.speak_stream(
+        session="s1", stream="t:0", text="Hello there. Next part. ", end=True
+    )
+    eventually(lambda: running.engine.speak_calls == ["Hello there. Next part. ", "Next part. "])
+    assert _events(running, "utterance") == []
+    assert _events(running, "resumed")[0]["session"] == "s1"
+
+
+def test_a_resumed_reply_goes_on_with_what_the_stream_sends_next(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "One.", "barge_in"))
+    running.engine.heard.put(said("mm-hmm"))
+    running.daemon.service._stream_idle_s = 1.0  # the fake engine reads a stream to its end
+    running.engine.hold_speech = threading.Event()
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="One. This part was cut off. ")
+    eventually(lambda: running.engine.speak_calls)
+    running.engine.hold_speech.set()
+    eventually(lambda: _events(running, "resumed"))
+    assert client.speak_stream(session="s1", stream="t:0", text="Three. ", end=True)["active"]
+    eventually(lambda: running.engine.speak_calls[-1:] == ["This part was cut off. Three. "])
     assert _events(running, "utterance") == []
 
 
-def test_a_failed_listen_after_a_barge_in_is_only_logged(running: Running) -> None:
-    running.engine.spoken.put(SpeakResult(False, "Hel", "barge_in"))
+def test_a_failed_listen_after_a_barge_in_resumes_the_reply(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hi.", "barge_in"))
     running.engine.heard.put(RecognitionError("down"))
-    running.client.speak_stream(session="s1", stream="t:0", text="Hello. ", end=True)
-    eventually(lambda: _events(running, "barge_in"))
-    eventually(lambda: running.client.status()["state"] == "idle")
+    running.client.speak_stream(
+        session="s1", stream="t:0", text="Hi. This part was cut off. ", end=True
+    )
+    eventually(lambda: running.engine.speak_calls[-1:] == ["This part was cut off. "])
     assert _events(running, "utterance") == []
+
+
+def test_a_stop_during_the_interruption_does_not_resume(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "Hi.", "barge_in"))
+    running.client.speak_stream(session="s1", stream="t:0", text="Hi. There. ", end=True)
+    eventually(lambda: running.engine.listen_calls)
+    running.client.stop(session="s1")
+    eventually(lambda: running.client.status()["state"] == "idle")
+    assert running.engine.speak_calls == ["Hi. There. "]
 
 
 def test_the_fake_engine_raises_what_a_failing_stream_raised(running: Running) -> None:
