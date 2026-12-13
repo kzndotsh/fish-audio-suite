@@ -377,6 +377,7 @@ class LiveSocket:
         self._resumes = 0
         # Audio of words a resume played a second time, left out of what the turn heard.
         self.repeated_bytes: int = 0
+        self._replay_owed = 0  # of the words a resume will say again, not yet played
 
     def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
         """Run one session on the link's socket. See ``FishSocket.stream``.
@@ -435,8 +436,10 @@ class LiveSocket:
         rest = unspoken_text(sent, whole, min_chars=1)
         # The words after the last whole sentence are played twice. The turn's count of
         # what was heard must not move on for the second time.
+        # Counted only as the new socket's audio arrives, so a resume that never plays
+        # anything takes nothing off what was heard.
         if heard:
-            self.repeated_bytes += outbox.audio_bytes * (len(heard) - len(whole)) // len(heard)
+            self._replay_owed = outbox.audio_bytes * (len(heard) - len(whole)) // len(heard)
         debug(
             "tts.resume {} of {} chars heard, {} chars to send again",
             len(heard),
@@ -466,6 +469,9 @@ class LiveSocket:
                         # Only audio rules out sending the text again: it may have played.
                         heard = True
                         outbox.audio_bytes += len(chunk)
+                        replayed = min(self._replay_owed, len(chunk))
+                        self._replay_owed -= replayed
+                        self.repeated_bytes += replayed
                         yield chunk
                     break
                 except WebSocketError as exc:
