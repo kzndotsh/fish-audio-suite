@@ -177,9 +177,13 @@ def test_the_hooks_play_the_right_earcon_for_each_event() -> None:
 
 
 def test_a_new_or_resumed_session_starts_the_daemon() -> None:
-    """Fix ``hooks/hooks.json``: /fish and the mod need a daemon before any voice tool call."""
+    """Fix ``hooks/hooks.json``: /fish and the mod need a daemon before any voice tool call.
+
+    Each message starts it too, so a daemon stopped with /fish quit or by its idle exit comes
+    back without a voice tool call: the mod cannot start a process.
+    """
     starts = [(e, h) for e, h in _commands() if "fish-voice-start.sh" in h["command"]]
-    assert [e for e, _ in starts] == ["SessionStart"]
+    assert [e for e, _ in starts] == ["SessionStart", "UserPromptSubmit"]
     (group,) = _json(PLUGIN / "hooks" / "hooks.json")["hooks"]["SessionStart"]
     assert group["matcher"] == "startup|resume"
 
