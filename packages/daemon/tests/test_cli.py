@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import runpy
 import signal
 import socket
@@ -164,8 +165,9 @@ def test_a_daemon_error_other_than_unreachable_passes_through_stop(
 
 
 class FakeProcess:
-    def __init__(self, exit_code: int | None) -> None:
+    def __init__(self, exit_code: int | None, pid: int = -1) -> None:
         self._exit_code = exit_code
+        self.pid = pid
 
     def poll(self) -> int | None:
         return self._exit_code
@@ -183,7 +185,7 @@ def test_start_spawns_a_detached_serve_and_prints_the_port(
     def popen(command: list[str], **kwargs: Any) -> FakeProcess:
         commands.append((command, kwargs))
         started.append(make_daemon())  # the spawned process would be up by now
-        return FakeProcess(None)
+        return FakeProcess(None, pid=os.getpid())  # an in-process daemon publishes this pid
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     directory = tmp_path / "state"
@@ -228,6 +230,23 @@ def test_start_when_a_daemon_runs_does_not_spawn_another(
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("spawned a second daemon"))
     assert _run(running, "start") == 0
     assert f"already running on port {running.port}" in capsys.readouterr().out
+
+
+def test_start_that_lost_a_race_reports_the_daemon_that_won(
+    make_daemon: Callable[..., Running],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    winner: list[Running] = []
+
+    def popen(_command: list[str], **_kwargs: Any) -> FakeProcess:
+        winner.append(make_daemon())  # another start's daemon, not this child
+        return FakeProcess(None, pid=os.getpid() + 1)
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert main(["--state-dir", str(tmp_path / "state"), "start"]) == 0
+    assert f"already running on port {winner[0].port}" in capsys.readouterr().out
 
 
 def test_start_reports_a_daemon_that_died(
