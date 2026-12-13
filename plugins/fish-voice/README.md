@@ -79,7 +79,7 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
 - **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
   works, and starts no turn: `/fish on`, `off`, `mute`, `unmute`, `talk`, `stop`, `status`,
   `voice <id>`, `quit` and `listen [always-on|toggle]`, which switches the listening mode in the running daemon
-  (`always` also works): always-on starts listening at once unless muted, and with no argument it reports the mode. `stop` cuts off speech and a toggle listen but leaves the daemon running; `quit` stops the daemon, and the next voice tool call starts it again with the current settings. `off` also silences the daemon and detaches, so the MCP tools speak again.
+  (`always` also works): always-on starts listening at once unless muted, and with no argument it reports the mode. `stop` cuts off speech and a toggle listen but leaves the daemon running; `quit` stops the daemon, and your next message or voice tool call starts it again with the current settings (a command cannot start it, so `on` after `quit` waits for that message). `off` also silences the daemon and detaches, so the MCP tools speak again.
 
 **Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
 spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
@@ -165,6 +165,7 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
   | Event | Does |
   | --- | --- |
   | `SessionStart` (`startup`, `resume`) | `scripts/fish-voice-start.sh`: `fish-voice-daemon start` with the plugin's key, voice and `listen_mode`, so `/fish` and the mod have a daemon before Claude calls a voice tool. A running daemon is left alone |
+  | `UserPromptSubmit` | the same start, so a daemon stopped with `/fish quit` or by its idle exit comes back with your next message. The mod cannot start a process, so `/fish on` alone does not |
   | `Notification` (`idle_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input`) | `attention` earcon |
   | `PermissionRequest` | `attention` earcon |
   | `Stop` | `done` earcon; and when `speak_mode` is `final`, reads `last_assistant_message` aloud (`scripts/speak_final.py`, which leaves out code, tables and links), unless Claude already used `converse` or `speak` that turn, so nothing is said twice. After `/clear` the MCP server keeps its first session id, so this check misses and a turn can be heard twice |

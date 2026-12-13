@@ -448,7 +448,7 @@ t('offline, the band says so and drops Mute and Stop', async ($, on) => {
   await $.command.run({ command: 'fish', args: 'quit' })
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: 'voice offline' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: 'starts with the next session or voice request' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'starts with your next message' })).toBeDefined()
   expect(await ui.find({ key: 'mute' })).toBeUndefined()
   expect(await ui.find({ key: 'stop' })).toBeUndefined()
   await ui.unmount()
@@ -610,18 +610,21 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   const w = world(on)
   await startedMod($, w)
   const run = async (args: string) => (await $.command.run({ command: 'fish', args })).text
-  expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
+  expect(await run('quit')).toBe('Stopped the voice daemon. It starts again with your next message or voice tool call.')
   expect(w.paths('/v1/shutdown')).toHaveLength(1)
   expect(await run('status')).toContain('voice daemon not connected')
+  // A command cannot start the daemon, so on says what will.
+  expect(await run('on')).toBe('Hands-free voice is on. The voice daemon is off: it starts with your next message.')
   expect(await run('quit')).toBe(
-    'The voice daemon is not running. It starts with each new Claude Code session, or ask Claude to say something.',
+    'The voice daemon is not running. It starts again with your next message, or ask Claude to say something.',
   )
   w.daemonUp = true
   await w.clock.advance(60_000)
   expect(await run('status')).toContain('voice daemon connected')
+  expect(await run('on')).toBe('Hands-free voice is on.')
   // After /fish off the mod has let go of the daemon, but quit still finds and stops it.
   await run('off')
-  expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
+  expect(await run('quit')).toBe('Stopped the voice daemon. It starts again with your next message or voice tool call.')
   expect(w.paths('/v1/shutdown')).toHaveLength(2)
 })
 

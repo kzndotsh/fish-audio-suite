@@ -35,7 +35,7 @@ const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
 const NOT_RUNNING =
-  'The voice daemon is not running. It starts with each new Claude Code session, or ask Claude to say something.'
+  'The voice daemon is not running. It starts again with your next message, or ask Claude to say something.'
 const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle] | quit'
 
 // Settings from the plugin's userConfig, set by register().
@@ -543,8 +543,8 @@ async function setListenMode($, word) {
     : 'Listening on demand: press ' + cfg.talkKey + ' or run /fish talk.'
 }
 
-// /fish quit: stop the daemon itself. The next voice tool call starts it again with the current
-// settings, and the mod reconnects to it on its own.
+// /fish quit: stop the daemon itself. The next message (through its hook) or voice tool call
+// starts it again with the current settings, and the mod reconnects to it on its own.
 async function quitDaemon($) {
   // After /fish off the mod forgets the daemon, but it may still be running.
   if (S.daemon === null) S.daemon = await findDaemon($).catch(() => null)
@@ -561,7 +561,7 @@ async function quitDaemon($) {
   S.failures = 0
   S.retryAt = 0
   show($)
-  return 'Stopped the voice daemon. The next voice tool call starts it again.'
+  return 'Stopped the voice daemon. It starts again with your next message or voice tool call.'
 }
 
 async function runFish($, args) {
@@ -571,7 +571,10 @@ async function runFish($, args) {
       S.enabled = true
       S.retryAt = 0
       S.failures = 0
-      return 'Hands-free voice is on.'
+      // A command cannot start the daemon: the next message's hook does.
+      return S.online
+        ? 'Hands-free voice is on.'
+        : 'Hands-free voice is on. The voice daemon is off: it starts with your next message.'
     case 'off':
       S.enabled = false
       S.online = false
@@ -741,7 +744,7 @@ export function register(on, options) {
     if (S.lockout) children.push(Text({ color: 'warning', children: ['type anything to resume voice'] }))
     // Offline the buttons would do nothing. A mod cannot start the daemon, so say what does.
     if (!S.online) {
-      children.push(Text({ dimColor: true, children: ['starts with the next session or voice request'] }))
+      children.push(Text({ dimColor: true, children: ['starts with your next message'] }))
       return Box({ flexDirection: 'row', columnGap: 2, children })
     }
     children.push(
