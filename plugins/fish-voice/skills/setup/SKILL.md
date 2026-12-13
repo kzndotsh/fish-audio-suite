@@ -71,20 +71,22 @@ write, and command output. So the key never passes through you:
   them it is now in this conversation's history, suggest they make a new key on fish.audio, and
   go on as below.
 
-Create the file private, with the key left blank, and without touching one that already exists
-(it may hold a key). The voice id is not a secret: put the one the user gives you in place of
-`VOICE_ID`, or leave it empty:
+Create the file private, with both values left blank, and without touching one that already
+exists (it may hold a key). Run this exactly as written: put nothing the user typed into it, not
+even the voice id, since a quote in it would end the shell's string. On Windows, skip it: the
+daemon reads `%APPDATA%\fish-voice\daemon.env`, not `~/.config`, so ask the user to create that
+file themselves with the same two lines.
 
 ```sh
 dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish-voice"
 umask 077 && mkdir -p "$dir"
-[ -e "$dir/daemon.env" ] || printf 'FISH_API_KEY=\nFISH_VOICE_ID=%s\n' 'VOICE_ID' > "$dir/daemon.env"
-chmod 600 "$dir/daemon.env"
+[ -e "$dir/daemon.env" ] || printf 'FISH_API_KEY=\nFISH_VOICE_ID=\n' > "$dir/daemon.env"
 ```
 
-Then tell the user to open that file in their own editor, outside Claude Code, and paste the key
-after `FISH_API_KEY=` (and the voice id, if it is empty). Do not open an editor for them. When
-they say it is done, check only the mode, never the contents:
+`umask 077` already creates it as mode 600. Then tell the user to open that file in their own
+editor, outside Claude Code, and paste the key after `FISH_API_KEY=` and their voice id after
+`FISH_VOICE_ID=`. Do not open an editor for them. When they say it is done, check only the mode
+(Linux and macOS), never the contents:
 `stat -c %a "${XDG_CONFIG_HOME:-$HOME/.config}/fish-voice/daemon.env"` (`stat -f %Lp` on macOS)
 must print `600`. The daemon refuses a file that group or others can read, and the doctor says so
 with the `chmod` that fixes it. Run the doctor again (step 3): its `env file` line should pass,
