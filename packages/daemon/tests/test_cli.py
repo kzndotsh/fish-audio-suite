@@ -71,7 +71,7 @@ def test_say_final_is_skipped_after_the_session_spoke(running: Running) -> None:
     running.client.speak("Which file?", session="s1")
     assert _run(running, "say", "--session", "s1", "--final", "--", "-v is on.") == 0
     assert _run(running, "say", "--session", "s1", "--final", "--", "-v is on.") == 0
-    assert running.engine.speak_calls == ["Which file?", "-v is on."]
+    assert running.engine.speak_calls == ["Which file?", "dash v is on."]
 
 
 def test_say_exits_2_when_cut_off_and_1_on_an_error(
