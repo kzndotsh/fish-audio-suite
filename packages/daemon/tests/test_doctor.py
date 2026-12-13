@@ -308,6 +308,14 @@ def test_a_bluetooth_headset_gets_a_warning_but_still_passes(
     assert "phone-call quality" in check.detail
 
 
+def test_a_bluetooth_speaker_with_a_built_in_microphone_gets_no_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _Sounddevice({"name": "Built-in Mic"}, {"name": "AirPods Pro"})
+    (check,) = _with_devices(monkeypatch, fake)
+    assert check.detail == "in: Built-in Mic; out: AirPods Pro"
+
+
 def test_no_default_microphone_fails_with_a_fix(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _Sounddevice(ValueError("No input device matching 'input'"), {"name": "out"})
     (check,) = _with_devices(monkeypatch, fake)

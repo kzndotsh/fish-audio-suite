@@ -99,10 +99,10 @@ def _devices() -> list[Check]:
         ]
     names = (_device_name(mic), _device_name(speaker))
     detail = f"in: {names[0]}; out: {names[1]}"
-    blue = [n for n in dict.fromkeys(names) if any(w in n.lower() for w in _BLUETOOTH_WORDS)]
-    if blue:
+    # Only the microphone matters: a Bluetooth speaker stays at full quality until its mic opens.
+    if any(w in names[0].lower() for w in _BLUETOOTH_WORDS):
         detail += (
-            f". {blue[0]} looks like a Bluetooth headset: its microphone switches it to phone-call"
+            f". {names[0]} looks like a Bluetooth headset: its microphone switches it to phone-call"
             " quality, so speech sounds worse and listening may cut in late. A wired or built-in"
             " microphone is steadier"
         )
