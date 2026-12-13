@@ -75,7 +75,7 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
 - **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
   works, and starts no turn: `/fish on`, `off`, `mute`, `unmute`, `talk`, `stop`, `status`,
   `voice <id>`, `quit` and `listen [always-on|toggle]`, which switches the listening mode in the running daemon
-  (`always` also works): always-on starts listening at once, and with no argument it reports the mode. `stop` cuts off speech and a toggle listen but leaves the daemon running; `quit` stops the daemon, and the next voice tool call starts it again with the current settings. `off` also silences the daemon and detaches, so the MCP tools speak again.
+  (`always` also works): always-on starts listening at once unless muted, and with no argument it reports the mode. `stop` cuts off speech and a toggle listen but leaves the daemon running; `quit` stops the daemon, and the next voice tool call starts it again with the current settings. `off` also silences the daemon and detaches, so the MCP tools speak again.
 
 **Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
 spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
