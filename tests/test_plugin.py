@@ -99,14 +99,16 @@ def test_the_fixed_choices_are_the_ones_the_code_accepts() -> None:
 def test_the_mcp_server_gets_the_settings_under_the_names_it_reads() -> None:
     """Fix ``.mcp.json`` env: the names must be the ones the daemon and the server read."""
     server = _json(PLUGIN / ".mcp.json")["mcpServers"]["voice"]
+    # The key and voice go under FISH_VOICE_PLUGIN_* names: fish-voice-mcp.sh moves each one to
+    # FISH_API_KEY or FISH_VOICE_ID only when it is set, so a blank setting hides nothing.
     assert server["env"] == {
-        "FISH_API_KEY": "${user_config.fish_api_key}",
-        "FISH_VOICE_ID": "${user_config.voice_id}",
+        "FISH_VOICE_PLUGIN_API_KEY": "${user_config.fish_api_key}",
+        "FISH_VOICE_PLUGIN_VOICE_ID": "${user_config.voice_id}",
         LISTEN_MODE_ENV: "${user_config.listen_mode}",
         SPEAK_MODE_ENV: "${user_config.speak_mode}",
     }
-    assert server["command"] == "uvx"
-    assert server["args"][-1] == "fish-voice-mcp"
+    assert server["command"] == "sh"
+    assert server["args"] == ["${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-mcp.sh"]
 
 
 def test_the_hands_free_mod_is_registered_and_its_choices_match_the_manifest() -> None:
@@ -132,23 +134,20 @@ def test_the_plugin_has_no_top_level_bin() -> None:
 # -- the pinned release ----------------------------------------------------------------------
 
 
-def test_the_mcp_config_and_the_hook_wrapper_pin_the_same_release_as_the_manifest() -> None:
-    """Fix the ref in ``.mcp.json`` and ``scripts/fish-voice-daemon.sh``: ``just release-prep``."""
+def test_the_wrapper_pins_the_same_release_as_the_manifest() -> None:
+    """Fix the ref in ``scripts/fish-voice-daemon.sh``: ``just release-prep``."""
     version = _json(MANIFEST)["version"]
-    args = _json(PLUGIN / ".mcp.json")["mcpServers"]["voice"]["args"]
-    specs = [a for a in args if "git+" in a]
-    assert len(specs) == 3
-    refs = {re.search(r"@(v[\w.]+)#", spec) for spec in specs}
-    assert {m[1] for m in refs if m} == {f"v{version}"}
     wrapper = (PLUGIN / "scripts" / "fish-voice-daemon.sh").read_text()
     assert re.search(r"^REF=(\S+)$", wrapper, re.MULTILINE)
     assert f"REF=v{version}\n" in wrapper
     assert f"{REPO_URL}@" in wrapper
-    assert all(spec.split(" @ ")[1].startswith(f"git+{REPO_URL}@") for spec in specs)
+    # The MCP server runs through the wrapper, so it names no release of its own.
+    assert "git+" not in (PLUGIN / ".mcp.json").read_text()
+    assert "fish-voice-daemon.sh" in (PLUGIN / "scripts" / "fish-voice-mcp.sh").read_text()
 
 
 def test_the_extras_the_plugin_installs_exist() -> None:
-    """Fix the extras in ``.mcp.json``: ``mcp`` is the daemon's, the audio ones are voice's."""
+    """Fix the extras in the wrapper: ``mcp`` is the daemon's, the audio ones are voice's."""
     daemon = tomllib.loads((ROOT / "packages" / "daemon" / "pyproject.toml").read_text())
     assert "mcp" in daemon["project"]["optional-dependencies"]
     assert "fish-voice-mcp" in daemon["project"]["scripts"]

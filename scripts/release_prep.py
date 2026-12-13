@@ -30,9 +30,9 @@ PACKAGES = [
 BRIEFCASE = ROOT / "packaging" / "briefcase" / "pyproject.toml"
 PLUGIN = ROOT / "plugins" / "fish-voice"
 PLUGIN_MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
-# The files that name the release the plugin installs: the MCP server config, and the wrapper
-# its hooks run.
-PLUGIN_REFS = [PLUGIN / ".mcp.json", PLUGIN / "scripts" / "fish-voice-daemon.sh"]
+# The files that name the release the plugin installs: the wrapper that its hooks and, through
+# scripts/fish-voice-mcp.sh, its MCP server run.
+PLUGIN_REFS = [PLUGIN / "scripts" / "fish-voice-daemon.sh"]
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -161,7 +161,7 @@ def set_plugin_ref(text: str, version: str) -> str:
     Parameters
     ----------
     text : str
-        ``.mcp.json`` or ``scripts/fish-voice-daemon.sh`` of the plugin.
+        ``scripts/fish-voice-daemon.sh`` of the plugin.
     version : str
         The new version, without the ``v``.
 
