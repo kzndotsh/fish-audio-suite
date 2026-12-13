@@ -30,7 +30,7 @@ Claude Code asks for these when you enable the plugin. Change them later in `/pl
 | --- | --- | --- |
 | `fish_api_key` | a Fish API key | Speech and speech to text. Sensitive: it goes to the system credential store, not `settings.json`, and reaches only the MCP server and the daemon it starts |
 | `voice_id` | a Fish voice reference id | The voice Claude speaks in |
-| `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: an `arm` starts a background listener that keeps going until `disarm`, instead of one listen. The hands-free mod arms the daemon when it connects and when you press the talk key (`/fish off` disarms it); without the mod, only a client of the daemon's `/v1/arm` does, so the setting changes nothing on its own. Applies when the daemon starts; `/fish listen` changes it live |
+| `listen_mode` | `toggle` (default), `always-on` | `toggle`: the microphone opens only inside `converse` and `listen`. `always-on`: an `arm` starts a background listener that keeps going until `disarm`, instead of one listen. The hands-free mod arms the daemon when it connects and when you press the talk key (`/fish off` disarms it); without the mod, only a client of the daemon's `/v1/arm` does, so the setting changes nothing on its own. The mod applies it to the running daemon each time it connects, and `/fish listen` changes it live for the session |
 | `speak_mode` | `all` (default), `final`, `off` | `all`: Claude narrates short progress lines and sums up. `final`: a hook reads the last answer of each turn aloud, and Claude speaks only to ask. `off`: Claude speaks only when asked or when it needs an answer |
 | `barge_in` | `stop-audio` (default), `abort-turn` | Hands-free mod only. `stop-audio`: talking over Claude stops the speech and your words join the turn; a stop phrase or a change of task also ends the turn. `abort-turn`: talking over Claude always ends the turn |
 | `talk_key`, `stop_key` | a key such as `meta+h` (defaults `meta+h`, `meta+k`) | Hands-free mod only: the keys that open the microphone and stop the speech. `meta` is Alt, or Option when your terminal sends Option as Meta. A chord such as `ctrl+x v` also works. A key needs `ctrl` or `meta`, or is F1 to F24: one you type with, such as `h` or `shift+h`, is not used |
@@ -74,8 +74,8 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
   not clash.
 - **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
   works, and starts no turn: `/fish on`, `off`, `mute`, `unmute`, `talk`, `stop`, `status`,
-  `voice <id>` and `listen [always-on|toggle]`, which switches the listening mode in the running daemon
-  (`always` also works): always-on starts listening at once, and with no argument it reports the mode. `off` also silences the daemon and detaches, so the MCP tools speak again.
+  `voice <id>`, `quit` and `listen [always-on|toggle]`, which switches the listening mode in the running daemon
+  (`always` also works): always-on starts listening at once, and with no argument it reports the mode. `stop` cuts off speech and a toggle listen but leaves the daemon running; `quit` stops the daemon, and the next voice tool call starts it again with the current settings. `off` also silences the daemon and detaches, so the MCP tools speak again.
 
 **Esc.** When you press Esc, Claude Code refuses work a plugin starts until you type something. A
 spoken prompt refused that way is kept, the status line says `type anything to resume voice`, and
