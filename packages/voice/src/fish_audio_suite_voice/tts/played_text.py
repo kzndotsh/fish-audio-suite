@@ -29,6 +29,7 @@ __all__ = [
     "spoken_prefix",
     "unheard",
     "unspoken_text",
+    "whole_sentences",
 ]
 
 # Conversational English at speed 1.0. Other languages and voices drift, so
@@ -342,6 +343,41 @@ def unspoken_text(sent: str, heard: str, *, lead: bool = True) -> str:
         if before:
             rest = f"{before[-1].group()} {rest}"
     return rest
+
+
+# Where a sentence ends. A resume after a dropped socket starts again from the last one.
+_SENTENCE_STOPS: Final = frozenset(".!?…。！？")
+_IDEOGRAPHIC_STOPS: Final = frozenset("。！？")  # CJK puts no space after them
+
+
+def whole_sentences(heard: str) -> str:
+    """Cut ``heard`` back to the end of its last finished sentence.
+
+    Parameters
+    ----------
+    heard : str
+        What the listener probably heard, from ``spoken_prefix``.
+
+    Returns
+    -------
+    str
+        The finished sentences of ``heard``, or "" when it has none. A stop followed by a
+        letter or digit, as in "3.5", does not end a sentence, except a CJK stop.
+
+    Examples
+    --------
+    >>> whole_sentences("Hello there. How was")
+    'Hello there.'
+    >>> whole_sentences("It costs 3.5 dollars")
+    ''
+    """
+    for index in range(len(heard) - 1, -1, -1):
+        stop = heard[index]
+        if stop in _SENTENCE_STOPS and (
+            stop in _IDEOGRAPHIC_STOPS or index + 1 == len(heard) or not heard[index + 1].isalnum()
+        ):
+            return heard[: index + 1]
+    return ""
 
 
 def heard_written(written: str, heard: str) -> str:
