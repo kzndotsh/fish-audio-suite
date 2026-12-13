@@ -81,7 +81,8 @@ def start_background(
     while time.monotonic() < deadline:
         state = find_running(directory)
         if state is not None:
-            return state, True
+            # Another start may have won the race: then this child exits and is not the one.
+            return state, state.pid == proc.pid
         if proc.poll() is not None:
             break
         time.sleep(0.1)
