@@ -321,10 +321,11 @@ async function stopVoice($) {
 
 async function setMuted($, muted) {
   const reply = await postQuiet($, '/v1/mute', { muted })
-  if (reply === null || !reply.ok) return false
+  if (reply === null) return NOT_RUNNING
+  if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused that.')
   S.muted = reply.json.muted === true
   show($)
-  return true
+  return null
 }
 
 // -- speaking Claude's text -------------------------------------------------------------------
@@ -580,9 +581,9 @@ async function runFish($, args) {
       show($)
       return 'Hands-free voice is off. The voice tools still work.'
     case 'mute':
-      return (await setMuted($, true)) ? 'Microphone muted.' : NOT_RUNNING
+      return (await setMuted($, true)) ?? 'Microphone muted.'
     case 'unmute':
-      return (await setMuted($, false)) ? 'Microphone on.' : NOT_RUNNING
+      return (await setMuted($, false)) ?? 'Microphone on.'
     case 'talk':
       await toggleTalk($)
       return 'Toggled the microphone.'
