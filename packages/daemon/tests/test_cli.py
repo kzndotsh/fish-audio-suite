@@ -574,3 +574,7 @@ def test_hush_from_a_hook_with_no_stdin_or_too_much_hushes_everything(
     monkeypatch.setattr(cli, "_HOOK_STDIN_BYTES", 8)
     monkeypatch.setattr(sys, "stdin", _Stdin(b'{"session_id": "b"}'))
     assert cli._hook_session(sys.stdin) is None  # pyright: ignore[reportPrivateUsage]
+    running.client.claim_floor("a")
+    running.client.arm()
+    assert _run(running, "hush", "--hook-stdin") == 0
+    assert running.client.status()["armed"] is False  # everything: a hush of b alone keeps a's
