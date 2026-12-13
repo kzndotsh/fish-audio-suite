@@ -155,8 +155,10 @@ posix_files = pytest.mark.skipif(sys.platform == "win32", reason="Windows has no
 def test_env_file_in_the_config_is_a_path_relative_to_the_file(tmp_path: Path) -> None:
     path = _file(tmp_path, 'env_file = "keys.env"')
     assert load_daemon_config(path).env_file == tmp_path / "keys.env"
-    path = _file(tmp_path, 'env_file = "/etc/fish.env"')
-    assert load_daemon_config(path).env_file == Path("/etc/fish.env")
+    # An absolute path on the host: on Windows "/etc/fish.env" has no drive, so it is relative.
+    elsewhere = tmp_path / "elsewhere" / "fish.env"
+    path = _file(tmp_path, f'env_file = "{elsewhere.as_posix()}"')
+    assert load_daemon_config(path).env_file == elsewhere
 
 
 def test_env_file_may_start_with_the_home_folder(tmp_path: Path) -> None:
