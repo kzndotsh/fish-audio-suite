@@ -58,6 +58,13 @@ _FINISH_ERROR: Final = "WebSocket stream ended with error"
 _DROPPED: Final = "WebSocket disconnected unexpectedly"
 # How many times one turn opens a new socket after Fish dropped one mid-reply.
 _MAX_RESUMES: Final = 2
+# Pings still go out every 20 s (websockets' default), which keeps a NAT mapping alive, but a
+# late pong no longer closes the socket. Fish does not answer pings while it generates or
+# waits for text: websockets' 20 s pong timeout closed the socket 30 to 60 s into a long or
+# paused reply, as "no close frame". The SDK raises its own timeout to 60 s for the same reason.
+_PING_TIMEOUT_S: Final = None
+# Audio last came this long ago, after the last text: Fish had voiced everything it was sent.
+_ALL_VOICED_S: Final = 2.0
 
 
 class _DroppedError(WebSocketError):
@@ -151,16 +158,27 @@ class _Outbox:
     ended: bool = False
     started: float | None = None
     last_text: float | None = None
+    last_audio: float | None = None
     audio_bytes: int = 0
 
     def text(self) -> str:
         """Return the text sent on this session."""
         return "".join(frame.text for frame in self.sent)
 
+    def voiced_all(self) -> bool:
+        """Whether Fish's audio came after the last text and then stopped for a while.
+
+        Once the stop was sent, that means every word was voiced and heard, so the rate
+        estimate, which can fall short on a long reply, is not used.
+        """
+        if self.last_audio is None or self.last_text is None or self.last_audio < self.last_text:
+            return False
+        return time.monotonic() - self.last_audio >= _ALL_VOICED_S
+
     def resume_with(self, rest: str) -> None:
         """Start a new session that first sends ``rest``, then the text still to come."""
         self.sent = [_Frame(_pack(rest), rest), _Frame(_pack(FlushEvent()))] if rest else []
-        self.started = self.last_text = None
+        self.started = self.last_text = self.last_audio = None
         self.audio_bytes = 0
 
     def dropped(self, closed: ConnectionClosed) -> _DroppedError:
@@ -176,12 +194,16 @@ class _Outbox:
 
 
 def _close_detail(closed: ConnectionClosed) -> str:
-    """Say how the socket closed: Fish's close code and reason, or that it sent none."""
+    """Say how the socket closed: Fish's close code and reason, or ours, or that none came."""
     frame = closed.rcvd
-    if frame is None:
-        return "no close frame"
-    reason = f" {frame.reason!r}" if frame.reason else ""
-    return f"close code {frame.code}{reason}"
+    if frame is not None:
+        reason = f" {frame.reason!r}" if frame.reason else ""
+        return f"close code {frame.code}{reason}"
+    ours = closed.sent
+    if ours is not None:  # this side closed it, such as on a keepalive timeout
+        reason = f" {ours.reason!r}" if ours.reason else ""
+        return f"no close frame, closed here with code {ours.code}{reason}"
+    return "no close frame"
 
 
 async def _close(conn: _Conn) -> None:
@@ -335,6 +357,7 @@ async def _open(key: _Key, headers: Mapping[str, str]) -> _Conn:
             additional_headers=upgrade,
             open_timeout=_OPEN_TIMEOUT_S,
             close_timeout=_CLOSE_TIMEOUT_S,
+            ping_timeout=_PING_TIMEOUT_S,
             max_size=_MAX_MESSAGE_BYTES,
         )
     except InvalidStatus as exc:
@@ -418,6 +441,11 @@ class LiveSocket:
             return None
         if spec.audio_format != "pcm":
             return None
+        if outbox.ended and outbox.voiced_all():
+            # The stop was sent and every word was voiced: only Fish's finish was lost. Before
+            # the stop, Fish may still hold a last sentence that had no flush, so not then.
+            debug("tts.resume everything sent was voiced")
+            return None
         sent = outbox.text()
         heard = spoken_prefix(
             sent,
@@ -469,6 +497,7 @@ class LiveSocket:
                         # Only audio rules out sending the text again: it may have played.
                         heard = True
                         outbox.audio_bytes += len(chunk)
+                        outbox.last_audio = time.monotonic()
                         replayed = min(self._replay_owed, len(chunk))
                         self._replay_owed -= replayed
                         self.repeated_bytes += replayed

@@ -58,7 +58,8 @@ class FakeFish:
     closes it, and ``echo`` sends audio for each text and never finishes. ``speak-drop-N``
     sends audio as long as each text takes to say and closes the socket with code 1011 after
     the Nth text, ``speak-drop-stop`` does the same at the stop, without a finish, and
-    ``speak`` sends that audio and finishes as usual.
+    ``speak`` sends that audio and finishes as usual. ``echo-quiet-drop-stop`` echoes as
+    ``echo`` does and, at the stop, waits a moment and closes the socket without a finish.
     """
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
@@ -89,7 +90,7 @@ class FakeFish:
                 elif event == "text":
                     self.sessions[-1].append(message["text"])
                     how = self.fail.get(len(self.sessions) - 1, "")
-                    if how == "echo":
+                    if how in ("echo", "echo-quiet-drop-stop"):
                         await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
                     elif how.startswith("speak"):
                         await ws.send(
@@ -100,6 +101,12 @@ class FakeFish:
                             return
                 elif event == "stop" and self.fail.get(len(self.sessions) - 1) == "speak-drop-stop":
                     await ws.close(1011, "idle timeout")
+                    return
+                elif event == "stop" and self.fail.get(len(self.sessions) - 1) == (
+                    "echo-quiet-drop-stop"
+                ):
+                    await asyncio.sleep(0.2)
+                    await ws.close(1011, "keepalive ping timeout")
                     return
                 elif event == "stop":
                     await self._finish(ws, len(self.sessions) - 1)
@@ -167,6 +174,8 @@ async def _with_fish(
 
     async def connect_over_unix(url: str, **kwargs: Any) -> Any:
         assert url == "ws://fish.test/v1/tts/live"
+        # Fish does not answer pings while it generates: a late pong must not close the socket.
+        assert kwargs["ping_timeout"] is None
         kwargs.pop("ssl")
         return await unix_connect(path, uri=url, **kwargs)
 
@@ -809,3 +818,48 @@ def test_a_resume_that_plays_nothing_takes_nothing_off_what_was_heard(
         return socket.repeated_bytes
 
     assert asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene)) == 0
+
+
+def test_a_drop_after_fish_voiced_everything_and_went_quiet_is_not_resumed(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The audio is far shorter than the rate estimate expects, so the estimate alone would
+    # say the reply was cut and say it again. Fish had voiced it all and gone quiet.
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket._ALL_VOICED_S", 0.1)
+    fish = FakeFish(fail={0: "echo-quiet-drop-stop"})
+
+    with pytest.raises(WebSocketError, match="disconnected"):
+        _resumed_turn(fish, sock_dir, monkeypatch, "First sentence here. ", "Then the last one.")
+    assert fish.connections == 1
+
+
+def test_fish_voiced_all_only_once_its_audio_came_after_the_last_text_and_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fish_audio_suite_voice.tts.live_socket import _Outbox  # pyright: ignore[reportPrivateUsage]
+
+    now = [100.0]
+    monkeypatch.setattr("fish_audio_suite_voice.tts.live_socket.time.monotonic", lambda: now[0])
+    outbox = _Outbox(last_text=90.0)
+    assert not outbox.voiced_all()  # no audio yet
+    outbox.last_audio = 89.0
+    assert not outbox.voiced_all()  # text came after the last audio
+    outbox.last_audio = 99.0
+    assert not outbox.voiced_all()  # audio may still be coming
+    outbox.last_audio = 97.0
+    assert outbox.voiced_all()
+    outbox.resume_with("rest")
+    assert outbox.last_audio is None
+
+
+def test_a_socket_this_side_closed_says_so_with_its_code() -> None:
+    from websockets.exceptions import ConnectionClosedError
+    from websockets.frames import Close
+
+    from fish_audio_suite_voice.tts.live_socket import _Outbox  # pyright: ignore[reportPrivateUsage]
+
+    error = _Outbox().dropped(ConnectionClosedError(None, Close(1011, "keepalive ping timeout")))
+    assert str(error) == (
+        "WebSocket disconnected unexpectedly (no close frame, closed here with code 1011 "
+        "'keepalive ping timeout', 0 kB of audio)"
+    )
