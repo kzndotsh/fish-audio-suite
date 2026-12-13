@@ -178,13 +178,14 @@ def _env_file(config: DaemonConfig, env: Mapping[str, str] | None) -> Check:
     return Check("env file", ok=False, detail=problem, fix=fix)
 
 
-def _keys(config: DaemonConfig, *, load_file: bool) -> list[Check]:
+def _keys(config: DaemonConfig, env: Mapping[str, str] | None, *, load_file: bool) -> list[Check]:
     unreadable: list[Check] = []
     try:
-        loaded = voice_config(config, load_file=load_file)
-    except ConfigError as e:  # the permissions were fine, but the file is not text
-        unreadable = [Check("env file (read)", ok=False, detail=str(e), fix="save it as UTF-8")]
-        loaded = voice_config(config, load_file=False)
+        loaded = voice_config(config, load_file=load_file, env=env)
+    except ConfigError as e:  # the permissions were fine, but it is too big or not text
+        fix = "keep it UTF-8 text, under 64 KiB"
+        unreadable = [Check("env file (read)", ok=False, detail=str(e), fix=fix)]
+        loaded = voice_config(config, load_file=False, env=env)
     key = loaded.fish_api_key.strip()
     voice = loaded.fish_voice_id.strip()
     return [
@@ -252,7 +253,7 @@ def run_checks(directory: Path, env: Mapping[str, str] | None = None) -> list[Ch
         lambda: [_uvx()],
         lambda: [config_check],
         lambda: [env_check],
-        lambda: _keys(config, load_file=env_check.ok),
+        lambda: _keys(config, env, load_file=env_check.ok),
         lambda: [_folder(directory)],
         lambda: [_service(env)],
         lambda: [_daemon(directory)],
