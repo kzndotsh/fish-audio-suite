@@ -38,6 +38,8 @@ from fish_audio_suite_daemon.spoken_forms import SpokenStream, spoken_form
         # Flags and settings.
         ("Pass --dry-run or -v.", "Pass dash dash dry run or dash v."),
         ("Set FISH_VOICE_VAD=2", "Set fish voice VAD equals 2"),
+        ("Set PORT=8080", "Set port equals 8080"),
+        ("End with foo_bar()```", "End with foo bar```"),
         ("Unset BARGE_RMS", "Unset barge RMS"),
     ],
 )
@@ -83,7 +85,14 @@ def test_a_stream_never_cuts_a_path_in_two() -> None:
     said = [stream.feed(p) for p in ["Edit src/fish_", "voice/cli", ".py now", "."]]
     said.append(stream.finish())
     assert "".join(said) == "Edit src slash fish voice slash cli dot pie now."
-    assert said[0] == "Edit "
+    assert said == ["Edit ", "", "src slash fish voice slash cli dot pie ", "", "now."]
+
+
+def test_a_stream_leaves_a_fence_alone_across_pieces() -> None:
+    stream = SpokenStream()
+    pieces = ["Run this:\n```py\n", "foo_bar = baz.qux()\n", "```\nThen ", "edit cli.py."]
+    said = "".join(stream.feed(p) for p in pieces) + stream.finish()
+    assert said == "Run this:\n```py\nfoo_bar = baz.qux()\n```\nThen edit cli dot pie."
 
 
 def test_a_stream_says_its_pieces_as_words(running: Running) -> None:
