@@ -368,6 +368,15 @@ def test_a_stream_counts_as_speaking_this_turn(running: Running) -> None:
     assert client.speak("Answer", session="s1", final=True)["skipped"] is True
 
 
+def test_a_stream_that_nobody_heard_does_not_skip_the_final_speech(running: Running) -> None:
+    running.engine.spoken.put(SpeakResult(False, "", error="Fish refused the request"))
+    client = running.client
+    client.speak_stream(session="s1", stream="t:0", text="Hi.", end=True)
+    eventually(lambda: client.status()["state"] == "idle")
+    eventually(lambda: "s1" not in running.daemon.service._spoke)  # pyright: ignore[reportPrivateUsage]
+    assert "skipped" not in client.speak("Answer", session="s1", final=True)
+
+
 # -- talking over a streamed speech ---------------------------------------------------------
 
 

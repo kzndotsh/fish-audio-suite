@@ -548,7 +548,8 @@ class DaemonService:
 
         Notes
         -----
-        The stream counts as the session speaking this turn, as ``speak`` does. A ``stop``
+        The stream counts as the session speaking this turn, as ``speak`` does, once some of it
+        was heard. A ``stop``
         ends every stream. A stream that gets no piece for ``STREAM_IDLE_S`` ends, so a client
         that died cannot keep the speaker.
         """
@@ -604,7 +605,7 @@ class DaemonService:
                         self._cond.wait()
                 if stream.cancelled.is_set():  # stopped while it waited its turn
                     return
-                spoken = self._speak(stream, caller)
+                spoken = self._speak_noted(stream, caller, key[0])
                 self._retire(key, stream)
                 if spoken["interrupted_by"] == "barge_in":
                     self._hear_interruption(caller)
