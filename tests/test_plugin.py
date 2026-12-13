@@ -73,11 +73,12 @@ def test_every_option_is_read_by_something_and_every_reference_is_declared() -> 
     """Fix ``plugin.json`` userConfig: an option nothing reads is dead, a read of none fails."""
     options = _json(MANIFEST)["userConfig"]
     text = _plugin_text()
+    mod = (PLUGIN / "hooks" / "hands-free.js").read_text()
     for key in options:
         used = (
             f"${{user_config.{key}}}" in text
             or f"CLAUDE_PLUGIN_OPTION_{key.upper()}" in text
-            or f"options.{key}" in text  # the hands-free mod reads its options from register()
+            or f"options.{key}" in mod  # the hands-free mod reads its options from register()
         )
         assert used, f"userConfig.{key} is declared and nothing in the plugin reads it"
     for referenced in re.findall(r"\$\{user_config\.(\w+)\}", text):
