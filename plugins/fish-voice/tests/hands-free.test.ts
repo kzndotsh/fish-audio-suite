@@ -93,7 +93,12 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     if (url.pathname === '/v1/mute') return json({ muted: body.muted })
     if (url.pathname === '/v1/listen-mode') {
       if (w.listenRefused) return { value: { status: 400, ok: false, headers: {}, text: JSON.stringify({ error: 'bad_request', message: 'mode must be one of toggle, always-on' }) } }
+      w.status.listen_mode = body.mode
       return json({ listen_mode: body.mode, armed: false })
+    }
+    if (url.pathname === '/v1/shutdown') {
+      w.daemonUp = false
+      return json({ stopping: true })
     }
     if (url.pathname === '/v1/voice') return json({ voice_id: body.voice_id })
     return json({})
@@ -557,6 +562,33 @@ t('/fish listen says so when the mic is muted or the daemon refuses', async ($, 
   expect(w.paths('/v1/arm')).toHaveLength(0)
   w.listenRefused = true
   expect(await run('listen toggle')).toBe('mode must be one of toggle, always-on')
+})
+
+t('the listening setting applies to a daemon that started in the other mode', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  expect(w.paths('/v1/listen-mode')[0].body).toEqual({ mode: 'always-on' })
+  expect(w.paths('/v1/arm')).toHaveLength(1)
+}, { listen_mode: 'always-on' })
+
+t('the listening setting leaves a daemon already in that mode alone', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  expect(w.paths('/v1/listen-mode')).toHaveLength(0)
+  expect(w.paths('/v1/arm')).toHaveLength(0)
+}, { listen_mode: 'toggle' })
+
+t('/fish quit stops the daemon, and the mod reconnects when it is back', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  const run = async (args: string) => (await $.command.run({ command: 'fish', args })).text
+  expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
+  expect(w.paths('/v1/shutdown')).toHaveLength(1)
+  expect(await run('status')).toContain('voice daemon not connected')
+  expect(await run('quit')).toBe('The voice daemon is not running.')
+  w.daemonUp = true
+  await w.clock.advance(60_000)
+  expect(await run('status')).toContain('voice daemon connected')
 })
 
 t('/fish off detaches the mod and silences everything, /fish on brings it back', async ($, on) => {

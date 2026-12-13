@@ -33,7 +33,8 @@ const REFUSED = [
 const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
-const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle]'
+const LISTEN_MODES = ['toggle', 'always-on']
+const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle] | quit'
 
 // Settings from the plugin's userConfig, set by register().
 const cfg = {
@@ -41,6 +42,7 @@ const cfg = {
   bargeIn: 'stop-audio',
   talkKey: 'meta+h',
   stopKey: 'meta+k',
+  listenMode: null, // null leaves the mode to the daemon
 }
 
 // Everything the mod knows at run time. A reload of the module starts it afresh.
@@ -85,6 +87,7 @@ function configure(options) {
   cfg.bargeIn = oneOf(options.barge_in, BARGE_IN_MODES, 'stop-audio')
   if (typeof options.talk_key === 'string') cfg.talkKey = options.talk_key
   if (typeof options.stop_key === 'string') cfg.stopKey = options.stop_key
+  cfg.listenMode = oneOf(options.listen_mode, LISTEN_MODES, null)
 }
 
 function refusalOf(result, error) {
@@ -176,13 +179,22 @@ async function connect($, now) {
   const status = await call($, 'GET', '/v1/status')
   if (!status.ok) throw new Error('the daemon refused the status request')
   applyStatus(status.json)
+  // The plugin setting (or the last /fish listen) wins over the mode the daemon started in, so a
+  // change in /config applies without restarting the daemon.
+  if (cfg.listenMode !== null && S.listenMode !== cfg.listenMode) {
+    const switched = await call($, 'POST', '/v1/listen-mode', { mode: cfg.listenMode })
+    if (switched.ok) {
+      S.listenMode = switched.json.listen_mode
+      S.armed = switched.json.armed === true
+    }
+  }
   const start = await call($, 'GET', '/v1/events/poll')
   if (!start.ok) throw new Error('the daemon has no event polling')
   S.cursor = start.json.seq
   await call($, 'POST', '/v1/floor', { session: S.sessionId })
   await attach($, now)
   // In always-on mode the daemon listens in a loop that has to be started once.
-  if (status.json.listen_mode === 'always-on' && !S.armed) {
+  if (S.listenMode === 'always-on' && !S.armed) {
     const armed = await call($, 'POST', '/v1/arm', {})
     S.armed = armed.json?.armed === true
   }
@@ -507,6 +519,8 @@ async function setListenMode($, word) {
   if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused that mode.')
   S.listenMode = reply.json.listen_mode
   S.armed = reply.json.armed === true
+  // Keep it for this session, so a reconnect does not put the plugin setting back.
+  cfg.listenMode = S.listenMode
   if (mode === 'always-on' && !S.armed && !S.muted) {
     const armed = await postQuiet($, '/v1/arm', {})
     S.armed = armed?.ok === true && armed.json.armed === true
@@ -515,6 +529,23 @@ async function setListenMode($, word) {
   return mode === 'always-on'
     ? 'Always listening' + (S.muted ? ' (muted: run /fish unmute).' : '.')
     : 'Listening on demand: press ' + cfg.talkKey + ' or run /fish talk.'
+}
+
+// /fish quit: stop the daemon itself. The next voice tool call starts it again with the current
+// settings, and the mod reconnects to it on its own.
+async function quitDaemon($) {
+  const reply = await postQuiet($, '/v1/shutdown', {})
+  if (reply === null) return 'The voice daemon is not running.'
+  if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused to stop.')
+  S.online = false
+  S.daemon = null
+  S.armed = false
+  S.voiceState = 'idle'
+  S.partial = ''
+  S.failures = 0
+  S.retryAt = 0
+  show($)
+  return 'Stopped the voice daemon. The next voice tool call starts it again.'
 }
 
 async function runFish($, args) {
@@ -553,6 +584,8 @@ async function runFish($, args) {
     }
     case 'listen':
       return setListenMode($, rest.join(' '))
+    case 'quit':
+      return quitDaemon($)
     case '':
     case 'status':
       return describe()
@@ -580,8 +613,8 @@ export function register(on, options) {
       // Last, because a taken name makes this call throw and ends the hook.
       await $.command.register({
         name: 'fish',
-        description: 'Hands-free voice: on, off, mute, unmute, talk, stop, status, voice <id>, listen',
-        argumentHint: 'on|off|mute|unmute|talk|stop|status|voice <id>|listen [always-on|toggle]',
+        description: 'Hands-free voice: on, off, mute, unmute, talk, stop, status, voice <id>, listen, quit',
+        argumentHint: 'on|off|mute|unmute|talk|stop|status|voice <id>|listen [always-on|toggle]|quit',
         immediate: true,
       })
     } catch (error) {
