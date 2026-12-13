@@ -150,7 +150,7 @@ Change them in `/plugin` (Installed, fish-voice, Configure options), then run `/
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `fish_api_key`, `voice_id` | required | The Fish key (kept in the system credential store) and the voice Claude speaks in |
+| `fish_api_key`, `voice_id` | empty | The Fish key (kept in the system credential store) and the voice Claude speaks in. Left empty, the daemon takes `FISH_API_KEY` and `FISH_VOICE_ID` from its environment or `daemon.env` |
 | `listen_mode` | `toggle` | `toggle`: the mic opens only when asked, by the talk key or by Claude. `always-on`: one arm starts a background listener that keeps going until disarmed. The hands-free mod arms it when it connects and when you press the talk key; without the mod nothing arms it |
 | `speak_mode` | `all` | `all`: Claude narrates and sums up. `final`: the last answer of a turn is read aloud. `off`: only when asked |
 | `barge_in` | `stop-audio` | `stop-audio`: talking over Claude stops the audio and joins the turn. `abort-turn`: it ends the turn |

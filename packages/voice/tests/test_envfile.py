@@ -69,8 +69,10 @@ def test_dotenv_fills_a_variable_that_is_set_but_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ENVF_E", "")  # how a plugin passes a setting left blank
-    _load(tmp_path, "ENVF_E=from-file\n")
+    monkeypatch.setenv("ENVF_W", "  ")  # whitespace is blank to the settings readers too
+    _load(tmp_path, "ENVF_E=from-file\nENVF_W=from-file\n")
     assert os.environ["ENVF_E"] == "from-file"
+    assert os.environ["ENVF_W"] == "from-file"
 
 
 def test_apply_cli_env_files_warns_for_a_missing_required_file(
