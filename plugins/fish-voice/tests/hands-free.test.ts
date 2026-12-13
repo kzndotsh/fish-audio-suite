@@ -36,6 +36,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     status: { state: 'idle', muted: false, armed: false, listen_mode: 'toggle' } as any,
     speakActive: true,
     speakRefused: false,
+    listenRefused: false,
     submitResult: (_e: any): any => ({ text: 'ok' }),
     daemonUp: files.daemon !== false,
     seq: 0,
@@ -90,6 +91,10 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     if (url.pathname === '/v1/speak/stream') return json({ accepted: true, active: w.speakActive })
     if (url.pathname === '/v1/arm') return json({ armed: true, listen_mode: 'toggle' })
     if (url.pathname === '/v1/mute') return json({ muted: body.muted })
+    if (url.pathname === '/v1/listen-mode') {
+      if (w.listenRefused) return { value: { status: 400, ok: false, headers: {}, text: JSON.stringify({ error: 'bad_request', message: 'mode must be one of toggle, always-on' }) } }
+      return json({ listen_mode: body.mode, armed: false })
+    }
     if (url.pathname === '/v1/voice') return json({ voice_id: body.voice_id })
     return json({})
   })
@@ -523,6 +528,35 @@ t('/fish mutes, unmutes, stops, sets the voice and reports', async ($, on) => {
   expect(await run('voice')).toContain('Usage')
   expect(await run('nonsense')).toContain('Usage')
   expect(await run('status')).toContain('voice daemon connected')
+})
+
+t('/fish listen reports the mode, switches it live and arms for always-on', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  const run = async (args: string) => (await $.command.run({ command: 'fish', args })).text
+  expect(await run('listen')).toBe('Listening mode: toggle.')
+  expect(await run('listen always')).toBe('Always listening.')
+  expect(w.paths('/v1/listen-mode')[0].body).toEqual({ mode: 'always-on' })
+  expect(w.paths('/v1/arm')).toHaveLength(1)
+  expect(await run('listen')).toBe('Listening mode: always-on.')
+  expect(await run('listen toggle')).toContain('Listening on demand')
+  expect(w.paths('/v1/listen-mode')[1].body).toEqual({ mode: 'toggle' })
+  expect(w.paths('/v1/arm')).toHaveLength(1)
+  expect(await run('listen sideways')).toContain('Usage')
+  w.pushed({ type: 'listen_mode', listen_mode: 'always-on' })
+  await w.clock.settle()
+  expect(await run('listen')).toBe('Listening mode: always-on.')
+})
+
+t('/fish listen says so when the mic is muted or the daemon refuses', async ($, on) => {
+  const w = world(on)
+  w.status.muted = true
+  await startedMod($, w)
+  const run = async (args: string) => (await $.command.run({ command: 'fish', args })).text
+  expect(await run('listen always-on')).toBe('Always listening (muted: run /fish unmute).')
+  expect(w.paths('/v1/arm')).toHaveLength(0)
+  w.listenRefused = true
+  expect(await run('listen toggle')).toBe('mode must be one of toggle, always-on')
 })
 
 t('/fish off detaches the mod and silences everything, /fish on brings it back', async ($, on) => {
