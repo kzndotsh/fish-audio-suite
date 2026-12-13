@@ -52,6 +52,20 @@ def _mod_attached(directory: Path, session: str | None) -> bool:
     return isinstance(mods, list) and session in mods  # pyright: ignore[reportUnknownVariableType]
 
 
+def _claim_if_free(directory: Path, session: str) -> None:
+    """Take the floor for ``session`` when nobody holds it, so background words reach it.
+
+    The armed listener addresses each utterance to the floor holder, and nothing claims the
+    floor in a session that has made no voice call yet. A floor someone holds is left alone.
+    """
+    try:
+        client = DaemonClient.from_state(directory, timeout_s=_QUICK_S)
+        if client.status().get("floor") is None:
+            client.claim_floor(session)
+    except DaemonError:
+        pass  # the stream's own retry covers a daemon that went away
+
+
 def _silence_stdout() -> None:
     """Point stdout at the null device, so the exit's flush of a broken pipe stays quiet.
 
@@ -81,7 +95,9 @@ def follow(
     directory : Path
         The state folder.
     session : str or None, optional
-        Only the utterances addressed to this session. Every session's when None.
+        Only the utterances addressed to this session. Every session's when None. Each time
+        it connects, it takes the floor for this session if nobody holds it, since the
+        background listener addresses its utterances to the floor holder.
     unless_mod : bool, optional
         Stay silent for an utterance addressed to a session that has a hands-free mod
         attached (the daemon's ``mods`` list, from ``/v1/mod``), since the mod already sends
@@ -111,6 +127,8 @@ def follow(
                 delay = retry_first_s
                 if stop.is_set():
                     return
+                if event.get("type") == "hello" and session is not None:
+                    _claim_if_free(directory, session)
                 if event.get("type") != "utterance" or not event.get("text"):
                     continue
                 target = event.get("session")
