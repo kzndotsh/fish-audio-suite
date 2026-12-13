@@ -96,3 +96,12 @@ def test_a_stream_says_its_pieces_as_words(running: Running) -> None:
 def test_a_whole_speech_is_said_as_words(running: Running) -> None:
     running.client.speak("Run --help.", session="s1")
     assert running.engine.speak_calls == ["Run dash dash help."]
+
+
+def test_long_runs_of_capitals_and_marks_stay_fast() -> None:
+    import time
+
+    start = time.perf_counter()
+    for hostile in ["A" * 5000 + "!", "aA" * 3000 + "_", "x" * 20000 + " y"]:
+        spoken_form(hostile)
+    assert time.perf_counter() - start < 1.0

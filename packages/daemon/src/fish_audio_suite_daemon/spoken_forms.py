@@ -28,7 +28,8 @@ _KEEP_RE: Final = re.compile(
     r"|\]\([^)\s]*\)"
     r"|<[^<>\n]{0,300}>"
     r"|\[[^\[\]\n]{0,200}\]"
-    r"|\S*(?:://|www\.|@)\S*",
+    # Anchored at a token's start, so a long token is scanned once, not from every character.
+    r"|(?<!\S)\S*(?:://|www\.|@)\S*",
     re.DOTALL | re.IGNORECASE,
 )
 _TOKEN_RE: Final = re.compile(r"\S+")
@@ -42,7 +43,8 @@ _SNAKE_RE: Final = re.compile(rf"^_*{_WORD}(?:_+[A-Za-z0-9]+)+_*$")
 _DUNDER_RE: Final = re.compile(r"^__([a-z][a-z0-9]*)__$")
 # Lower then upper inside a word: speakStream, VoiceEngine, HTTPServer, macOS.
 _CAMEL_PART_RE: Final = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
-_CAMEL_RE: Final = re.compile(r"^[A-Za-z][a-z0-9]*(?:[A-Z]+[a-z0-9]*)+$")
+# Each hump is one capital and what follows it, so a run of capitals splits only one way.
+_CAMEL_RE: Final = re.compile(r"^[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$")
 _FLAG_RE: Final = re.compile(r"^(--?)([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)$")
 _ENV_ASSIGN_RE: Final = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=(\S+)$")
 _DOTTED_RE: Final = re.compile(rf"^{_WORD}(?:_\w+)?(?:\.[A-Za-z_]\w*)+$")
