@@ -162,15 +162,22 @@ class FakeEngine:
     def _read_stream(self, pieces: Iterable[str], call: threading.Event) -> str:
         """Read a stream of pieces as the engine does, on another thread, until it ends or a stop."""
         got: list[str] = []
+        failed: list[BaseException] = []
         done = threading.Event()
 
         def drain() -> None:
-            got.extend(pieces)
-            done.set()
+            try:
+                got.extend(pieces)
+            except Exception as e:  # noqa: BLE001 - handed to the caller, as the engine does
+                failed.append(e)
+            finally:
+                done.set()
 
         threading.Thread(target=drain, daemon=True).start()
         while not (done.is_set() or call.is_set()):
             time.sleep(0.002)
+        if failed:
+            raise failed[0]
         self.stream_pieces.append(list(got))
         return "".join(got)
 
