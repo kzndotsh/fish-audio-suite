@@ -180,3 +180,15 @@ def test_a_failure_inside_a_route_is_a_500_and_the_daemon_carries_on(
 def test_the_server_names_nothing_about_python(running: Running) -> None:
     _, _, headers = running.raw("GET", "/v1/status")
     assert headers["Server"] == "fish-voice-daemon"
+
+
+def test_a_refused_request_with_a_body_still_gets_its_refusal(running: Running) -> None:
+    # The body is read before the refusal, so the close does not reset the client's read.
+    big = {"text": "x" * 900_000}  # more than the socket buffers hold
+    for _ in range(5):
+        status, body, _ = running.raw("POST", "/v1/status", big)
+        assert (status, body["error"]) == (405, "method_not_allowed")
+        status, body, _ = running.raw("POST", "/v1/nothing", big)
+        assert (status, body["error"]) == (404, "not_found")
+        status, body, _ = running.raw("POST", "/v1/speak", big, token="wrong")
+        assert status == 401

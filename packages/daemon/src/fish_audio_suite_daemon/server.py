@@ -138,6 +138,7 @@ IO_TIMEOUT_S: Final = 30.0
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "fish-voice-daemon"
+    _body_read = True  # set per request by _handle; read or drained before a reply
 
     def version_string(self) -> str:
         """Name the daemon and nothing else: no Python version in the ``Server`` header."""
@@ -196,6 +197,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _fail(self, status: int, code: str, message: str, *, fatal: bool = False) -> None:
+        self._drain()
         extra = {"WWW-Authenticate": "Bearer"} if status == 401 else None
         self._send(status, {"error": code, "message": message, "fatal": fatal}, extra)
 
@@ -217,8 +219,25 @@ class _Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _drain(self) -> None:
+        """Read a request body nobody read, so closing the socket does not reset it.
+
+        A refusal sent before the body is read leaves it unread. Windows answers a close
+        with unread bytes with a reset, and the client can lose the refusal to it.
+        """
+        if self._body_read:
+            return
+        self._body_read = True
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            return
+        if 0 < length <= MAX_BODY_BYTES:
+            self.rfile.read(length)
+
     def _read_body(self) -> Body | None:
         """Read a JSON object body. Send the refusal and return None when it is not one."""
+        self._body_read = True
         raw_length = self.headers.get("Content-Length", "0") or "0"
         try:
             length = int(raw_length)
@@ -243,6 +262,7 @@ class _Handler(BaseHTTPRequestHandler):
         return body  # pyright: ignore[reportUnknownVariableType]
 
     def _handle(self, method: str) -> None:
+        self._body_read = False
         if not self._guard():
             return
         path, _, query = self.path.partition("?")
