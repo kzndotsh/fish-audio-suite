@@ -66,7 +66,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `utterance` | `text`, `duration_s`, `session` (the floor holder), and `barge_in`: true for the words that cut a streamed speech off, which the daemon listens for itself because no `converse` call is waiting for them (addressed to the session whose speech it was) |
 | `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` (the session that spoke, or the floor holder when it named none) |
 | `barge_in` | `heard`, `session` |
-| `resumed` | `session`: a barge-in on streamed speech held no words (a key click, a cough, "mm-hmm"), so the rest of the reply is spoken again and the stream goes on |
+| `resumed` | `session`: a barge-in on streamed speech held no words (a key click, a cough), only a backchannel ("mm-hmm"), or failed recognition, so the rest of the reply is spoken again and the stream goes on |
 | `listening`, `speaking` | (from the engine) |
 | `interim` | `text`, while the user is still speaking, when the recogniser streams |
 | `dropped` | `reason`, `chars`: speech heard and not answered |

@@ -354,9 +354,9 @@ def voice_config(
     if load_file:
         load_env_file(config, env)
     loaded = load_config()
-    if "FISH_VOICE_VAD" not in os.environ:
+    if not os.environ.get("FISH_VOICE_VAD", "").strip():  # blank counts as unset, as in voice
         loaded = replace(loaded, listen=replace(loaded.listen, vad_aggressiveness=DAEMON_VAD))
-    if "FISH_VOICE_BARGE_RMS" not in os.environ:
+    if not os.environ.get("FISH_VOICE_BARGE_RMS", "").strip():  # blank counts as unset, as in voice
         loaded = replace(loaded, barge=replace(loaded.barge, min_rms=DAEMON_BARGE_RMS))
     if config.voice_id and not loaded.fish_voice_id.strip():
         return replace(loaded, fish_voice_id=config.voice_id)
