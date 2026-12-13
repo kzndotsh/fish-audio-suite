@@ -457,6 +457,20 @@ t('talk after /fish off says hands-free is off and does not arm', async ($, on) 
   expect(w.toasts).toEqual(['Hands-free voice is off. Run /fish on.'])
 })
 
+t('words that cannot be kept while locked out are logged, not dropped silently', async ($, on) => {
+  const w = world(on)
+  w.submitResult = () => ({ drop: REFUSED })
+  await startedMod($, w)
+  w.pushed({ type: 'utterance', text: 'item 0', session: SESSION })
+  await w.clock.advance(250)
+  for (let n = 1; n <= 20; n++) w.pushed({ type: 'utterance', text: 'item ' + n, session: SESSION })
+  await w.clock.advance(250)
+  expect(w.submits).toHaveLength(1)
+  expect(w.logs.filter(line => line.includes('dropped'))).toEqual([
+    'fish-voice: too much is waiting to be sent, so this was dropped: item 20',
+  ])
+})
+
 t('talk while muted says so and does not arm', async ($, on) => {
   const w = world(on)
   w.status.muted = true

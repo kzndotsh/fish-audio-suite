@@ -365,7 +365,7 @@ function endStep($, e, step) {
 // into the running turn when Claude is working. A refused or dropped submit is kept.
 async function deliver($, text) {
   if (S.lockout) {
-    keep(text)
+    keep($, text)
     return
   }
   const isBusy = S.turnId !== null
@@ -377,7 +377,7 @@ async function deliver($, text) {
     failure = error
   }
   if (refusalOf(result, failure)) {
-    keep(text)
+    keep($, text)
     S.lockout = true
     show($)
   } else if (failure !== undefined || result?.drop !== undefined) {
@@ -387,8 +387,9 @@ async function deliver($, text) {
   }
 }
 
-function keep(text) {
+function keep($, text) {
   if (S.pending.length < MAX_PENDING) S.pending.push(text)
+  else $.ui.log('fish-voice: too much is waiting to be sent, so this was dropped: ' + text)
 }
 
 async function flushPending($) {
