@@ -176,6 +176,14 @@ def test_the_hooks_play_the_right_earcon_for_each_event() -> None:
     assert set().union(*played.values()) - {"hush"} <= set(EARCONS)
 
 
+def test_a_new_or_resumed_session_starts_the_daemon() -> None:
+    """Fix ``hooks/hooks.json``: /fish and the mod need a daemon before any voice tool call."""
+    starts = [(e, h) for e, h in _commands() if "fish-voice-start.sh" in h["command"]]
+    assert [e for e, _ in starts] == ["SessionStart"]
+    (group,) = _json(PLUGIN / "hooks" / "hooks.json")["hooks"]["SessionStart"]
+    assert group["matcher"] == "startup|resume"
+
+
 def test_every_hook_is_quiet_never_fails_and_only_the_interrupt_waits() -> None:
     """Fix ``hooks/hooks.json``: a hook must never fail, print or hold up Claude Code."""
     for event, hook in _commands():

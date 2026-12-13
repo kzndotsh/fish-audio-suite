@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "fish-voice"
 WRAPPER = PLUGIN / "scripts" / "fish-voice-daemon.sh"
 MCP = PLUGIN / "scripts" / "fish-voice-mcp.sh"
+START = PLUGIN / "scripts" / "fish-voice-start.sh"
 SPEAK_FINAL = PLUGIN / "scripts" / "speak_final.py"
 
 posix = pytest.mark.skipif(sys.platform == "win32", reason="the hooks run through sh")
@@ -152,7 +153,44 @@ def test_a_plugin_setting_that_is_set_wins_over_the_environment(tmp_path: Path) 
 
 
 @posix
-@pytest.mark.parametrize("verb", ["play done", "hush"])
+def test_the_session_start_hook_starts_the_daemon_with_the_plugin_settings(
+    tmp_path: Path,
+) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    settings = {"CLAUDE_PLUGIN_OPTION_LISTEN_MODE": "always-on"}
+    done = _run(f"sh {shlex.quote(str(START))}", folder, **settings)
+    assert done.returncode == 0
+    assert log.read_text().strip().endswith("fish-voice-daemon start --listen-mode always-on")
+
+
+@posix
+@pytest.mark.parametrize("mode", ["", "sideways"])
+def test_the_session_start_hook_leaves_an_unknown_mode_to_the_daemon(
+    tmp_path: Path, mode: str
+) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    done = _run(f"sh {shlex.quote(str(START))}", folder, CLAUDE_PLUGIN_OPTION_LISTEN_MODE=mode)
+    assert done.returncode == 0
+    assert log.read_text().strip().endswith("fish-voice-daemon start")
+
+
+@posix
+def test_the_session_start_hook_maps_the_key_and_voice_only_when_set(tmp_path: Path) -> None:
+    folder, log = _env_logging_uvx(tmp_path)
+    blank = {"CLAUDE_PLUGIN_OPTION_FISH_API_KEY": "", "CLAUDE_PLUGIN_OPTION_VOICE_ID": ""}
+    _run(f"sh {shlex.quote(str(START))}", folder, FISH_API_KEY="from-shell", **blank)
+    assert log.read_text().split()[:2] == ["FISH_API_KEY=from-shell", "FISH_VOICE_ID=unset"]
+    log.unlink()
+    set_ = {
+        "CLAUDE_PLUGIN_OPTION_FISH_API_KEY": "from-plugin",
+        "CLAUDE_PLUGIN_OPTION_VOICE_ID": "v",
+    }
+    _run(f"sh {shlex.quote(str(START))}", folder, FISH_API_KEY="from-shell", **set_)
+    assert log.read_text().split()[:2] == ["FISH_API_KEY=from-plugin", "FISH_VOICE_ID=v"]
+
+
+@posix
+@pytest.mark.parametrize("verb", ["play done", "hush", "fish-voice-start.sh"])
 def test_every_hook_command_exits_0_and_prints_nothing_even_with_no_uvx(
     tmp_path: Path, verb: str
 ) -> None:

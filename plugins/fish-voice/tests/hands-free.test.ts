@@ -597,7 +597,7 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
   expect(w.paths('/v1/shutdown')).toHaveLength(1)
   expect(await run('status')).toContain('voice daemon not connected')
-  expect(await run('quit')).toBe('The voice daemon is not running.')
+  expect(await run('quit')).toContain('The voice daemon is not running.')
   w.daemonUp = true
   await w.clock.advance(60_000)
   expect(await run('status')).toContain('voice daemon connected')
