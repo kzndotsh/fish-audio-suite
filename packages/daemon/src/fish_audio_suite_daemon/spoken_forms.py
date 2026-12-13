@@ -33,6 +33,7 @@ _KEEP_RE: Final = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _TOKEN_RE: Final = re.compile(r"\S+")
+_FENCE_MARK_RE: Final = re.compile(r"```|~~~")
 # Marks around a token that are punctuation, not part of the name. A trailing stop is the
 # sentence's. A backtick is kept apart too, and marks the token as code.
 _LEAD_RE: Final = re.compile("^[(\"'\u201c\u2018`*]+")
@@ -46,7 +47,7 @@ _CAMEL_PART_RE: Final = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
 # Each hump is one capital and what follows it, so a run of capitals splits only one way.
 _CAMEL_RE: Final = re.compile(r"^[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$")
 _FLAG_RE: Final = re.compile(r"^(--?)([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)$")
-_ENV_ASSIGN_RE: Final = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=(\S+)$")
+_ENV_ASSIGN_RE: Final = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)=(\S+)$")
 _DOTTED_RE: Final = re.compile(rf"^{_WORD}(?:_\w+)?(?:\.[A-Za-z_]\w*)+$")
 _DOTFILE_RE: Final = re.compile(r"^\.[A-Za-z][\w.-]*$")
 _SEGMENT_RE: Final = re.compile(r"^[\w.@+-]*$")
@@ -270,8 +271,13 @@ def _token(match: re.Match[str]) -> str:
     said = _word(core, code=code)
     if said is None:
         return token
-    # The backticks were only there to mark code; the words need no marks.
-    return lead.replace("`", "") + said + trail.replace("`", "")
+    # The backticks were only there to mark code; the words need no marks. A fence's run of
+    # them stays, or the fence would never close.
+    return _unmark(lead) + said + _unmark(trail)
+
+
+def _unmark(marks: str) -> str:
+    return marks if "``" in marks else marks.replace("`", "")
 
 
 def _rewrite(text: str) -> str:
@@ -320,15 +326,43 @@ class SpokenStream:
 
     def __init__(self) -> None:
         self._held = ""
+        self._fence: str | None = None  # the fence the released text is inside, if any
 
     def feed(self, piece: str) -> str:
         """Take the next piece and return what can be said now (possibly empty)."""
         text = self._held + piece
         cut = max(text.rfind(" "), text.rfind("\n"), text.rfind("\t")) + 1
         self._held = text[cut:]
-        return spoken_form(text[:cut]) if cut else ""
+        return self._say(text[:cut]) if cut else ""
 
     def finish(self) -> str:
         """Return the held text, rewritten. The stream is empty afterwards."""
         text, self._held = self._held, ""
-        return spoken_form(text) if text else ""
+        said = self._say(text) if text else ""
+        self._fence = None
+        return said
+
+    def _say(self, text: str) -> str:
+        # A fence can open in one piece and close pieces later. Its code passes through as
+        # written, as it does in a whole reply. A fence mark is never cut in two: it has no
+        # whitespace in it, so it is held whole.
+        out: list[str] = []
+        pos = 0
+        while pos < len(text):
+            mark = _FENCE_MARK_RE.search(text, pos)
+            if self._fence is not None:
+                while mark is not None and mark.group() != self._fence:
+                    mark = _FENCE_MARK_RE.search(text, mark.end())
+                end = len(text) if mark is None else mark.end()
+                out.append(text[pos:end])
+                self._fence = None if mark is not None else self._fence
+                pos = end
+                continue
+            end = len(text) if mark is None else mark.start()
+            out.append(spoken_form(text[pos:end]))
+            if mark is not None:
+                out.append(mark.group())
+                self._fence = mark.group()
+                end = mark.end()
+            pos = end
+        return "".join(out)
