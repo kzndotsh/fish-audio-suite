@@ -120,13 +120,17 @@ too). Plugin monitors do not start with `-p`.
 
 - **Nothing is printed for a session with a mod attached.** `--unless-mod` asks the daemon,
   per utterance, whether the session has a mod (the mod notes it through `/v1/mod`), so where the
-  mod runs it sends your words as a prompt and the monitor stays silent. The monitor also stays
+  mod runs it sends your words as a prompt and the monitor stays silent. This is best effort: if
+  the daemon does not answer that question, the line is printed anyway. The monitor also stays
   silent when `CLAUDE_CODE_SESSION_ID` is not set in its environment, rather than print another
   session's words.
 - **Something must be listening.** The tail only reports utterances the daemon heard in the
-  background. With `listen_mode` `always-on` the daemon listens all the time. With `toggle` a
-  listen starts only when something arms it (`POST /v1/arm`, which the mod's talk key does), and
-  the mod is not there to press it, so use `always-on` in these sessions.
+  background, and only something that arms it (`POST /v1/arm`, which the mod does on connect and
+  with its talk key) starts that listen. With `listen_mode` `always-on` one arm keeps it going
+  until a disarm; with `toggle` each arm is one listen. The mod is not there to arm it, so use
+  `always-on` in these sessions and arm it through `/v1/arm`. Background words go to the session
+  holding the floor: the tail takes it for its session when nobody holds it, and any voice call
+  from a session takes it.
 - **It is a notification, not your typing.** Claude reads `heard: ...` as an event, and this
   build has not checked whether a notification wakes an idle session, so treat it as best effort.
 
