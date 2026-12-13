@@ -17,6 +17,7 @@ from fish_audio_suite_daemon.cli import main
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.delenv("APPDATA", raising=False)  # on Windows it wins over XDG_CONFIG_HOME
     monkeypatch.setenv("FISH_API_KEY", "key")
     monkeypatch.setenv("FISH_VOICE_ID", "voice")
     return tmp_path
