@@ -96,6 +96,20 @@ def test_only_the_named_sessions_utterances_are_printed(running: Running) -> Non
         assert follower.lines() == ["heard: for a"]
 
 
+def test_a_session_tail_takes_a_free_floor_so_background_words_reach_it(running: Running) -> None:
+    assert running.client.status()["floor"] is None  # no voice call has claimed it yet
+    with _following(running, session="a"):
+        eventually(lambda: running.client.status()["floor"] == "a")
+
+
+def test_a_session_tail_leaves_a_floor_another_session_holds(running: Running) -> None:
+    running.client.claim_floor("b")
+    with _following(running, session="a") as follower:
+        _say(running, "sync", "a")  # printed after the connect's floor check
+        eventually(lambda: follower.lines() == ["heard: sync"])
+        assert running.client.status()["floor"] == "b"
+
+
 def test_other_events_and_empty_utterances_print_nothing(running: Running) -> None:
     with _following(running) as follower:
         running.daemon.service.hub.publish("state", state="speaking")
