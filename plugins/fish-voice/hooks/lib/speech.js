@@ -99,7 +99,7 @@ export function speakable(sentence) {
   // and the daemon drops them. Outside it, an underscore run inside a word is part of a name
   // (speak_stream, foo__bar); only one at a word's edge is emphasis.
   text = text.replace(
-    /`[^`]*`|[*~]|(?<![\p{L}\p{N}_])_+(?=[\p{L}\p{N}])|(?<=[\p{L}\p{N}])_+(?![\p{L}\p{N}_])/gu,
+    /(`+)[^`][\s\S]*?(?<!`)\1(?!`)|[*~]|(?<![\p{L}\p{N}_])_+(?=[\p{L}\p{N}])|(?<=[\p{L}\p{N}])_+(?![\p{L}\p{N}_])/gu,
     (match) => (match.startsWith('`') ? match : ''),
   )
   text = text.replace(/\s+/g, ' ').trim()
