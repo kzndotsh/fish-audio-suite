@@ -439,7 +439,7 @@ class LiveSocket:
         # Counted only as the new socket's audio arrives, so a resume that never plays
         # anything takes nothing off what was heard.
         if heard:
-            self._replay_owed = outbox.audio_bytes * (len(heard) - len(whole)) // len(heard)
+            self._replay_owed += outbox.audio_bytes * (len(heard) - len(whole)) // len(heard)
         debug(
             "tts.resume {} of {} chars heard, {} chars to send again",
             len(heard),
