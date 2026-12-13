@@ -50,6 +50,12 @@ test('stop phrases open an interruption, and a bare one carries no instruction',
   expect(judge('No, not that!').isStop).toBe(true)
   expect(judge('wait, also run the linter').isOnlyStop).toBe(false)
   expect(judge('Actually, use bun').isChange).toBe(true)
+  // "Actually" before stop phrases is still only a stop, so nothing is sent to Claude.
+  expect(judge('Actually, no.')).toEqual({ isStop: false, isChange: true, isOnlyStop: true })
+  expect(judge('actually stop').isOnlyStop).toBe(true)
+  expect(judge('actually').isOnlyStop).toBe(false)
+  expect(judge('actually no, use bun').isOnlyStop).toBe(false)
+  expect(judge("don't stop").isOnlyStop).toBe(false)
   expect(judge('what about the tests').isStop).toBe(false)
   expect(judge('nobody home').isStop).toBe(false)
 })
