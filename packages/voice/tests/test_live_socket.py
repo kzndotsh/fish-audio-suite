@@ -765,3 +765,30 @@ def test_a_short_last_sentence_is_still_said_after_a_drop(
 
     assert fish.connections == 2
     assert "".join(fish.sessions[1]).strip() == "Yes."
+
+
+def test_a_reply_without_a_stop_that_was_all_spoken_is_not_resumed(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-stop"})
+
+    # No sentence stop to cut back to, but every word was heard: nothing to say again.
+    with pytest.raises(WebSocketError, match="disconnected"):
+        _resumed_turn(fish, sock_dir, monkeypatch, "yes all of it was heard")
+    assert fish.connections == 1
+
+
+def test_words_a_resume_says_twice_are_not_counted_twice(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-2"})
+
+    async def scene() -> int:
+        socket = LiveSocket({}, FishLink())
+        await _turn(socket, "First sentence here. ", "Second one is cut ", "off here.")
+        await socket.close()
+        return socket.repeated_bytes
+
+    repeated = asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    # About "Second one is cut" was played on the first socket and again on the second.
+    assert len(_said("Second one is")) < repeated < len(_said("Second one is cut off"))

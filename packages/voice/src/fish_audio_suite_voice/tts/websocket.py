@@ -204,6 +204,8 @@ class TurnRun:
     error_status: int | None = None
     error_message: str | None = None
     on_first_audio: Callable[[], None] | None = None
+    # Audio a resumed socket played a second time: it does not move the heard text on.
+    repeated_bytes: int = 0
 
 
 class SinkError(Exception):
@@ -488,7 +490,7 @@ def tts_result(run: TurnRun) -> TtsResult:
     full = run.sent_text or "".join(run.acc.pieces)
     spoken = spoken_prefix(
         full,
-        bytes_played=played,
+        bytes_played=max(0, played - run.repeated_bytes),
         sample_rate=spec.sample_rate,
         audio_format=spec.audio_format,
         got_audio=audio.got_audio,

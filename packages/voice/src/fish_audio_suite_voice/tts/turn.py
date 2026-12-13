@@ -204,6 +204,8 @@ async def run_turn(
             # would stay open until the process exits.
             await turn.socket.close()
 
+    # Only a LiveSocket resumes, so only it can have played words twice.
+    run.repeated_bytes = int(getattr(turn.socket, "repeated_bytes", 0))
     return tts_result(run)
 
 
