@@ -24,6 +24,7 @@ DAEMON = Path(__file__).with_name("fish-voice-daemon.sh")
 
 _FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MARKS = re.compile(r"(`+)[^`][\s\S]*?(?<!`)\1(?!`)|[*~]|(?<!\w)_+(?=[^\W_])|(?<=[^\W_])_+(?!\w)")
 _URL = re.compile(r"https?://\S+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
@@ -53,7 +54,9 @@ def speakable(message: str) -> str:
         lines.append(re.sub(r"^(?:#{1,6}|[-*+]|\d+[.)]|>)\s+", "", line))
     text = _LINK.sub(r"\1", " ".join(lines))
     text = _URL.sub("a link", text)
-    text = re.sub(r"[`*_~]", "", text)
+    # As the mod does: inline code keeps its backticks, which tell the daemon it is code, and
+    # an underscore inside a word is part of a name (speak_stream), so only edge ones go.
+    text = _MARKS.sub(lambda m: m[0] if m[0].startswith("`") else "", text)
     text = " ".join(text.split())
     if len(text) > MAX_CHARS:
         text = _cut(text)
