@@ -7,6 +7,8 @@ where mods are off) still gets the user's words without a tool call.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import sys
 import threading
 from pathlib import Path
@@ -50,6 +52,18 @@ def _mod_attached(directory: Path, session: str | None) -> bool:
     return isinstance(mods, list) and session in mods  # pyright: ignore[reportUnknownVariableType]
 
 
+def _silence_stdout() -> None:
+    """Point stdout at the null device, so the exit's flush of a broken pipe stays quiet.
+
+    Python flushes ``sys.stdout`` once more at exit; on a closed pipe that prints an ignored
+    ``BrokenPipeError`` to stderr. This is the remedy the ``signal`` module's docs give.
+    """
+    with contextlib.suppress(OSError, ValueError):  # no real file descriptor behind it
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+
+
 def follow(
     directory: Path,
     *,
@@ -85,7 +99,8 @@ def follow(
     It never fails and never prints anything but utterance lines: a daemon that is not
     running, restarts, or drops the stream is retried quietly. It returns when ``stop`` is
     set, or when ``out`` is closed (a ``BrokenPipeError``), which is how a monitor that went
-    away ends it.
+    away ends it; when ``out`` is ``sys.stdout``, stdout is then pointed at the null device so
+    the exit stays quiet.
     """
     out = sys.stdout if out is None else out
     stop = threading.Event() if stop is None else stop
@@ -106,6 +121,8 @@ def follow(
                 print(line_for(str(event["text"])), file=out, flush=True)
         except (DaemonError, OSError) as e:
             if isinstance(e, BrokenPipeError):
+                if out is sys.stdout:
+                    _silence_stdout()
                 return
         if stop.wait(delay):
             return

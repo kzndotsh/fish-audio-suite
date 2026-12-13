@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -182,6 +184,27 @@ def test_it_ends_when_its_output_is_closed(running: Running) -> None:
     _say(running, "anyone there", "a")
     thread.join(timeout=5)
     assert not thread.is_alive()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a closed pipe is EINVAL on Windows")
+def test_a_closed_stdout_is_pointed_at_the_null_device_so_the_exit_is_quiet(
+    running: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_end, write_end = os.pipe()
+    os.close(read_end)  # the monitor went away
+    stdout = os.fdopen(write_end, "w")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    thread = threading.Thread(
+        target=lambda: tail.follow(running.directory, retry_first_s=0.01), daemon=True
+    )
+    thread.start()
+    eventually(lambda: running.daemon.service.hub.clients == 1)
+    _say(running, "anyone there", "a")
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    stdout.write("the exit's flush")
+    stdout.flush()  # no BrokenPipeError: the descriptor is the null device now
+    stdout.close()
 
 
 def test_the_command_tails_until_interrupted(
