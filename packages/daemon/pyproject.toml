@@ -1,6 +1,6 @@
 [project]
 name = "fish-audio-suite-daemon"
-version = "0.2.0"
+version = "0.3.0"
 description = "A per-user voice daemon: one mic and speaker, shared by many Claude Code sessions over local HTTP"
 readme = "README.md"
 authors = [{ name = "Logan Honeycutt", email = "admin@kzn.sh" }]
@@ -21,10 +21,10 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 dependencies = [
-    "fish-audio-suite-kit>=0.2,<0.3",
+    "fish-audio-suite-kit>=0.3,<0.4",
     # The audio extras the engine needs: PortAudio for the mic and speaker, the voice
     # detector, and the echo canceller. The daemon itself uses only the standard library.
-    "fish-audio-suite-voice[speakers,vad,aec]>=0.2,<0.3",
+    "fish-audio-suite-voice[speakers,vad,aec]>=0.3,<0.4",
 ]
 
 [project.optional-dependencies]

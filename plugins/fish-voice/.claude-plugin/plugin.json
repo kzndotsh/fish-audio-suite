@@ -1,6 +1,6 @@
 {
   "name": "fish-voice",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Talk to Claude Code out loud with Fish Audio: speak replies, hear you out, barge in at any time. Earcons and hooks included.",
   "author": {
     "name": "Logan Honeycutt",
