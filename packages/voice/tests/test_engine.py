@@ -427,3 +427,40 @@ def test_listen_drops_a_transcript_that_returns_after_a_stop(
     off()
     assert said is None
     assert Heard not in [type(e) for e in seen]
+
+
+def test_listen_returns_none_when_recognition_fails_after_a_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(engine_module, "record_utterance", Recorder(_wav()))
+
+    def transcribe(_wav: bytes, cancel: threading.Event) -> Transcript:
+        cancel.set()
+        raise RecognitionError("speech recognition failed (again)", fatal=False)
+
+    engine = VoiceEngine(
+        make_config(),
+        mic=ScriptedMic(),
+        speaker=session_speaker(make_config()),
+        transcriber=transcribe,
+    )
+    with engine:
+        assert engine.listen() is None
+
+
+def test_listen_still_raises_a_recognition_failure_without_a_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(engine_module, "record_utterance", Recorder(_wav()))
+
+    def transcribe(_wav: bytes, _cancel: threading.Event) -> Transcript:
+        raise RecognitionError("speech recognition failed (again)", fatal=False)
+
+    engine = VoiceEngine(
+        make_config(),
+        mic=ScriptedMic(),
+        speaker=session_speaker(make_config()),
+        transcriber=transcribe,
+    )
+    with engine, pytest.raises(RecognitionError):
+        engine.listen()
