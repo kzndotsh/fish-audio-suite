@@ -73,7 +73,9 @@ It also needs a running daemon: `/fish-voice:setup` starts one, and it stays up 
   keeps Claude quiet for the rest of the turn (only this session's speech: another session's
   queued speech goes on, and so it does for `/fish stop` and for talking over Claude). Both are settings. There is no hold to talk:
   Claude Code's key events carry no release. The built-in `/voice` dictation holds Space and does
-  not clash.
+  not clash. A tiling window manager that uses Alt as its modifier (Sway, i3,
+  Hyprland) takes `meta+h` and `meta+k` first: set `talk_key` and `stop_key` to F-keys such as
+  `f9` and `f10`, or a chord, or use `/fish talk` and `/fish stop`.
 - **`/fish`** (not `/voice`, which is Claude Code's own dictation) runs at once, even while Claude
   works, and starts no turn: `/fish on`, `off`, `mute`, `unmute`, `talk`, `stop`, `status` and
   `voice <id>`. `off` also silences the daemon and detaches, so the MCP tools speak again.
