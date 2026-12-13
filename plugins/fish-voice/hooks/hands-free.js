@@ -33,7 +33,6 @@ const REFUSED = [
 const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
-const LISTEN_MODES = ['toggle', 'always-on']
 const USAGE = 'Usage: /fish on | off | mute | unmute | talk | stop | status | voice <id> | listen [always-on|toggle] | quit'
 
 // Settings from the plugin's userConfig, set by register().
@@ -87,7 +86,9 @@ function configure(options) {
   cfg.bargeIn = oneOf(options.barge_in, BARGE_IN_MODES, 'stop-audio')
   if (typeof options.talk_key === 'string') cfg.talkKey = options.talk_key
   if (typeof options.stop_key === 'string') cfg.stopKey = options.stop_key
-  cfg.listenMode = oneOf(options.listen_mode, LISTEN_MODES, null)
+  // Only always-on is applied to a running daemon: toggle is the default, so it cannot tell a
+  // choice from a setting left alone, and a daemon started always-on by hand keeps its mode.
+  cfg.listenMode = options.listen_mode === 'always-on' ? 'always-on' : null
 }
 
 function refusalOf(result, error) {
@@ -179,8 +180,8 @@ async function connect($, now) {
   const status = await call($, 'GET', '/v1/status')
   if (!status.ok) throw new Error('the daemon refused the status request')
   applyStatus(status.json)
-  // The plugin setting (or the last /fish listen) wins over the mode the daemon started in, so a
-  // change in /config applies without restarting the daemon.
+  // An always-on setting (or the last /fish listen) wins over the mode the daemon started in, so
+  // it applies without restarting the daemon.
   if (cfg.listenMode !== null && S.listenMode !== cfg.listenMode) {
     const switched = await call($, 'POST', '/v1/listen-mode', { mode: cfg.listenMode })
     if (switched.ok) {

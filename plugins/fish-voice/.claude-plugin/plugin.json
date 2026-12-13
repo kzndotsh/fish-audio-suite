@@ -42,7 +42,7 @@
     "listen_mode": {
       "type": "string",
       "title": "Listening",
-      "description": "toggle: the microphone opens only when Claude asks you something. always-on: once armed, the daemon keeps listening in the background. The hands-free mod arms it when it connects and when you press the talk key; without the mod, only a client of fish-voice-daemon's /v1/arm does. With the hands-free mod, /fish listen switches it while the daemon runs, and the mod applies this setting each time it connects to the daemon.",
+      "description": "toggle: the microphone opens only when Claude asks you something. always-on: once armed, the daemon keeps listening in the background. The hands-free mod arms it when it connects and when you press the talk key; without the mod, only a client of fish-voice-daemon's /v1/arm does. With the hands-free mod, /fish listen switches it while the daemon runs, and the mod switches a running daemon to always-on when this is set to always-on.",
       "options": [
         "toggle",
         "always-on"
