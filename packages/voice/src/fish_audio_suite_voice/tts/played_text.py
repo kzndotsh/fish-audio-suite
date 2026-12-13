@@ -297,7 +297,9 @@ def _heard_end(text: str, origin: list[int], count: int) -> int:
     return cut
 
 
-def unspoken_text(sent: str, heard: str, *, lead: bool = True) -> str:
+def unspoken_text(
+    sent: str, heard: str, *, lead: bool = True, min_chars: int = _MIN_RESUME_CHARS
+) -> str:
     """Return the part of a reply that was cut off, ready to be spoken again.
 
     Parameters
@@ -310,6 +312,9 @@ def unspoken_text(sent: str, heard: str, *, lead: bool = True) -> str:
     lead : bool, optional
         Lead the rest with the last cue before the cut, so the mood carries on. Default
         True. False gives the rest as written.
+    min_chars : int, optional
+        Fewer letters and digits left than this are not worth speaking again. Default 8,
+        so "right?" is not said again after a barge-in.
 
     Returns
     -------
@@ -330,7 +335,7 @@ def unspoken_text(sent: str, heard: str, *, lead: bool = True) -> str:
     keys, origin = _folded(sent)
     heard_key, _ = _folded(strip_cue_tags(heard))
     count = len(heard_key)
-    if not keys.startswith(heard_key) or len(keys) - count < _MIN_RESUME_CHARS:
+    if not keys.startswith(heard_key) or len(keys) - count < max(min_chars, 1):
         return ""
     cut = 0
     if count:

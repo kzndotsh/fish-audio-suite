@@ -426,7 +426,8 @@ class LiveSocket:
             failed=True,
             speed=spec.speed,
         )
-        rest = unspoken_text(sent, whole_sentences(heard))
+        # Every unheard word goes again, however short: this is the end of the reply.
+        rest = unspoken_text(sent, whole_sentences(heard), min_chars=1)
         if not rest and outbox.ended:
             return None  # every word was spoken: only Fish's finish was lost
         debug(

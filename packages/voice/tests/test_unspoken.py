@@ -86,3 +86,8 @@ def test_a_paired_tag_is_not_heard_and_is_not_spoken_again() -> None:
 )
 def test_whole_sentences_cuts_back_to_the_last_finished_sentence(heard: str, whole: str) -> None:
     assert whole_sentences(heard) == whole
+
+
+def test_a_short_rest_is_kept_when_asked() -> None:
+    assert unspoken_text("Hello there. Yes.", "Hello there.") == ""
+    assert unspoken_text("Hello there. Yes.", "Hello there.", min_chars=1) == "Yes."

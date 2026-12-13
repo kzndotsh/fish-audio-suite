@@ -754,3 +754,14 @@ def test_a_drop_without_a_close_frame_says_so() -> None:
 
     error = _Outbox().dropped(ConnectionClosedError(None, None))
     assert str(error) == "WebSocket disconnected unexpectedly (no close frame, 0 kB of audio)"
+
+
+def test_a_short_last_sentence_is_still_said_after_a_drop(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-1"})
+
+    _resumed_turn(fish, sock_dir, monkeypatch, "First sentence here. ", "Yes.")
+
+    assert fish.connections == 2
+    assert "".join(fish.sessions[1]).strip() == "Yes."
