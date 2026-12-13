@@ -7,6 +7,11 @@ next session on it starts sooner: on 2026-12-03, ``drama-3`` gave its first audi
 one turn on it and gives it back only after a clean finish. A barge-in, an error, or any
 session that did not finish closes it, so a socket is never reused mid-session.
 
+Fish can also close the socket in the middle of a session. Every such drop is logged with
+how long the session ran, how long since the last text, and the close code Fish sent. Once
+audio has played, ``LiveSocket`` opens a new socket and goes on from the first sentence the
+audio had not reached, instead of losing the rest of the reply.
+
 The messages are the SDK's own (``StartEvent``, ``TextEvent``, ``FlushEvent``,
 ``CloseEvent``), MessagePacked as the SDK sends them, and a failure is raised as the SDK
 raises it, so ``turn_failure`` classifies both paths alike. A socket lives on the loop
@@ -32,9 +37,10 @@ from websockets.protocol import State
 
 from fish_audio_suite_kit import is_header_safe
 from fish_audio_suite_voice.asr.turn_stream import tls_context
-from fish_audio_suite_voice.logutil.debug import debug, trace
+from fish_audio_suite_voice.logutil.debug import debug, trace, warn
 from fish_audio_suite_voice.logutil.meta import ws_event_view
 from fish_audio_suite_voice.session.cancel import reap
+from fish_audio_suite_voice.tts.played_text import spoken_prefix, unspoken_text, whole_sentences
 from fish_audio_suite_voice.tts.websocket import TurnSpec
 
 __all__ = ["FishBusyError", "FishLink", "LiveSocket", "socket_key", "start_request"]
@@ -50,6 +56,16 @@ _MAX_MESSAGE_BYTES: Final = 16 * 1024 * 1024
 _ERROR_EVENT: Final = "WebSocket stream failed: {}"
 _FINISH_ERROR: Final = "WebSocket stream ended with error"
 _DROPPED: Final = "WebSocket disconnected unexpectedly"
+# How many times one turn opens a new socket after Fish dropped one mid-reply.
+_MAX_RESUMES: Final = 2
+
+
+class _DroppedError(WebSocketError):
+    """Fish's socket closed in the middle of a session, before its ``finish``.
+
+    Worded as the SDK words a dropped socket, followed by what the session had done: how
+    long it ran, how long since its last text, the audio it sent, and the close code.
+    """
 
 
 class FishBusyError(WebSocketError):
@@ -105,12 +121,67 @@ class _Conn:
         return self.ws.state is State.OPEN
 
 
+@dataclass(frozen=True, slots=True)
+class _Frame:
+    """One packed text or flush event, and the text it carries ("" for a flush)."""
+
+    data: bytes
+    text: str = ""
+
+
 @dataclass(slots=True)
 class _Outbox:
-    """Frames already sent this turn, and whether the text has ended, for a resend."""
+    """What this session has sent and received, for a resend and for the drop's log line.
 
-    sent: list[bytes] = field(default_factory=list[bytes])
+    Attributes
+    ----------
+    sent : list of _Frame
+        Frames sent on this session, sent again first if it starts over.
+    ended : bool
+        Whether the text source has ended.
+    started : float or None
+        When the start event went, on the monotonic clock.
+    last_text : float or None
+        When the last text frame went.
+    audio_bytes : int
+        Audio Fish sent on this session.
+    """
+
+    sent: list[_Frame] = field(default_factory=list[_Frame])
     ended: bool = False
+    started: float | None = None
+    last_text: float | None = None
+    audio_bytes: int = 0
+
+    def text(self) -> str:
+        """Return the text sent on this session."""
+        return "".join(frame.text for frame in self.sent)
+
+    def resume_with(self, rest: str) -> None:
+        """Start a new session that first sends ``rest``, then the text still to come."""
+        self.sent = [_Frame(_pack(rest), rest), _Frame(_pack(FlushEvent()))] if rest else []
+        self.started = self.last_text = None
+        self.audio_bytes = 0
+
+    def dropped(self, closed: ConnectionClosed) -> _DroppedError:
+        """Return the error for a socket that closed mid-session, with what the session did."""
+        now = time.monotonic()
+        parts = [_close_detail(closed)]
+        if self.started is not None:
+            parts.append(f"after {now - self.started:.1f}s")
+        if self.last_text is not None:
+            parts.append(f"{now - self.last_text:.1f}s after the last text")
+        parts.append(f"{self.audio_bytes // 1000} kB of audio")
+        return _DroppedError(f"{_DROPPED} ({', '.join(parts)})")
+
+
+def _close_detail(closed: ConnectionClosed) -> str:
+    """Say how the socket closed: Fish's close code and reason, or that it sent none."""
+    frame = closed.rcvd
+    if frame is None:
+        return "no close frame"
+    reason = f" {frame.reason!r}" if frame.reason else ""
+    return f"close code {frame.code}{reason}"
 
 
 async def _close(conn: _Conn) -> None:
@@ -302,6 +373,8 @@ class LiveSocket:
         self.headers = headers
         self.link = link
         self._conn: _Conn | None = None
+        self._closing = False  # close() was called: a drop now is the turn's own doing
+        self._resumes = 0
 
     def stream(self, events: AsyncIterator[Any], spec: TurnSpec) -> AsyncIterator[bytes]:
         """Run one session on the link's socket. See ``FishSocket.stream``.
@@ -328,17 +401,52 @@ class LiveSocket:
         key = socket_key(spec.base_url, spec.api_key, spec.model)
         if key is None:
             raise AuthenticationError(401, "Invalid Token")
-        return self._session(events, key, start_request(spec))
+        self._closing = False  # a retry of the turn after an earlier close
+        return self._session(events, key, spec)
+
+    def _resume_text(self, exc: WebSocketError, spec: TurnSpec, outbox: _Outbox) -> str | None:
+        """Return the text a new socket starts with after a drop, or None to give up.
+
+        Fish's audio so far has all reached the player, so it is all heard. The rest starts
+        at the first sentence that audio had not finished. Only PCM can be measured that way.
+        A drop the turn caused itself (a barge-in closes the socket) is never resumed.
+        """
+        if not isinstance(exc, _DroppedError) or self._closing or self._resumes >= _MAX_RESUMES:
+            return None
+        if spec.audio_format != "pcm":
+            return None
+        sent = outbox.text()
+        heard = spoken_prefix(
+            sent,
+            bytes_played=outbox.audio_bytes,
+            sample_rate=spec.sample_rate,
+            audio_format=spec.audio_format,
+            got_audio=outbox.audio_bytes > 0,
+            cancelled=False,
+            failed=True,
+            speed=spec.speed,
+        )
+        rest = unspoken_text(sent, whole_sentences(heard))
+        if not rest and outbox.ended:
+            return None  # every word was spoken: only Fish's finish was lost
+        debug(
+            "tts.resume {} of {} chars heard, {} chars to send again",
+            len(heard),
+            len(sent),
+            len(rest),
+        )
+        return rest
 
     async def _session(
-        self, events: AsyncIterator[Any], key: _Key, start: dict[str, Any]
+        self, events: AsyncIterator[Any], key: _Key, spec: TurnSpec
     ) -> AsyncIterator[bytes]:
+        start = start_request(spec)
         link = self.link or FishLink()
         conn, reused = await link.take(key, self.headers)
         self._conn = conn
         # The text is read once, by one task, whatever happens to the socket: cancelling a
         # read of the LLM stream would end that stream.
-        frames: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue()
+        frames: asyncio.Queue[_Frame | BaseException | None] = asyncio.Queue()
         feeder = asyncio.ensure_future(_feed(events, frames))
         outbox = _Outbox()
         heard = False
@@ -346,17 +454,24 @@ class LiveSocket:
             while True:
                 writer = asyncio.ensure_future(_write(conn, start, outbox, frames))
                 try:
-                    async for chunk in _receive(conn, writer):
+                    async for chunk in _receive(conn, writer, outbox):
                         # Only audio rules out sending the text again: it may have played.
                         heard = True
+                        outbox.audio_bytes += len(chunk)
                         yield chunk
                     break
-                except WebSocketError:
-                    # A kept socket Fish closed while it sat idle fails before any reply.
-                    # Nothing was played, so the same text goes again on a new socket.
-                    if not reused or heard or conn.open:
+                except WebSocketError as exc:
+                    await _stop(writer)
+                    if reused and not heard and not conn.open:
+                        # A kept socket Fish closed while it sat idle fails before any reply.
+                        # Nothing was played, so the same text goes again on a new socket.
+                        debug("tts.socket the reused one had closed, opening another")
+                    elif heard and (rest := self._resume_text(exc, spec, outbox)) is not None:
+                        self._resumes += 1
+                        warn(f"[tts] {exc}; reconnecting to finish the reply")
+                        outbox.resume_with(rest)
+                    else:
                         raise
-                    debug("tts.socket the reused one had closed, opening another")
                     await _close(conn)
                     conn = await _open(key, self.headers)
                     self._conn = conn
@@ -374,6 +489,7 @@ class LiveSocket:
 
     async def close(self) -> None:
         """Close the socket of a session that did not finish. Safe to call more than once."""
+        self._closing = True
         conn, self._conn = self._conn, None
         if conn is not None:
             await _close(conn)
@@ -386,13 +502,14 @@ async def _stop(task: asyncio.Future[None]) -> None:
 
 
 async def _feed(
-    events: AsyncIterator[Any], frames: asyncio.Queue[bytes | BaseException | None]
+    events: AsyncIterator[Any], frames: asyncio.Queue[_Frame | BaseException | None]
 ) -> None:
     """Pack each text and flush event into ``frames``, then None, or the source's error."""
     try:
         async for event in events:
             if isinstance(event, (str, TextEvent, FlushEvent)):
-                await frames.put(_pack(event))
+                text = event if isinstance(event, str) else getattr(event, "text", "")
+                await frames.put(_Frame(_pack(event), text))
     except asyncio.CancelledError:
         raise
     except (Exception, BaseExceptionGroup) as exc:  # noqa: BLE001 - raised by the reader
@@ -405,13 +522,14 @@ async def _write(
     conn: _Conn,
     start: dict[str, Any],
     outbox: _Outbox,
-    frames: asyncio.Queue[bytes | BaseException | None],
+    frames: asyncio.Queue[_Frame | BaseException | None],
 ) -> None:
     """Start a session on ``conn``, resend what ``outbox`` holds, then the rest and the stop."""
     try:
         await conn.ws.send(ormsgpack.packb(start))
+        outbox.started = time.monotonic()
         for frame in outbox.sent:
-            await conn.ws.send(frame)
+            await conn.ws.send(frame.data)
         while not outbox.ended:
             item = await frames.get()
             if item is None:
@@ -420,10 +538,12 @@ async def _write(
             if isinstance(item, BaseException):
                 raise item
             outbox.sent.append(item)
-            await conn.ws.send(item)
+            await conn.ws.send(item.data)
+            if item.text:
+                outbox.last_text = time.monotonic()
         await conn.ws.send(ormsgpack.packb(CloseEvent().model_dump()))
     except ConnectionClosed as exc:
-        raise WebSocketError(_DROPPED) from exc
+        raise outbox.dropped(exc) from exc
 
 
 def _drop_recv(recv: asyncio.Future[Any]) -> None:
@@ -508,7 +628,9 @@ async def _first_done(
         gaps.stall_started()  # Fish has gone quiet mid-reply for _LONG_WAIT_MS
 
 
-async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[bytes]:
+async def _receive(
+    conn: _Conn, sender: asyncio.Future[None], outbox: _Outbox
+) -> AsyncIterator[bytes]:
     """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
     gaps = _ChunkGaps()
@@ -530,7 +652,7 @@ async def _receive(conn: _Conn, sender: asyncio.Future[None]) -> AsyncIterator[b
             try:
                 frame = recv.result()
             except ConnectionClosed as exc:
-                raise WebSocketError(_DROPPED) from exc
+                raise outbox.dropped(exc) from exc
             finally:
                 recv = None
             if not isinstance(frame, bytes):

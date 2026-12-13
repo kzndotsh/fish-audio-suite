@@ -4,7 +4,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from fish_audio_suite_voice.tts.played_text import heard_written, spoken_prefix, unspoken_text
+from fish_audio_suite_voice.tts.played_text import (
+    heard_written,
+    spoken_prefix,
+    unspoken_text,
+    whole_sentences,
+)
 
 SENT = "[curious] Oh, really? [surprised] I'd love to help you with that. [whispering] Tell me more about it."
 
@@ -66,3 +71,18 @@ def test_a_paired_tag_is_not_heard_and_is_not_spoken_again() -> None:
         unspoken_text(sent, "It is late,") == "[calm] so we should head home now before the rain."
     )
     assert heard_written(sent, heard) == "[calm] It is <emphasis>late</emphasis>, so"
+
+
+@pytest.mark.parametrize(
+    ("heard", "whole"),
+    [
+        ("Hello there. How was", "Hello there."),
+        ("Hello there.", "Hello there."),
+        ("Is it? Yes! And", "Is it? Yes!"),
+        ("It costs 3.5 dollars", ""),
+        ("你好。我们", "你好。"),
+        ("", ""),
+    ],
+)
+def test_whole_sentences_cuts_back_to_the_last_finished_sentence(heard: str, whole: str) -> None:
+    assert whole_sentences(heard) == whole

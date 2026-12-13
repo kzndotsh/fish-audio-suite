@@ -43,6 +43,11 @@ _NEEDS_UNIX = pytest.mark.skipif(not _HAS_UNIX, reason="needs a Unix socket")
 AUDIO = b"\x01\x02" * 8
 
 
+def _said(text: str) -> bytes:
+    """Return as much 44.1 kHz PCM as ``text`` takes to say at 16 characters a second, and a bit."""
+    return b"\x00\x00" * ((len(text) + 2) * 44100 // 16)
+
+
 @dataclass
 class FakeFish:
     """Fish's side of the socket: audio and a finish for each session, unless told otherwise.
@@ -50,7 +55,9 @@ class FakeFish:
     ``fail`` names what the session at that index does instead: ``error`` sends an error
     event, ``finish-error`` a finish with reason error, ``drop`` closes the socket as soon
     as the session starts, ``chatter-drop`` sends a message that is not audio and then
-    closes it, and ``echo`` sends audio for each text and never finishes.
+    closes it, and ``echo`` sends audio for each text and never finishes. ``speak-drop-N``
+    sends audio as long as each text takes to say and closes the socket with code 1011 after
+    the Nth text, ``speak-drop-stop`` does the same at the stop, without a finish.
     """
 
     fail: dict[int, str] = field(default_factory=dict[int, str])
@@ -80,8 +87,19 @@ class FakeFish:
                         return
                 elif event == "text":
                     self.sessions[-1].append(message["text"])
-                    if self.fail.get(len(self.sessions) - 1) == "echo":
+                    how = self.fail.get(len(self.sessions) - 1, "")
+                    if how == "echo":
                         await ws.send(ormsgpack.packb({"event": "audio", "audio": AUDIO}))
+                    elif how.startswith("speak-drop"):
+                        await ws.send(
+                            ormsgpack.packb({"event": "audio", "audio": _said(message["text"])})
+                        )
+                        if how == f"speak-drop-{len(self.sessions[-1])}":
+                            await ws.close(1011, "idle timeout")
+                            return
+                elif event == "stop" and self.fail.get(len(self.sessions) - 1) == "speak-drop-stop":
+                    await ws.close(1011, "idle timeout")
+                    return
                 elif event == "stop":
                     await self._finish(ws, len(self.sessions) - 1)
         finally:
@@ -643,3 +661,96 @@ def test_aclose_still_closes_the_idle_socket_when_its_caller_is_cancelled() -> N
         assert link._idle is None  # pyright: ignore[reportPrivateUsage]
 
     asyncio.run(scene())
+
+
+def _resumed_turn(
+    fish: FakeFish, sock_dir: Path, monkeypatch: pytest.MonkeyPatch, *pieces: str
+) -> Any:
+    async def scene() -> bytes:
+        socket = LiveSocket({}, FishLink())
+        try:
+            return await _turn(socket, *pieces)
+        finally:
+            await socket.close()
+
+    return asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+
+
+def test_a_socket_fish_drops_mid_reply_goes_on_from_the_unheard_sentence(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-2"})
+
+    audio = _resumed_turn(
+        fish, sock_dir, monkeypatch, "First sentence here. ", "Second one is cut ", "off here."
+    )
+
+    assert fish.connections == 2
+    # "Second one is cut" played, but its sentence had not finished: it is said again whole.
+    assert " ".join("".join(fish.sessions[1]).split()) == "Second one is cut off here."
+    assert audio.endswith(AUDIO)  # the new session finished the reply
+    err = capsys.readouterr().err
+    assert "WebSocket disconnected unexpectedly (close code 1011 'idle timeout', after" in err
+    assert "s after the last text" in err
+    assert "reconnecting to finish the reply" in err
+
+
+def test_a_reply_dropped_too_often_gives_up_with_how_it_dropped(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-1", 1: "speak-drop-1", 2: "drop"})
+
+    async def gated() -> AsyncIterator[Any]:
+        yield TextEvent(text="One whole sentence. ")
+        yield TextEvent(text="Two whole sentences here. ")
+        await asyncio.Event().wait()  # the rest never comes
+
+    async def scene() -> None:
+        socket = LiveSocket({}, FishLink())
+        with pytest.raises(
+            WebSocketError,
+            match=r"disconnected unexpectedly \(close code 1000, after .* kB of audio\)",
+        ):
+            async for _chunk in socket.stream(gated(), _spec()):
+                pass
+        await socket.close()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 3  # the first socket and two resumes
+
+
+def test_a_drop_after_every_word_was_spoken_is_not_resumed(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-stop"})
+
+    with pytest.raises(WebSocketError, match="disconnected"):
+        _resumed_turn(fish, sock_dir, monkeypatch, "All of this was heard.")
+    assert fish.connections == 1
+
+
+def test_a_drop_in_an_encoded_format_is_not_resumed(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fish = FakeFish(fail={0: "speak-drop-1"})
+    spec = _spec()
+    spec = replace(spec, config=spec.config.model_copy(update={"format": "mp3"}))
+
+    async def scene() -> None:
+        socket = LiveSocket({}, FishLink())
+        with pytest.raises(WebSocketError, match="disconnected"):
+            async for _chunk in socket.stream(_texts("Hello there. ", "More."), spec):
+                pass
+        await socket.close()
+
+    asyncio.run(_with_fish(fish, sock_dir, monkeypatch, scene))
+    assert fish.connections == 1  # mp3 cannot be measured, so the cut point is unknown
+
+
+def test_a_drop_without_a_close_frame_says_so() -> None:
+    from websockets.exceptions import ConnectionClosedError
+
+    from fish_audio_suite_voice.tts.live_socket import _Outbox  # pyright: ignore[reportPrivateUsage]
+
+    error = _Outbox().dropped(ConnectionClosedError(None, None))
+    assert str(error) == "WebSocket disconnected unexpectedly (no close frame, 0 kB of audio)"
