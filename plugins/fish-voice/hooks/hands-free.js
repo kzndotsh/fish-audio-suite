@@ -187,6 +187,9 @@ async function connect($, now) {
     if (switched.ok) {
       S.listenMode = switched.json.listen_mode
       S.armed = switched.json.armed === true
+    } else {
+      // An older daemon has no /v1/listen-mode: keep its mode rather than never connecting.
+      $.ui.log('fish-voice: the daemon kept its listening mode (' + String(switched.json?.message ?? switched.status) + ')')
     }
   }
   const start = await call($, 'GET', '/v1/events/poll')
@@ -525,6 +528,10 @@ async function setListenMode($, word) {
   if (mode === 'always-on' && !S.armed && !S.muted) {
     const armed = await postQuiet($, '/v1/arm', {})
     S.armed = armed?.ok === true && armed.json.armed === true
+    if (!S.armed) {
+      show($)
+      return 'Always-on is set, but listening did not start: ' + String(armed?.json?.message ?? 'the daemon did not answer') + '. Run /fish talk to try again.'
+    }
   }
   show($)
   return mode === 'always-on'
@@ -535,9 +542,13 @@ async function setListenMode($, word) {
 // /fish quit: stop the daemon itself. The next voice tool call starts it again with the current
 // settings, and the mod reconnects to it on its own.
 async function quitDaemon($) {
+  // After /fish off the mod forgets the daemon, but it may still be running.
+  if (S.daemon === null) S.daemon = await findDaemon($).catch(() => null)
   const reply = await postQuiet($, '/v1/shutdown', {})
-  if (reply === null) return 'The voice daemon is not running.'
-  if (!reply.ok) return String(reply.json?.message ?? 'The daemon refused to stop.')
+  if (reply === null || !reply.ok) {
+    if (!S.online) S.daemon = null
+    return reply === null ? 'The voice daemon is not running.' : String(reply.json?.message ?? 'The daemon refused to stop.')
+  }
   S.online = false
   S.daemon = null
   S.armed = false

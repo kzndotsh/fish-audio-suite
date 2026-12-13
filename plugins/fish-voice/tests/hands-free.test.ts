@@ -37,6 +37,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     speakActive: true,
     speakRefused: false,
     listenRefused: false,
+    armRefused: false,
     submitResult: (_e: any): any => ({ text: 'ok' }),
     daemonUp: files.daemon !== false,
     seq: 0,
@@ -89,6 +90,9 @@ function world(on: any, files: { daemon?: boolean } = {}) {
       return { value: { status: 429, ok: false, headers: {}, text: JSON.stringify(refusal) } }
     }
     if (url.pathname === '/v1/speak/stream') return json({ accepted: true, active: w.speakActive })
+    if (url.pathname === '/v1/arm' && w.armRefused) {
+      return { value: { status: 409, ok: false, headers: {}, text: JSON.stringify({ error: 'muted', message: 'unmute before arming' }) } }
+    }
     if (url.pathname === '/v1/arm') return json({ armed: true, listen_mode: 'toggle' })
     if (url.pathname === '/v1/mute') return json({ muted: body.muted })
     if (url.pathname === '/v1/listen-mode') {
@@ -562,6 +566,13 @@ t('/fish listen says so when the mic is muted or the daemon refuses', async ($, 
   expect(w.paths('/v1/arm')).toHaveLength(0)
   w.listenRefused = true
   expect(await run('listen toggle')).toBe('mode must be one of toggle, always-on')
+  w.listenRefused = false
+  w.status.muted = false
+  await run('unmute')
+  w.armRefused = true
+  expect(await run('listen always-on')).toBe(
+    'Always-on is set, but listening did not start: unmute before arming. Run /fish talk to try again.',
+  )
 })
 
 t('the listening setting applies to a daemon that started in the other mode', async ($, on) => {
@@ -590,6 +601,10 @@ t('/fish quit stops the daemon, and the mod reconnects when it is back', async (
   w.daemonUp = true
   await w.clock.advance(60_000)
   expect(await run('status')).toContain('voice daemon connected')
+  // After /fish off the mod has let go of the daemon, but quit still finds and stops it.
+  await run('off')
+  expect(await run('quit')).toBe('Stopped the voice daemon. The next voice tool call starts it again.')
+  expect(w.paths('/v1/shutdown')).toHaveLength(2)
 })
 
 t('/fish off detaches the mod and silences everything, /fish on brings it back', async ($, on) => {
