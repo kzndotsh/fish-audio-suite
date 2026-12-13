@@ -432,8 +432,9 @@ class VoiceEngine:
         ``speak`` that was called before it, the one running and any waiting for it, even one
         that has not reached the mic or the speaker yet. With ``call`` it ends the calls that
         carry that handle, and marks the handle stopped, so a later call given it ends at once.
-        Either way it also releases the engine kept for a ``speak(then_listen=True)`` (without
-        ``call``, that speech's handle is marked stopped too, so its listen ends at once). On
+        Either way it also releases the engine kept for a ``speak(then_listen=True)``, and drops
+        the barge-in words kept for that listen (without ``call``, that speech's handle is
+        marked stopped too, so its listen ends at once). On
         an idle engine that is all it does. A ``listen`` that was stopped returns None, and a
         ``speak`` returns with ``interrupted_by="stop"``.
         """
@@ -442,12 +443,12 @@ class VoiceEngine:
                 calls = list(self._calls)
                 if self._hold is not None:
                     self._hold.handle._stopped.set()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-                    self._hold = None
+                    self._release_hold()
             else:
                 call._stopped.set()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
                 calls = [c for c in self._calls if c.handle is call]
                 if self._hold is not None and self._hold.handle is call:
-                    self._hold = None
+                    self._release_hold()
             for ended in calls:
                 ended.stopped = True
             self._signal.notify_all()
@@ -472,6 +473,14 @@ class VoiceEngine:
             self._running = True  # nothing is admitted while the mic and recogniser close
         self._stack.close()
 
+    def _release_hold(self) -> None:
+        """Drop the hold and the barge-in clip kept for its listen. Holds ``_signal``.
+
+        The clip is the held session's words, so no other caller's listen may start from it.
+        """
+        self._hold = None
+        self._carry = None
+
     def _hold_for(self, handle: CallHandle | None) -> tuple[bool, bool, float | None]:
         """Say whether the engine is kept, whether for ``handle``, and when that ends.
 
@@ -479,7 +488,8 @@ class VoiceEngine:
         """
         hold = self._hold
         if hold is not None and time.monotonic() >= hold.until:
-            self._hold = hold = None
+            self._release_hold()
+            hold = None
         if hold is None:
             return False, False, None
         return True, handle is not None and hold.handle is handle, hold.until
@@ -678,7 +688,7 @@ class VoiceEngine:
         A barge-in keeps the speech that caused it, and the next ``listen`` starts from it,
         unless another ``speak`` comes first, which drops it. ``then_listen`` rules that
         out for the caller's own listen. The hold ends when that listen starts, when the
-        handle is stopped, or after ten seconds.
+        handle is stopped, or after ten seconds; the last two also drop the kept speech.
         Text that is only narration or punctuation is skipped and counts as completed with
         nothing heard. An iterable is read on a worker thread, so it may block between pieces.
         """
