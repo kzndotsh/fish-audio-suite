@@ -34,10 +34,14 @@ _KEEP_RE: Final = re.compile(
 )
 _TOKEN_RE: Final = re.compile(r"\S+")
 _FENCE_MARK_RE: Final = re.compile(r"```|~~~")
+# Where a stream may cut: after whitespace, or after a stop or comma in text written without
+# spaces (Chinese, Japanese), which a path never contains.
+_BREAK_RE: Final = re.compile(r"[\s\u3001\u3002\uff01\uff0c\uff1f\uff1b\uff1a]")
+_MAX_HELD: Final = 256
 # Marks around a token that are punctuation, not part of the name. A trailing stop is the
 # sentence's. A backtick is kept apart too, and marks the token as code.
 _LEAD_RE: Final = re.compile("^[(\"'\u201c\u2018`*]+")
-_TRAIL_RE: Final = re.compile("[)\"'\u201d\u2019`*.,;:!?]+$")
+_TRAIL_MARKS: Final = ")\"'\u201d\u2019`*.,;:!?"
 
 _WORD = r"[A-Za-z][A-Za-z0-9]*"
 _SNAKE_RE: Final = re.compile(rf"^_*{_WORD}(?:_+[A-Za-z0-9]+)+_*$")
@@ -223,15 +227,16 @@ def _word(core: str, *, code: bool) -> str | None:
     """Say one token, or return None to leave it as written."""
     if not core or not any(c.isalpha() for c in core):
         return None
+    # A setting first: in PATTERN=foo() the parentheses belong to the value.
+    env = _ENV_ASSIGN_RE.match(core)
+    if env:
+        return f"{_name(env.group(1))} equals {env.group(2)}"
     call = core.endswith("()")
     if call:
         core = core[:-2]
         code = True
         if not core:
             return None
-    env = _ENV_ASSIGN_RE.match(core)
-    if env:
-        return f"{_name(env.group(1))} equals {env.group(2)}"
     if _is_path(core):
         return _path(core)
     flag = _FLAG_RE.match(core)
@@ -242,6 +247,9 @@ def _word(core: str, *, code: bool) -> str | None:
         return _file(core)
     if "." in core and _has_extension(core) and _SEGMENT_RE.match(core):
         return _file(core)
+    # Letters with dots between them are an abbreviation (a.k.a., i.e.), not a name.
+    if all(len(p) <= 1 for p in core.split(".")):
+        return None
     if _DOTTED_RE.match(core) and (code or core.count(".") >= 2 or _codey(core)):
         return " dot ".join(_name(p) for p in core.split("."))
     if _SNAKE_RE.match(core) or (core.startswith("__") and _DUNDER_RE.match(core)):
@@ -261,9 +269,9 @@ def _token(match: re.Match[str]) -> str:
     lead_m = _LEAD_RE.match(token)
     lead = lead_m.group(0) if lead_m else ""
     body = token[len(lead) :]
-    trail_m = _TRAIL_RE.search(body)
-    trail = trail_m.group(0) if trail_m else ""
-    core = body[: len(body) - len(trail)]
+    # rstrip scans the run once; a search for "[marks]+$" retries from each mark in it.
+    core = body.rstrip(_TRAIL_MARKS)
+    trail = body[len(core) :]
     # "speak()" ends in marks the trail took: give the call's parentheses back.
     if trail.startswith(")") and core.endswith("("):
         core, trail = core + ")", trail[1:]
@@ -317,6 +325,14 @@ def spoken_form(text: str) -> str:
     return "".join(out)
 
 
+def _last_break(text: str) -> int:
+    # Searching backwards from the end visits only the held tail, not the whole text.
+    for i in range(len(text) - 1, max(-1, len(text) - _MAX_HELD - 2), -1):
+        if _BREAK_RE.match(text[i]):
+            return i + 1
+    return 0
+
+
 class SpokenStream:
     """Rewrite a reply that arrives in pieces, never cutting a token in two.
 
@@ -331,7 +347,10 @@ class SpokenStream:
     def feed(self, piece: str) -> str:
         """Take the next piece and return what can be said now (possibly empty)."""
         text = self._held + piece
-        cut = max(text.rfind(" "), text.rfind("\n"), text.rfind("\t")) + 1
+        cut = _last_break(text)
+        # A run with no break that is longer than any path is not one: say it now.
+        if len(text) - cut > _MAX_HELD:
+            cut = len(text)
         self._held = text[cut:]
         return self._say(text[:cut]) if cut else ""
 
