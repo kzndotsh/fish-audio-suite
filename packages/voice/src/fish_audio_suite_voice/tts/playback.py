@@ -240,6 +240,7 @@ _MPV_WAIT_S: Final = 90
 _MPV_KILL_S: Final = 2
 # A small buffer keeps the first words quick.
 _MPV_BUFFER_S: Final = 0.2
+_MPV_POLL_S: Final = 0.05  # how often a draining mpv checks for a stop
 
 
 def dac_slice_bytes(sample_rate: int) -> int:
@@ -508,13 +509,21 @@ def _reap(proc: subprocess.Popen[bytes], *, timeout: float) -> None:
 
 
 class MpvSink(_Played):
-    """Optional mp3 stdin player. Not required on PATH for other sinks."""
+    """Optional mp3 stdin player. Not required on PATH for other sinks.
+
+    Parameters
+    ----------
+    cancel : threading.Event or None, optional
+        Set by a stop or barge-in. While ``finish`` waits for mpv to drain its buffer,
+        setting it kills the player instead of letting the buffered audio play out.
+    """
 
     audio_format: AudioFormat = "mp3"
 
-    def __init__(self) -> None:
+    def __init__(self, cancel: threading.Event | None = None) -> None:
         super().__init__()
         self.proc: subprocess.Popen[bytes] | None = None
+        self._cancel = cancel
 
     def start(self) -> None:
         """Kill any previous mpv and start a new stdin player."""
@@ -565,10 +574,19 @@ class MpvSink(_Played):
         with contextlib.suppress(Exception):
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
-        try:
-            proc.wait(timeout=_MPV_WAIT_S)
-        except subprocess.TimeoutExpired:
-            _reap(proc, timeout=_MPV_KILL_S)
+        deadline = time.monotonic() + _MPV_WAIT_S
+        while True:
+            # A stop that lands while mpv drains must still silence it.
+            if self._cancel is not None and self._cancel.is_set():
+                _reap(proc, timeout=_MPV_KILL_S)
+                break
+            try:
+                proc.wait(timeout=_MPV_POLL_S)
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    _reap(proc, timeout=_MPV_KILL_S)
+                    break
         self.proc = None
 
 
@@ -655,7 +673,7 @@ def make_sink(
     device : str or int or None, optional
         PortAudio device.
     cancel : threading.Event or None, optional
-        Passed to the sounddevice sink so a barge-in can stop the stream.
+        Passed to the sounddevice and mpv sinks so a barge-in or stop can cut playback.
     aec : EchoCanceller or None, optional
         Far-end tap filled by the sounddevice sink.
     latency : str, optional
@@ -691,7 +709,7 @@ def make_sink(
     if kind is PlaybackKind.STDOUT:
         return StdoutSink()
     if kind is PlaybackKind.MPV:
-        return MpvSink()
+        return MpvSink(cancel=cancel)
     if kind is not None and kind.is_speaker:
         return SounddeviceSink(
             sample_rate=sample_rate,
