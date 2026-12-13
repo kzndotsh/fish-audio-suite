@@ -471,6 +471,8 @@ def test_the_instructions_follow_the_speak_mode(mode: Any, phrase: str) -> None:
     text = instructions(mode)
     assert phrase in text
     assert "Never read code" in text
+    # A transcribed prompt is speech: Claude must not answer that it cannot hear.
+    assert "never say you cannot hear them" in text
 
 
 def test_main_runs_the_server_on_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
