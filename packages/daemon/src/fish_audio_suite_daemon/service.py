@@ -182,6 +182,7 @@ class DaemonService:
         self._mods: dict[str, tuple[str, float]] = {}  # session -> speak mode, expiry
         self._stream_tickets = 0  # handed to streams as they open
         self._stream_turn = 0  # the ticket of the stream that may speak now
+        self._forfeited: set[int] = set()  # tickets of streams that never started
         self._foreground = 0
         self._listening = 0  # engine.listen calls this service has in flight
         self._worker_listening = False
@@ -588,8 +589,12 @@ class DaemonService:
         the steps of a reply are said in order, and the listen for the words that cut one off
         runs before the next stream can speak (a speech drops the words a barge-in kept).
         """
-        context = self._foreground_call(key[0])
-        caller = context.__enter__()
+        try:
+            context = self._foreground_call(key[0])
+            caller = context.__enter__()
+        except BaseException:
+            self._forfeit(key, stream, ticket)
+            raise
 
         def background() -> None:
             try:
@@ -607,11 +612,32 @@ class DaemonService:
             finally:
                 self._retire(key, stream)
                 with self._cond:
-                    self._stream_turn += 1
-                    self._cond.notify_all()
+                    self._pass_turn()
                 context.__exit__(None, None, None)
 
-        threading.Thread(target=background, name="daemon-speak-stream", daemon=True).start()
+        try:
+            threading.Thread(target=background, name="daemon-speak-stream", daemon=True).start()
+        except BaseException:
+            context.__exit__(None, None, None)
+            self._forfeit(key, stream, ticket)
+            raise
+
+    def _pass_turn(self) -> None:
+        """Give the turn to the next stream that is still to speak. Holds ``_cond``."""
+        self._stream_turn += 1
+        while self._stream_turn in self._forfeited:
+            self._forfeited.discard(self._stream_turn)
+            self._stream_turn += 1
+        self._cond.notify_all()
+
+    def _forfeit(self, key: tuple[str, str], stream: _Stream, ticket: int) -> None:
+        """Give up the turn of a stream that could not start, so later streams are not stuck."""
+        self._retire(key, stream)
+        with self._cond:
+            if self._stream_turn == ticket:
+                self._pass_turn()
+            else:
+                self._forfeited.add(ticket)
 
     def _retire(self, key: tuple[str, str], stream: _Stream) -> None:
         """Forget a stream that has ended, so late pieces of it are dropped, not re-opened."""

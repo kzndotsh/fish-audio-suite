@@ -169,6 +169,38 @@ def test_a_piece_after_the_end_of_a_stream_is_dropped_while_it_still_speaks(
     assert running.engine.speak_calls == ["Hi."]
 
 
+class _NoStreamThread(threading.Thread):
+    """A stream thread that cannot start, as when the process is out of threads."""
+
+    def start(self) -> None:
+        if self.name == "daemon-speak-stream":
+            raise RuntimeError("can't start new thread")
+        super().start()
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_stream_that_cannot_start_does_not_hold_up_later_streams(
+    running: Running, monkeypatch: pytest.MonkeyPatch, busy: bool
+) -> None:
+    client = running.client
+    service = running.daemon.service
+    if busy:  # another stream has the turn while the failing one opens
+        running.engine.hold_speech = threading.Event()
+        client.speak_stream(session="s1", stream="t:0", text="First.", end=True)
+        eventually(lambda: running.engine.speak_calls == ["First."])
+    with monkeypatch.context() as patch:
+        patch.setattr(service_module.threading, "Thread", _NoStreamThread)
+        with pytest.raises(RuntimeError):
+            service.speak_stream(session="s1", stream="t:1", text="Lost.", end=True)
+    if running.engine.hold_speech is not None:
+        running.engine.hold_speech.set()
+    client.speak_stream(session="s1", stream="t:2", text="Next.", end=True)
+    eventually(lambda: running.engine.speak_calls[-1:] == ["Next."])
+    assert "Lost." not in running.engine.speak_calls
+    eventually(lambda: client.status()["state"] == "idle")
+    assert service._streams == {}  # pyright: ignore[reportPrivateUsage]
+
+
 def test_streams_speak_in_the_order_they_opened(running: Running) -> None:
     client = running.client
     running.engine.hold_speech = threading.Event()
