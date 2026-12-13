@@ -198,7 +198,8 @@ t('the stream goes on without waiting when the daemon is slow, and stops sending
   expect(result.stopReason).toBe('end_turn')
   await w.clock.settle()
   // The daemon said the stream was over: nothing more is sent after the first reply.
-  expect(w.paths('/v1/speak/stream').length).toBeLessThanOrEqual(2)
+  expect(w.paths('/v1/speak/stream')).toHaveLength(1)
+  expect(w.logs).toEqual([])
 })
 
 t('a heard utterance for this session starts a prompt as the user when idle', async ($, on) => {
@@ -267,7 +268,7 @@ t('a prompt the user did not send keeps the lockout', async ($, on) => {
   expect(w.statuses[w.statuses.length - 1]).toBe('type anything to resume voice')
 })
 
-t('a dropped prompt is retried at the next turn.complete', async ($, on) => {
+t('a dropped prompt is not resent at turn.complete until the user types', async ($, on) => {
   const w = world(on)
   w.submitResult = () => ({ drop: 'the prompt was removed from the queue before it ran' })
   await startedMod($, w)
