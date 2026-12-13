@@ -66,6 +66,7 @@ JSON in and out. Protocol version `1` (`PROTOCOL`), returned by `/v1/status`. An
 | `utterance` | `text`, `duration_s`, `session` (the floor holder), and `barge_in`: true for the words that cut a streamed speech off, which the daemon listens for itself because no `converse` call is waiting for them (addressed to the session whose speech it was) |
 | `speak_done` | `completed`, `heard`, `interrupted_by`, `error`, `session` (the session that spoke, or the floor holder when it named none) |
 | `barge_in` | `heard`, `session` |
+| `resumed` | `session`: a barge-in on streamed speech held no words (a key click, a cough, "mm-hmm"), so the rest of the reply is spoken again and the stream goes on |
 | `listening`, `speaking` | (from the engine) |
 | `interim` | `text`, while the user is still speaking, when the recogniser streams |
 | `dropped` | `reason`, `chars`: speech heard and not answered |
@@ -87,7 +88,7 @@ idle_exit_s = 0          # exit after this many idle seconds; 0 never exits
 env_file = "~/.config/fish-voice/daemon.env"   # FISH_* values to load; see below
 ```
 
-The Fish key, base, models and the audio tunes come from the environment exactly as `fish-voice` reads them (`FISH_API_KEY`, `FISH_VOICE_ID`, and the `FISH_VOICE_*` settings in the [voice README](../voice/README.md)). Start the daemon from an environment that has them. `serve` and `start` take `--listen-mode`, `--idle-exit` and `--env-file` to override the file.
+The Fish key, base, models and the audio tunes come from the environment exactly as `fish-voice` reads them (`FISH_API_KEY`, `FISH_VOICE_ID`, and the `FISH_VOICE_*` settings in the [voice README](../voice/README.md)). Start the daemon from an environment that has them. Two defaults differ from `fish-voice`, because the daemon speaks while you type and has no Fish judge for barge-in: `FISH_VOICE_VAD` is 2 and `FISH_VOICE_BARGE_RMS` is 800 unless the environment or the env file sets them. `serve` and `start` take `--listen-mode`, `--idle-exit` and `--env-file` to override the file.
 
 **Env file.** A daemon that no Claude Code session started (by hand, from a user service, from a script) has no `FISH_API_KEY`. `env_file` names a dotenv file the daemon reads before it builds the engine; `--env-file FILE` overrides it, and with neither the daemon reads `daemon.env` in the config folder when that exists. A relative path in `daemon.toml` is relative to the config folder, and `~` is your home. It is parsed as the voice package's `load_dotenv` parses a file, so a variable already in the environment always wins, and it takes only keys that start with `FISH_`: a line setting `PATH` is ignored. The daemon opens the file once and checks the open file, so a file swapped in after the check is never read (a symlink to a private file is fine). It refuses a file that group or others can read, that another user owns, that is not a regular file or is over 64 KiB, and a named file that is missing (Windows has no mode bits, so there only the file's presence is checked); `start` says so before spawning, and `doctor` prints the `chmod 600` that fixes it. `/fish-voice:setup` offers to create `daemon.env` (mode 0600, the key left for you to paste in your own editor). The file is read when the daemon starts.
 
