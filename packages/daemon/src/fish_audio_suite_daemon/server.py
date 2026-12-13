@@ -103,7 +103,8 @@ def _speak_stream(service: DaemonService, body: Body) -> tuple[int, Body]:
 def _mod(service: DaemonService, body: Body) -> tuple[int, Body]:
     if "attached" not in body:
         raise ServiceError(400, "bad_request", "attached must be true or false")
-    mode = _opt_text(body, "speak_mode") or "all"
+    mode = _opt_text(body, "speak_mode")  # only a missing mode means the default
+    mode = "all" if mode is None else mode
     return 200, service.set_mod(
         _text(body, "session"), attached=_flag(body, "attached", default=False), speak_mode=mode
     )
