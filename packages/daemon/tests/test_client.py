@@ -69,6 +69,7 @@ def test_every_method_reaches_its_route(running: Running) -> None:
     assert client.claim_floor("s") == {"floor": "s"}
     assert client.mute(True) == {"muted": True}
     assert client.mute(False) == {"muted": False}
+    assert client.set_listen_mode("always-on") == {"listen_mode": "always-on", "armed": False}
     assert client.disarm() == {"armed": False}
     assert client.stop() == {"stopped": True}
 

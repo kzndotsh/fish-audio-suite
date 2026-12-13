@@ -121,6 +121,7 @@ ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("POST", "/v1/stop"): lambda s, b: (200, s.stop(session=_opt_text(b, "session"))),
     ("POST", "/v1/mute"): _mute,
     ("POST", "/v1/voice"): lambda s, b: (200, s.set_voice(_text(b, "voice_id"))),
+    ("POST", "/v1/listen-mode"): lambda s, b: (200, s.set_listen_mode(_text(b, "mode"))),
     ("POST", "/v1/floor"): lambda s, b: (200, s.claim_floor(_text(b, "session"))),
     ("POST", "/v1/arm"): lambda s, b: (200, s.arm(timeout_s=_seconds(b, "timeout_s"))),
     ("POST", "/v1/disarm"): lambda s, _b: (200, s.disarm()),
