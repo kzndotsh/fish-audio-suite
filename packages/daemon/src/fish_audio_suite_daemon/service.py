@@ -474,7 +474,8 @@ class DaemonService:
         -------
         dict
             ``completed``, ``heard``, ``interrupted_by`` and ``error``; or ``accepted`` when
-            ``wait`` is False. A skipped final speech also carries ``skipped``: True.
+            ``wait`` is False. A skipped speech (``final`` or ``unless_mod``) also carries
+            ``skipped``: True.
 
         Raises
         ------

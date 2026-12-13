@@ -222,7 +222,8 @@ class DaemonClient:
         -------
         dict
             ``completed``, ``heard``, ``interrupted_by`` and ``error``; ``accepted`` when
-            ``wait`` is False. ``skipped``: True when a final speech was left out.
+            ``wait`` is False. ``skipped``: True when the speech was left out, as a ``final``
+            or ``unless_mod`` one can be.
         """
         body: Json = {"text": text, "wait": wait}
         if session is not None:
