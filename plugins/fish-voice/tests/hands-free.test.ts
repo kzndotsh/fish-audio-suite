@@ -246,7 +246,7 @@ t('a heard utterance for this session starts a prompt as the user when idle', as
   w.pushed({ type: 'utterance', text: 'run the tests', session: SESSION })
   w.pushed({ type: 'utterance', text: 'not mine', session: 'other' })
   await w.clock.advance(250)
-  expect(w.submits.map(s => s.text)).toEqual(['run the tests'])
+  expect(w.submits.map(s => s.text)).toEqual(['[voice] run the tests'])
 })
 
 t('words heard while Claude works enter the running turn', async ($, on) => {
@@ -255,7 +255,7 @@ t('words heard while Claude works enter the running turn', async ($, on) => {
   await $.turn.start({ turnId: 't1', text: 'go' })
   w.pushed({ type: 'utterance', text: 'and the docs too', session: SESSION })
   await w.clock.advance(250)
-  expect(w.submits.map((x: any) => x.text)).toEqual(['and the docs too'])
+  expect(w.submits.map((x: any) => x.text)).toEqual(['[voice] and the docs too'])
   expect(w.submits[0].origin.asUser).toBeUndefined()
   expect(w.aborts).toEqual([])
 })
@@ -265,7 +265,7 @@ t('words heard while idle are the user\'s own prompt', async ($, on) => {
   await startedMod($, w)
   w.pushed({ type: 'utterance', text: 'run the tests', session: SESSION })
   await w.clock.advance(250)
-  expect(w.submits[0].text).toBe('run the tests')
+  expect(w.submits[0].text).toBe('[voice] run the tests')
   expect(w.submits[0].origin.asUser).toBe(true)
 })
 
@@ -287,7 +287,7 @@ t('a refused submit is kept, shown, and sent again after the user types', async 
   await $.turn.start({ turnId: 't9', text: 'hello' })
   await w.clock.settle()
   const last = w.submits[w.submits.length - 1]
-  expect(last.text).toBe('run the tests and lint')
+  expect(last.text).toBe('[voice] run the tests and lint')
   expect(last.origin.asUser).toBeUndefined()
   expect(w.statuses[w.statuses.length - 1]).toBeUndefined()
 })
@@ -302,7 +302,7 @@ t('a prompt the user did not send keeps the lockout', async ($, on) => {
   await $.prompt.submit({ text: 'task done', origin: { kind: 'task-notification' }, wait: false })
   await $.turn.start({ turnId: 't2', text: 'task done' })
   await w.clock.settle()
-  expect(w.submits.map((x: any) => x.text)).toEqual(['run the tests', 'task done'])
+  expect(w.submits.map((x: any) => x.text)).toEqual(['[voice] run the tests', 'task done'])
   expect(w.statuses[w.statuses.length - 1]).toBe('type anything to resume voice')
 })
 
@@ -340,7 +340,7 @@ t('words heard after a turn ended by voice join the next turn, whenever the old 
   w.pushed({ type: 'utterance', text: 'and the docs', session: SESSION })
   await w.clock.advance(250)
   const last = w.submits[w.submits.length - 1]
-  expect(last.text).toBe('and the docs')
+  expect(last.text).toBe('[voice] and the docs')
   expect(last.origin.asUser).toBeUndefined()
 })
 
@@ -362,7 +362,7 @@ t('a stop phrase with more words ends the turn, then the words start the next', 
   w.pushed({ type: 'utterance', text: 'no, not that, use bun', session: SESSION, barge_in: true })
   await w.clock.advance(250)
   expect(w.aborts).toEqual(['t1'])
-  expect(w.submits[0].text).toBe('no, not that, use bun')
+  expect(w.submits[0].text).toBe('[voice] no, not that, use bun')
   expect(w.submits[0].origin.asUser).toBe(true)
 })
 
@@ -374,7 +374,7 @@ t('by default talking over Claude only stops the audio', async ($, on) => {
   w.pushed({ type: 'utterance', text: 'also check the logs', session: SESSION, barge_in: true })
   await w.clock.advance(250)
   expect(w.aborts).toEqual([])
-  expect(w.submits[0].text).toBe('also check the logs')
+  expect(w.submits[0].text).toBe('[voice] also check the logs')
   expect(w.submits[0].origin.asUser).toBeUndefined()
 })
 

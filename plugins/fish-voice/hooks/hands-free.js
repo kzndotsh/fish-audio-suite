@@ -33,6 +33,9 @@ const REFUSED = [
 // Where a prompt the user sent comes from: Enter at the prompt, or a Remote Control client.
 const USER_ORIGINS = ['composer', 'bridge']
 const SPEAK_MODES = ['all', 'final', 'off']
+// Marks a prompt as the user's speech. Claude sees only the text of a prompt, not where it came
+// from, so without this it cannot tell a transcript from typing.
+const VOICE_TAG = '[voice] '
 const BARGE_IN_MODES = ['stop-audio', 'abort-turn']
 const NOT_RUNNING =
   'The voice daemon is not running. It starts with each new Claude Code session, or ask Claude to say something.'
@@ -389,8 +392,9 @@ function endStep($, e, step) {
 
 // -- words from the user ----------------------------------------------------------------------
 
-// Put what the user said into the conversation: as their own prompt when Claude is idle, or
-// into the running turn when Claude is working. A refused or dropped submit is kept.
+// Put what the user said into the conversation, tagged as speech: as their own prompt when
+// Claude is idle, or into the running turn when Claude is working. A refused or dropped submit
+// is kept, untagged, and tagged again when it is sent.
 async function deliver($, text) {
   if (S.lockout) {
     keep($, text)
@@ -400,7 +404,8 @@ async function deliver($, text) {
   let result
   let failure
   try {
-    result = await $.prompt.submit(isBusy ? { text, wait: false } : { text, asUser: true })
+    const tagged = VOICE_TAG + text
+    result = await $.prompt.submit(isBusy ? { text: tagged, wait: false } : { text: tagged, asUser: true })
   } catch (error) {
     failure = error
   }
