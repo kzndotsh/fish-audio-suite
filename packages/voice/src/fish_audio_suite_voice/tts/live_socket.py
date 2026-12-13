@@ -63,8 +63,12 @@ _MAX_RESUMES: Final = 2
 # waits for text: websockets' 20 s pong timeout closed the socket 30 to 60 s into a long or
 # paused reply, as "no close frame". The SDK raises its own timeout to 60 s for the same reason.
 _PING_TIMEOUT_S: Final = None
-# Audio last came this long ago, after the last text: Fish had voiced everything it was sent.
-_ALL_VOICED_S: Final = 2.0
+# Audio last came this long ago, after the stop: Fish had voiced everything it was sent. Well
+# past the 1 s waits Fish's audio often has mid-reply, as losing the tail is worse than a repeat.
+_ALL_VOICED_S: Final = 5.0
+# Nothing at all from Fish this long after the stop: the connection is dead. With no pong
+# timeout, this is what ends a turn on a network that stopped answering.
+_NO_REPLY_S: Final = 30.0
 
 
 class _DroppedError(WebSocketError):
@@ -146,6 +150,8 @@ class _Outbox:
         Frames sent on this session, sent again first if it starts over.
     ended : bool
         Whether the text source has ended.
+    stopped_at : float or None
+        When the stop went on this session.
     started : float or None
         When the start event went, on the monotonic clock.
     last_text : float or None
@@ -156,6 +162,7 @@ class _Outbox:
 
     sent: list[_Frame] = field(default_factory=list[_Frame])
     ended: bool = False
+    stopped_at: float | None = None
     started: float | None = None
     last_text: float | None = None
     last_audio: float | None = None
@@ -179,12 +186,22 @@ class _Outbox:
         """Start a new session that first sends ``rest``, then the text still to come."""
         self.sent = [_Frame(_pack(rest), rest), _Frame(_pack(FlushEvent()))] if rest else []
         self.started = self.last_text = self.last_audio = None
+        self.stopped_at = None
         self.audio_bytes = 0
 
     def dropped(self, closed: ConnectionClosed) -> _DroppedError:
         """Return the error for a socket that closed mid-session, with what the session did."""
         now = time.monotonic()
-        parts = [_close_detail(closed)]
+        return self._error(_close_detail(closed), now)
+
+    def silent(self) -> _DroppedError:
+        """Return the error for a socket that sent nothing for ``_NO_REPLY_S`` after the stop."""
+        return self._error(
+            f"nothing from Fish for {_NO_REPLY_S:.0f}s after the stop", time.monotonic()
+        )
+
+    def _error(self, detail: str, now: float) -> _DroppedError:
+        parts = [detail]
         if self.started is not None:
             parts.append(f"after {now - self.started:.1f}s")
         if self.last_text is not None:
@@ -441,7 +458,7 @@ class LiveSocket:
             return None
         if spec.audio_format != "pcm":
             return None
-        if outbox.ended and outbox.voiced_all():
+        if outbox.stopped_at is not None and outbox.voiced_all():
             # The stop was sent and every word was voiced: only Fish's finish was lost. Before
             # the stop, Fish may still hold a last sentence that had no flush, so not then.
             debug("tts.resume everything sent was voiced")
@@ -573,6 +590,8 @@ async def _write(
         outbox.started = time.monotonic()
         for frame in outbox.sent:
             await conn.ws.send(frame.data)
+            if frame.text:  # a resume's text: the clock for voiced_all starts here too
+                outbox.last_text = time.monotonic()
         while not outbox.ended:
             item = await frames.get()
             if item is None:
@@ -585,6 +604,7 @@ async def _write(
             if item.text:
                 outbox.last_text = time.monotonic()
         await conn.ws.send(ormsgpack.packb(CloseEvent().model_dump()))
+        outbox.stopped_at = time.monotonic()
     except ConnectionClosed as exc:
         raise outbox.dropped(exc) from exc
 
@@ -657,18 +677,28 @@ class _ChunkGaps:
 
 
 async def _first_done(
-    waits: set[asyncio.Future[Any]], gaps: _ChunkGaps
+    waits: set[asyncio.Future[Any]], gaps: _ChunkGaps, outbox: _Outbox, heard_at: float
 ) -> set[asyncio.Future[Any]]:
-    """Wait for the first of ``waits``, timing the wait and saying when Fish stalls."""
+    """Wait for the first of ``waits``, timing the wait and saying when Fish stalls.
+
+    Raises the session's drop error once Fish has sent nothing for ``_NO_REPLY_S`` since
+    the stop and since ``heard_at``, its last message.
+    """
     while True:
+        stall = gaps.stall_check_s()
+        left = None
+        if outbox.stopped_at is not None:
+            left = max(outbox.stopped_at, heard_at) + _NO_REPLY_S - time.monotonic()
+            if left <= 0:
+                raise outbox.silent()
+        timeout = left if stall is None else stall if left is None else min(stall, left)
         asked = time.perf_counter()
-        done, _ = await asyncio.wait(
-            waits, return_when=asyncio.FIRST_COMPLETED, timeout=gaps.stall_check_s()
-        )
+        done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED, timeout=timeout)
         gaps.waited(asked)
         if done:
             return done
-        gaps.stall_started()  # Fish has gone quiet mid-reply for _LONG_WAIT_MS
+        if stall is not None and timeout == stall:
+            gaps.stall_started()  # Fish has gone quiet mid-reply for _LONG_WAIT_MS
 
 
 async def _receive(
@@ -677,6 +707,7 @@ async def _receive(
     """Yield audio until ``finish``."""
     recv: asyncio.Future[Any] | None = None
     gaps = _ChunkGaps()
+    heard_at = time.monotonic()
     try:
         while True:
             # Read before waiting: the sender may have failed while the caller held a chunk,
@@ -689,7 +720,7 @@ async def _receive(
             if recv is None:
                 recv = asyncio.ensure_future(conn.ws.recv())
             waits: set[asyncio.Future[Any]] = {recv} if sender.done() else {recv, sender}
-            done = await _first_done(waits, gaps)
+            done = await _first_done(waits, gaps, outbox, heard_at)
             if recv not in done:
                 continue
             try:
@@ -698,6 +729,7 @@ async def _receive(
                 raise outbox.dropped(exc) from exc
             finally:
                 recv = None
+            heard_at = time.monotonic()
             if not isinstance(frame, bytes):
                 continue
             message = ormsgpack.unpackb(frame)
