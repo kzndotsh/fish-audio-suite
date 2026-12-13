@@ -428,6 +428,15 @@ t('talk arms the microphone, and stops speech first when Claude is speaking', as
   expect(w.paths('/v1/arm')).toHaveLength(2)
 })
 
+t('talk after /fish off says hands-free is off and does not arm', async ($, on) => {
+  const w = world(on)
+  await startedMod($, w)
+  await $.command.run({ command: 'fish', args: 'off' })
+  await $.command.run({ command: 'fish', args: 'talk' })
+  expect(w.paths('/v1/arm')).toHaveLength(0)
+  expect(w.toasts).toEqual(['Hands-free voice is off. Run /fish on.'])
+})
+
 t('talk while muted says so and does not arm', async ($, on) => {
   const w = world(on)
   w.status.muted = true

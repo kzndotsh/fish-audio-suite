@@ -263,6 +263,10 @@ async function postQuiet($, path, body) {
 }
 
 async function toggleTalk($) {
+  if (!S.enabled) {
+    $.ui.toast('Hands-free voice is off. Run /fish on.')
+    return
+  }
   if (!S.online) {
     $.ui.toast('The voice daemon is not running. Run /fish-voice:setup.')
     return
