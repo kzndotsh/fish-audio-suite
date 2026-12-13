@@ -49,11 +49,13 @@ decides how much you speak unprompted. The server's instructions tell you the cu
 
 ## Hands-free mod
 
-When the plugin's hands-free mod is attached, your written text is spoken as you write it, and
-what the user says arrives as their next message with no tool call. Then `speak` does nothing (it
-says so), so just write short, speakable sentences. Use `converse` only for a question that needs
-the answer before you go on. An interruption by voice may arrive as a message in the middle of your
-turn: treat it as the user speaking.
+When the plugin's hands-free mod is attached, what the user says arrives as their next message
+with no tool call. With `speak_mode` `all` your written text is also spoken as you write it, and
+`speak` does nothing (it says so), so just write short, speakable sentences. With `final` or `off`
+the mod speaks nothing itself: follow the server's instructions for that mode. Use `converse` only
+for a question that needs the answer before you go on. An interruption by voice may arrive as a
+message in the middle of your turn: treat it as the user speaking. A bare "stop" or "wait" ends the
+turn and sends nothing.
 
 ## When voice fails
 
