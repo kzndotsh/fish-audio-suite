@@ -192,3 +192,25 @@ def test_a_refused_request_with_a_body_still_gets_its_refusal(running: Running) 
         assert (status, body["error"]) == (404, "not_found")
         status, body, _ = running.raw("POST", "/v1/speak", big, token="wrong")
         assert status == 401
+
+
+def test_a_daemon_shutting_down_refuses_so_a_start_does_not_count_it(running: Running) -> None:
+    import threading
+
+    from fish_audio_suite_daemon.client import answers
+
+    service = running.daemon.service
+    # Answered first, so the daemon's watcher already holds the real event before the swap.
+    assert running.raw("GET", "/v1/status")[0] == 200
+    kept = service.shutdown_requested
+    # A set event of its own: the server sees a shutdown, the watcher keeps serving.
+    stopping = threading.Event()
+    stopping.set()
+    service.shutdown_requested = stopping
+    try:
+        status, body, _ = running.raw("GET", "/v1/status")
+        assert (status, body["error"]) == (503, "shutting_down")
+        assert not answers(running.daemon.state)
+    finally:
+        service.shutdown_requested = kept
+    assert answers(running.daemon.state)

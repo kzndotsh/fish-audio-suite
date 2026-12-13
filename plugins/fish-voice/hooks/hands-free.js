@@ -574,7 +574,7 @@ async function runFish($, args) {
       // A command cannot start the daemon: the next message's hook does.
       return S.online
         ? 'Hands-free voice is on.'
-        : 'Hands-free voice is on. The voice daemon is off: it starts with your next message.'
+        : 'Hands-free voice is on. If the voice daemon is off, it starts with your next message.'
     case 'off':
       S.enabled = false
       S.online = false
