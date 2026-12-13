@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -402,3 +403,12 @@ def test_a_failed_listen_after_a_barge_in_is_only_logged(running: Running) -> No
     eventually(lambda: _events(running, "barge_in"))
     eventually(lambda: running.client.status()["state"] == "idle")
     assert _events(running, "utterance") == []
+
+
+def test_the_fake_engine_raises_what_a_failing_stream_raised(running: Running) -> None:
+    def pieces() -> Iterator[str]:
+        yield "Hi. "
+        raise ValueError("the pieces broke")
+
+    with pytest.raises(ValueError, match="the pieces broke"):
+        running.engine.speak(pieces())
