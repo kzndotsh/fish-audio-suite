@@ -11,6 +11,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Generator, Iterable, Iterator
 from dataclasses import dataclass, replace
+from itertools import chain
 from typing import Any, Final, Literal
 
 from fish_audio_suite_daemon._version import read_version
@@ -19,6 +20,7 @@ from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.hub import EventHub
 from fish_audio_suite_daemon.protocol import LISTEN_MODES, PROTOCOL, DaemonState
+from fish_audio_suite_kit import is_backchannel
 from fish_audio_suite_voice import (
     CallHandle,
     PortAudioMissingError,
@@ -26,6 +28,7 @@ from fish_audio_suite_voice import (
     SpeakResult,
 )
 from fish_audio_suite_voice.session.events import Dropped, Event, Interim, Listening, Speaking
+from fish_audio_suite_voice.tts.played_text import unspoken_text
 
 __all__ = ["DaemonService", "ServiceError"]
 
@@ -107,6 +110,8 @@ class _Stream:
         self.pieces: queue.Queue[str | None] = queue.Queue()
         self.cancelled = threading.Event()
         self.finished = False  # the client said no more pieces are coming
+        self.sent: list[str] = []  # the pieces handed to the engine, to resume a cut reply
+        self.drained = False  # the end marker was read: a second pass has nothing to wait for
         self._idle_s = idle_s
 
     def finish(self) -> None:
@@ -120,13 +125,15 @@ class _Stream:
         self.pieces.put(None)
 
     def __iter__(self) -> Iterator[str]:
-        while not self.cancelled.is_set():
+        while not (self.cancelled.is_set() or self.drained):
             try:
                 piece = self.pieces.get(timeout=self._idle_s)
             except queue.Empty:
                 return
             if piece is None:
+                self.drained = True
                 return
+            self.sent.append(piece)
             yield piece
 
 
@@ -651,9 +658,19 @@ class DaemonService:
                 if stream.cancelled.is_set():  # stopped while it waited its turn
                     return
                 spoken = self._speak_noted(stream, call, key[0], then_listen=True)
+                # A barge-in with no words in it (a key click, a cough, "mm-hmm") was a false
+                # alarm: say the rest again and go on with the stream, which stays open meanwhile.
+                while spoken["interrupted_by"] == "barge_in":
+                    if self._hear_interruption(call) or stream.cancelled.is_set():
+                        break
+                    rest = unspoken_text("".join(stream.sent), spoken["heard"])
+                    stream.sent = [rest] if rest else []
+                    _log.info("barge-in had no words; resuming the reply")
+                    self.hub.publish("resumed", session=key[0])
+                    spoken = self._speak_noted(
+                        chain(stream.sent[:1], stream), call, key[0], then_listen=True
+                    )
                 self._retire(key, stream)
-                if spoken["interrupted_by"] == "barge_in":
-                    self._hear_interruption(call)
             except ServiceError as e:
                 _log.warning("streamed speech failed: %s", e)
             finally:
@@ -695,7 +712,7 @@ class DaemonService:
             if key not in self._ended:
                 self._ended.append(key)
 
-    def _hear_interruption(self, call: _Call) -> None:
+    def _hear_interruption(self, call: _Call) -> bool:
         """Take the words that cut a streamed speech off, which nobody else is listening for.
 
         The engine keeps the speech that caused a barge-in for the next listen. A streamed
@@ -704,22 +721,31 @@ class DaemonService:
         The speech was started with ``then_listen`` and this listen shares its handle, so the
         engine is kept for it: another session's speech cannot come in between and drop the
         words.
+
+        Returns
+        -------
+        bool
+            True when words were heard and published. False for no words, a backchannel such
+            as "mm-hmm", or a failed recognition: the caller then resumes the reply.
         """
         session = call.session
         try:
             heard = self._listen(BARGE_LISTEN_S, call)
         except ServiceError as e:
             _log.warning("could not hear the interruption: %s", e)
-            return
+            return False
 
-        if heard.get("text"):
-            self.hub.publish(
-                "utterance",
-                text=heard["text"],
-                duration_s=heard["duration_s"],
-                session=session,
-                barge_in=True,
-            )
+        text = heard.get("text")
+        if not text or is_backchannel(text):
+            return False
+        self.hub.publish(
+            "utterance",
+            text=text,
+            duration_s=heard["duration_s"],
+            session=session,
+            barge_in=True,
+        )
+        return True
 
     def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Result:
         """Note that a hands-free mod is attached to a session, or gone.
