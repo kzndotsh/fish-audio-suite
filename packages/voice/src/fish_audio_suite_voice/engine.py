@@ -484,6 +484,10 @@ class VoiceEngine:
             debug("engine.listen no utterance (timeout, stop or too short)")
             return None
         heard = self._transcribe(wav, cancel)
+        if cancel.is_set():
+            # A stop while Fish was still recognising drops whatever came back.
+            debug("engine.listen stopped during recognition")
+            return None
         if not isinstance(heard, Transcript):
             if heard.reason in ("again", "fatal") and not cancel.is_set():
                 raise RecognitionError(

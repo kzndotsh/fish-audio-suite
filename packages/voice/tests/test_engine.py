@@ -403,3 +403,27 @@ def test_the_fish_transcriber_raises_what_failed(
         assert fish(b"abc", stopped) == NoTurn("stopped")  # a stopped listen reports nothing
     finally:
         fish.close()
+
+
+def test_listen_drops_a_transcript_that_returns_after_a_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = Recorder(_wav())
+    monkeypatch.setattr(engine_module, "record_utterance", recorder)
+
+    def transcribe(_wav: bytes, cancel: threading.Event) -> Transcript:
+        cancel.set()  # the stop lands while Fish is still recognising
+        return Transcript("too late")
+
+    engine = VoiceEngine(
+        make_config(),
+        mic=ScriptedMic(),
+        speaker=session_speaker(make_config()),
+        transcriber=transcribe,
+    )
+    seen, off = _events()
+    with engine:
+        said = engine.listen()
+    off()
+    assert said is None
+    assert Heard not in [type(e) for e in seen]
