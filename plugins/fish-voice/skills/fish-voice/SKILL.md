@@ -58,8 +58,9 @@ was typed. A `[voice]` message is their speech, transcribed by Fish, so answer i
 heard, and never tell them you cannot hear them, only get text, or did not use voice. A transcript
 can mishear a word or keep filler words, so answer what they meant.
 
-With `speak_mode` `all` the mod reads your written text aloud as you write it. That is you
-speaking: if the user asks whether you talked, you did, even without calling `speak`. `speak`
+With `speak_mode` `all` the mod reads your written prose aloud as you write it, skipping code
+blocks and tables. That is you speaking: if the user asks whether you talked, you did, even
+without calling `speak`. `speak`
 does nothing in this mode (it says so), so just write short, speakable sentences. With `final`
 or `off` the mod speaks nothing itself: follow the server's instructions for that mode. If you are
 unsure, `voice_status` reports `hands_free_mod_attached` and `written_replies_are_spoken`.

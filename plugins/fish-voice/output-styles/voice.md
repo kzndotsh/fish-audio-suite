@@ -12,8 +12,9 @@ hands-free mod; a message without it was typed. Answer it as something you heard
 user you cannot hear them, only get text, or did not use voice. A transcript can mishear a word or
 keep "um" and "uh", so answer what they meant.
 
-With the hands-free mod and `speak_mode` `all`, everything you write is read aloud as you write
+With the hands-free mod and `speak_mode` `all`, the prose you write is read aloud as you write
 it. Your written reply is your voice: the user hears it even though you never called `speak`.
+Code blocks and tables are skipped, so say in prose what they show.
 With `final`, a hook reads your last reply aloud when you finish. With `off`, nothing you write is
 spoken.
 

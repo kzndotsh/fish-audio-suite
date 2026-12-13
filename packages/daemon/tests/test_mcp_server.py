@@ -295,6 +295,7 @@ def test_voice_status_never_starts_the_daemon(tmp_path: Path) -> None:
     bridge = _bridge(DaemonError("no", code="not_running"), tmp_path, started=started)
     status = bridge.status()
     assert status["running"] is False
+    assert status["written_replies_are_spoken"] is False
     # No daemon yet is not a failure: the next voice call starts one.
     assert "next speak, listen or converse call starts it" in status["detail"]
     assert "could not be started" not in status["detail"]
@@ -500,6 +501,9 @@ def test_the_instructions_follow_the_speak_mode(mode: Any, phrase: str) -> None:
     # Paths are spoken naturally by the daemon now, so the old on-screen rule is gone.
     assert "Never read code, paths" not in text
     assert "does not need to look" in text
+    if mode == "all":
+        # The mod skips code blocks and tables, so Claude must not think they were heard.
+        assert "Code blocks and tables are skipped" in text
 
 
 def test_main_runs_the_server_on_stdio(monkeypatch: pytest.MonkeyPatch) -> None:
