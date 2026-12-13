@@ -501,6 +501,9 @@ def test_the_instructions_follow_the_speak_mode(mode: Any, phrase: str) -> None:
     # Paths are spoken naturally by the daemon now, so the old on-screen rule is gone.
     assert "Never read code, paths" not in text
     assert "does not need to look" in text
+    # The daemon speaks paths; Claude hand-spelling "underscore" sounds worse.
+    assert "exactly as they are" in text
+    assert "Never spell out their symbols" in text
     if mode == "all":
         # The mod skips code blocks and tables, so Claude must not think they were heard.
         assert "Code blocks and tables are skipped" in text
