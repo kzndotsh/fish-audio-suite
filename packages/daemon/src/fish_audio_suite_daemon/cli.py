@@ -40,10 +40,11 @@ __all__ = ["main"]
 
 _STOP_WAIT_S = 10.0
 _HOOK_TIMEOUT_S = 0.3
+"""The connect and reply timeout of ``play`` and ``hush``, which hooks run."""
 _HOOK_STDIN_S = 1.0
 """How long ``hush --hook-stdin`` waits for the hook's JSON before it hushes everything."""
 _HOOK_STDIN_BYTES = 1 << 20
-"""The connect and reply timeout of ``play`` and ``hush``, which hooks run."""
+"""The most hook JSON ``hush --hook-stdin`` reads; longer input hushes everything."""
 _NOTHING_HEARD = 3
 
 
