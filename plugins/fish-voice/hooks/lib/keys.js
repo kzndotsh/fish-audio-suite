@@ -19,19 +19,29 @@ export function keyMatcher(spec) {
   const text = String(spec ?? '').trim().toLowerCase()
   if (text === '') return null
   if (/\s/.test(text)) {
+    // A chord: every key in it is spelled right, and the first one needs ctrl or meta.
     const chord = text.replace(/\s+/g, ' ')
-    return /^(?:[a-z]+\+)*(?:ctrl|control|meta|alt|option)\+/.test(chord) ? { key: chord } : null
+    const keys = chord.split(' ').map(parseKey)
+    if (keys.includes(null)) return null
+    return keys[0].ctrl || keys[0].meta ? { key: chord } : null
   }
+  const matcher = parseKey(text)
+  if (matcher === null) return null
+  const isFunctionKey = /^f(?:[1-9]|1[0-9]|2[0-4])$/.test(matcher.key)
+  return matcher.ctrl || matcher.meta || isFunctionKey ? matcher : null
+}
+
+// One key with its modifiers, such as "ctrl+shift+k"; null for an unknown modifier.
+function parseKey(text) {
   const parts = text.split('+').filter(p => p !== '')
   if (parts.length === 0) return null
   // A lone "+" is the plus key.
   const key = text.endsWith('+') ? '+' : parts.pop()
   const matcher = { key }
   for (const part of parts) {
-    const modifier = MODIFIERS[part]
-    if (modifier === undefined) return null
-    matcher[modifier] = true
+    // An own property only: "constructor" or "tostring" is not a modifier.
+    if (!Object.hasOwn(MODIFIERS, part)) return null
+    matcher[MODIFIERS[part]] = true
   }
-  const isFunctionKey = /^f(?:[1-9]|1[0-9]|2[0-4])$/.test(key)
-  return matcher.ctrl || matcher.meta || isFunctionKey ? matcher : null
+  return matcher
 }

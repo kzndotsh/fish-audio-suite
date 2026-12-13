@@ -74,6 +74,12 @@ test('keys are spelled as ui.key matches them', () => {
   expect(keyMatcher('shift+h')).toBeNull()
   expect(keyMatcher('x v')).toBeNull()
   expect(keyMatcher('ctrl+shift+k')).toEqual({ key: 'k', ctrl: true, shift: true })
+  // Every key of a chord is checked, and only real modifiers count.
+  expect(keyMatcher('hyper+ctrl+x v')).toBeNull()
+  expect(keyMatcher('ctrl+x hyper+v')).toBeNull()
+  expect(keyMatcher('shift+ctrl+x v')).toEqual({ key: 'shift+ctrl+x v' })
+  expect(keyMatcher('ctrl+constructor+h')).toBeNull()
+  expect(keyMatcher('tostring+meta+h')).toBeNull()
 })
 
 test('the state folder follows the daemon rules', () => {
