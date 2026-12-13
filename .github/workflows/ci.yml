@@ -75,6 +75,7 @@ jobs:
             mod:
               - *ci
               - "plugins/**"
+              - ".claude-plugin/**"
             docker:
               - *deps
               - "packages/**"
@@ -287,8 +288,9 @@ jobs:
           persist-credentials: false
       - name: Install the claude CLI
         run: npm install --global @anthropic-ai/claude-code@2.1.346  # zizmor: ignore[adhoc-packages] one exact version, no lockfile for a CLI
-      - name: Validate the plugin and test the mod
+      - name: Validate the marketplace and the plugin, and test the mod
         run: |
+          claude plugin validate .
           claude plugin validate plugins/fish-voice
           cd plugins/fish-voice && claude plugin test
   nix:
