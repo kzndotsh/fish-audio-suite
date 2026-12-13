@@ -276,8 +276,17 @@ def test_voice_status_never_starts_the_daemon(tmp_path: Path) -> None:
     bridge = _bridge(DaemonError("no", code="not_running"), tmp_path, started=started)
     status = bridge.status()
     assert status["running"] is False
-    assert "/fish-voice:setup" in status["detail"]
+    # No daemon yet is not a failure: the next voice call starts one.
+    assert "next speak, listen or converse call starts it" in status["detail"]
+    assert "could not be started" not in status["detail"]
     assert started == []
+
+
+def test_voice_status_still_explains_a_real_failure(tmp_path: Path) -> None:
+    bridge = _bridge(DaemonError("no", code="unauthorized"), tmp_path)
+    status = bridge.status()
+    assert status["running"] is False
+    assert "/fish-voice:setup" in status["detail"]
 
 
 def test_stop_with_no_daemon_is_harmless_and_starts_nothing(tmp_path: Path) -> None:
