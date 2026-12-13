@@ -259,7 +259,9 @@ def install(service: ServicePlan, env: Mapping[str, str] | None = None) -> str:
     path.write_text(text, encoding="utf-8")
     if service.kind == "systemd":
         _check(["systemctl", "--user", "daemon-reload"], "systemctl daemon-reload")
-        _check(["systemctl", "--user", "enable", "--now", UNIT_NAME], "systemctl enable --now")
+        _check(["systemctl", "--user", "enable", UNIT_NAME], "systemctl enable")
+        # restart, not start: a reinstall must replace a running daemon's command and env.
+        _check(["systemctl", "--user", "restart", UNIT_NAME], "systemctl restart")
         return f"installed and started {path}"
     target = f"gui/{os.getuid()}"
     _run(["launchctl", "bootout", f"{target}/{LAUNCHD_LABEL}"])  # a reinstall: ignore not loaded

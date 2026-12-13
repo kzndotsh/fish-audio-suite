@@ -138,7 +138,7 @@ def test_the_plist_is_valid_and_keeps_the_agent_alive(home: dict[str, str]) -> N
 
 
 @posix_only
-def test_install_on_linux_writes_the_unit_then_reloads_and_enables(
+def test_install_on_linux_writes_the_unit_then_reloads_enables_and_restarts(
     home: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _env_file(home)
@@ -150,7 +150,9 @@ def test_install_on_linux_writes_the_unit_then_reloads_and_enables(
     assert service.path.read_text() == user_service.render(service)
     assert run.commands == [
         ["systemctl", "--user", "daemon-reload"],
-        ["systemctl", "--user", "enable", "--now", "fish-voice-daemon.service"],
+        ["systemctl", "--user", "enable", "fish-voice-daemon.service"],
+        # restart, so a reinstall replaces a running daemon's command line and env file
+        ["systemctl", "--user", "restart", "fish-voice-daemon.service"],
     ]
     assert str(service.path) in message
 
@@ -196,7 +198,7 @@ def test_a_failing_systemctl_is_reported_with_its_message(
     monkeypatch.setattr(
         user_service, "_run", FakeRun({"enable": _done(1, err="Failed to connect to bus\n")})
     )
-    with pytest.raises(user_service.ServiceError, match="enable --now failed: Failed to connect"):
+    with pytest.raises(user_service.ServiceError, match="enable failed: Failed to connect"):
         user_service.install(user_service.plan(home, platform="linux"), home)
 
 
