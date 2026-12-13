@@ -285,6 +285,13 @@ def test_names_keep_their_underscores_and_emphasis_goes() -> None:
     assert spoken == "Set FISH_API_KEY, then really check speak_stream."
 
 
+def test_a_home_path_keeps_its_tilde_and_inline_tildes_are_no_fence() -> None:
+    assert speak_final.speakable("Look in ~/src/app.py, ~~not here~~.") == (
+        "Look in ~/src/app.py, not here."
+    )
+    assert speak_final.speakable("Use `~~~` then run the tests.") == "Use `` then run the tests."
+
+
 def test_code_tables_and_links_are_not_read_out() -> None:
     message = (
         "## Done\n"
