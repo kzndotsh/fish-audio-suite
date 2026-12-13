@@ -17,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "fish-voice"
 WRAPPER = PLUGIN / "scripts" / "fish-voice-daemon.sh"
+MCP = PLUGIN / "scripts" / "fish-voice-mcp.sh"
 SPEAK_FINAL = PLUGIN / "scripts" / "speak_final.py"
 
 posix = pytest.mark.skipif(sys.platform == "win32", reason="the hooks run through sh")
@@ -88,6 +89,66 @@ def test_a_source_checkout_runs_through_uv_instead(tmp_path: Path) -> None:
         "run --quiet --project /work/suite --package fish-audio-suite-daemon --extra mcp "
         "fish-voice-daemon hush"
     )
+
+
+@posix
+def test_the_mcp_server_runs_the_pinned_release_through_uvx(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    done = _run(f"sh {shlex.quote(str(MCP))}", folder)
+    assert done.returncode == 0
+    args = log.read_text()
+    assert (
+        "fish-audio-suite-daemon[mcp] @ git+https://github.com/kzndotsh/fish-audio-suite@v" in args
+    )
+    assert args.strip().endswith("fish-voice-mcp")
+
+
+@posix
+def test_the_mcp_server_runs_a_source_checkout_through_uv(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uv", "uvx")
+    done = _run(f"sh {shlex.quote(str(MCP))}", folder, FISH_VOICE_SOURCE="/work/suite")
+    assert done.returncode == 0
+    assert log.read_text().strip() == (
+        "run --quiet --project /work/suite --package fish-audio-suite-daemon --extra mcp "
+        "fish-voice-mcp"
+    )
+
+
+def _env_logging_uvx(tmp_path: Path) -> tuple[Path, Path]:
+    folder, log = _bin(tmp_path)
+    names = "FISH_API_KEY FISH_VOICE_ID FISH_VOICE_PLUGIN_API_KEY _FISH_VOICE_ENTRY"
+    lines = "".join(
+        f'echo "{n}=${{{n}-unset}}" >> {shlex.quote(str(log))}\n' for n in names.split()
+    )
+    (folder / "uvx").write_text(f"#!/bin/sh\n{lines}")
+    (folder / "uvx").chmod(0o755)
+    return folder, log
+
+
+@posix
+def test_a_blank_plugin_setting_keeps_the_key_and_voice_from_the_environment(
+    tmp_path: Path,
+) -> None:
+    folder, log = _env_logging_uvx(tmp_path)
+    plugin = {"FISH_VOICE_PLUGIN_API_KEY": "", "FISH_VOICE_PLUGIN_VOICE_ID": ""}
+    shell = {"FISH_API_KEY": "from-shell", "FISH_VOICE_ID": "voice-shell"}
+    done = _run(f"sh {shlex.quote(str(MCP))}", folder, **plugin, **shell)
+    assert done.returncode == 0
+    assert log.read_text().split() == [
+        "FISH_API_KEY=from-shell",
+        "FISH_VOICE_ID=voice-shell",
+        "FISH_VOICE_PLUGIN_API_KEY=unset",
+        "_FISH_VOICE_ENTRY=unset",
+    ]
+
+
+@posix
+def test_a_plugin_setting_that_is_set_wins_over_the_environment(tmp_path: Path) -> None:
+    folder, log = _env_logging_uvx(tmp_path)
+    plugin = {"FISH_VOICE_PLUGIN_API_KEY": "from-plugin", "FISH_VOICE_PLUGIN_VOICE_ID": "voice-p"}
+    done = _run(f"sh {shlex.quote(str(MCP))}", folder, FISH_API_KEY="from-shell", **plugin)
+    assert done.returncode == 0
+    assert log.read_text().split()[:2] == ["FISH_API_KEY=from-plugin", "FISH_VOICE_ID=voice-p"]
 
 
 @posix

@@ -181,13 +181,14 @@ key, so the key hooks share their functions with `/fish talk` and `/fish stop`, 
 
 ## The pinned release
 
-`.mcp.json` and `scripts/fish-voice-daemon.sh` install the daemon from this repository at one git
-ref, `@v0.2.0`, shown in three `git+https://...@v0.2.0#subdirectory=packages/...` specs (the daemon
-with its `mcp` extra, then kit and voice, which are not on PyPI yet) and in the wrapper's `REF=`
-line. The ref is the release tag, and equals `version` in `.claude-plugin/plugin.json`.
-`just release-prep X.Y.Z` moves all of them together with the package versions; you then tag
+`scripts/fish-voice-daemon.sh` installs the daemon from this repository at one git ref, its `REF=`
+line (`v0.2.0`), through three `git+https://...@REF#subdirectory=packages/...` specs (the daemon
+with its `mcp` extra, then kit and voice, which are not on PyPI yet). `.mcp.json` runs
+`scripts/fish-voice-mcp.sh`, which starts the MCP server through the same wrapper, so the server and
+the hooks always run the same code. The ref is the release tag, and equals `version` in `.claude-plugin/plugin.json`.
+`just release-prep X.Y.Z` moves it together with the package versions; you then tag
 `vX.Y.Z` after the merge, so the plugin at a tag installs exactly the code at that tag.
-`tests/test_plugin.py` fails when the refs and the version disagree. When the packages are on PyPI
+`tests/test_plugin.py` fails when the ref and the version disagree. When the packages are on PyPI
 the three specs become one `fish-audio-suite-daemon[mcp]==X.Y.Z`.
 
 ## Develop it
@@ -196,15 +197,13 @@ From a checkout, with `uv sync --all-packages --extra cli --extra mcp --group de
 done once:
 
 ```sh
-# The hooks and the setup skill run your checkout instead of the pinned release:
+# The MCP server, the hooks and the setup skill run your checkout instead of the pinned release:
 export FISH_VOICE_SOURCE="$PWD"
-claude --plugin-dir ./plugins/fish-voice --mcp-config ./plugins/fish-voice/dev.mcp.json
+claude --plugin-dir ./plugins/fish-voice
 ```
 
-`dev.mcp.json` starts `fish-voice-mcp` with `uv run` from the checkout as the server
-`fish-voice-dev`, and takes `FISH_API_KEY` and `FISH_VOICE_ID` from your shell, since a plugin's
-settings reach only the plugin's own server. The plugin's pinned `voice` server starts too (and
-fails while the tag has no `fish-voice-mcp`); turn it off in `/mcp`. Check the plugin with
+`FISH_API_KEY` and `FISH_VOICE_ID` from your shell reach the server when the plugin's own
+settings are blank (an inline plugin is not asked for them). Check the plugin with
 `claude plugin validate plugins/fish-voice` and `claude plugin validate .`;
 `uv run pytest tests/test_plugin.py tests/test_plugin_scripts.py` runs the same checks and more.
 The plugin has no top-level `bin/`: claude.ai refuses a plugin that has one.
