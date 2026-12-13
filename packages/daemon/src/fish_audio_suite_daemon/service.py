@@ -20,6 +20,7 @@ from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
 from fish_audio_suite_daemon.hub import EventHub
 from fish_audio_suite_daemon.protocol import LISTEN_MODES, PROTOCOL, DaemonState
+from fish_audio_suite_daemon.spoken_forms import SpokenStream, spoken_form
 from fish_audio_suite_kit import is_backchannel
 from fish_audio_suite_voice import (
     CallHandle,
@@ -113,6 +114,7 @@ class _Stream:
         self.sent: list[str] = []  # the pieces handed to the engine, to resume a cut reply
         self.drained = False  # the end marker was read: a second pass has nothing to wait for
         self._idle_s = idle_s
+        self._spoken = SpokenStream()
 
     def finish(self) -> None:
         """Say no more pieces are coming. What was sent is still spoken."""
@@ -125,16 +127,24 @@ class _Stream:
         self.pieces.put(None)
 
     def __iter__(self) -> Iterator[str]:
+        # Pieces are said as a person reads code aloud. A piece can end halfway through a
+        # path, so the words are held until the token ends, and the rest when the stream does.
         while not (self.cancelled.is_set() or self.drained):
             try:
                 piece = self.pieces.get(timeout=self._idle_s)
             except queue.Empty:
-                return
+                break
             if piece is None:
                 self.drained = True
-                return
-            self.sent.append(piece)
-            yield piece
+                break
+            said = self._spoken.feed(piece)
+            if said:
+                self.sent.append(said)
+                yield said
+        rest = self._spoken.finish()
+        if rest and not self.cancelled.is_set():
+            self.sent.append(rest)
+            yield rest
 
 
 @dataclass(eq=False, slots=True)
@@ -411,6 +421,8 @@ class DaemonService:
         with self._cond:
             call.phase = "speak"
         try:
+            if isinstance(text, str):  # a stream says its pieces this way as they arrive
+                text = spoken_form(text)
             result = self._engine.speak(text, call=call.handle, then_listen=then_listen)
         except (OSError, RuntimeError, ValueError) as e:
             failure = self._engine_failure(e)
