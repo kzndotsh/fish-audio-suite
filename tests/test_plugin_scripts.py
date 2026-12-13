@@ -280,6 +280,11 @@ def test_prose_is_read_as_written() -> None:
     )
 
 
+def test_names_keep_their_underscores_and_emphasis_goes() -> None:
+    spoken = speak_final.speakable("Set FISH_API_KEY, then _really_ check **speak_stream**.")
+    assert spoken == "Set FISH_API_KEY, then really check speak_stream."
+
+
 def test_code_tables_and_links_are_not_read_out() -> None:
     message = (
         "## Done\n"
@@ -292,8 +297,8 @@ def test_code_tables_and_links_are_not_read_out() -> None:
     assert "print" not in spoken
     assert "|" not in spoken
     assert "https" not in spoken
-    assert "`" not in spoken
-    assert spoken.startswith("Done I fixed the loop in main.py.")
+    # Inline code keeps its backticks for the daemon, which says it as words and drops them.
+    assert spoken.startswith("Done I fixed the loop in `main.py`.")
     assert "the docs" in spoken
     assert "a link" in spoken
     assert spoken.endswith(speak_final.ON_SCREEN)
