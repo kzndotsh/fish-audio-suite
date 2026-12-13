@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 import wave
 from collections.abc import Iterator
 from typing import Any, Literal
@@ -685,6 +686,25 @@ def test_a_hold_ends_with_a_stop_of_its_handle(monkeypatch: pytest.MonkeyPatch) 
     assert engine.speak("Another session").interrupted_by == "barge_in"  # not blocked
 
 
+def test_a_stop_of_the_held_handle_drops_its_barge_in_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, calls = _barge_in_engine(monkeypatch)
+    handle = CallHandle()
+    engine.speak("Hello there", call=handle, then_listen=True)
+    engine.stop(call=handle)
+    engine.listen(call=CallHandle())  # another session's listen
+    assert calls[0]["carried"] is None
+
+
+def test_a_hold_that_runs_out_drops_its_barge_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine, calls = _barge_in_engine(monkeypatch)
+    monkeypatch.setattr(engine_module, "_HOLD_S", 0.0)
+    engine.speak("Hello there", call=CallHandle(), then_listen=True)
+    engine.listen(call=CallHandle())
+    assert calls[0]["carried"] is None
+
+
 def test_a_stop_of_everything_releases_the_hold(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _ = _barge_in_engine(monkeypatch)
     handle = CallHandle()
@@ -714,9 +734,12 @@ def test_a_stop_as_the_speech_ends_leaves_no_hold_behind(monkeypatch: pytest.Mon
 
 def test_a_hold_runs_out(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, _ = _barge_in_engine(monkeypatch)
-    monkeypatch.setattr(engine_module, "_HOLD_S", 0.05)
+    monkeypatch.setattr(engine_module, "_HOLD_S", 0.2)
     engine.speak("Hello there", call=CallHandle(), then_listen=True)
-    assert engine.speak("Another session") is not None  # waits out the hold, then runs
+    began = time.monotonic()
+    result = engine.speak("Another session")
+    assert time.monotonic() - began >= 0.1  # it waited out the hold
+    assert result.interrupted_by == "barge_in"  # and then ran
 
 
 def test_a_play_gives_up_while_the_engine_is_held(monkeypatch: pytest.MonkeyPatch) -> None:
