@@ -795,8 +795,8 @@ class VoiceEngine:
         Notes
         -----
         It goes through the same sink as ``speak``, so the echo canceller knows what it
-        heard, and it emits ``Speaking`` as the sound starts. It does not watch for barge-in, and it leaves the carried-over speech of an
-        earlier barge-in alone.
+        heard, and it emits ``Speaking`` as the sound starts. It does not watch for barge-in,
+        and it leaves the carried-over speech of an earlier barge-in alone.
         """
         if wait_s < 0:
             raise ValueError("wait_s must not be negative")
