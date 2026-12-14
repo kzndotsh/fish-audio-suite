@@ -190,6 +190,8 @@ def score_pair(
     answers: Mapping[str, Sequence[Answer]],
     outcomes: dict[tuple[str, str], Outcome],
     max_cut: float,
+    *,
+    errors: int,
 ) -> list[str]:
     """Return the row of two judges that call the end only when both do.
 
@@ -203,6 +205,8 @@ def score_pair(
         Each pause's outcome by session and id.
     max_cut : float
         The largest share of not-the-end pauses the pair may call the end.
+    errors : int
+        Both judges' failed answers, added together.
 
     Returns
     -------
@@ -222,11 +226,11 @@ def score_pair(
         f"{first}+{second}",
         str(len(both)),
         str(len(ends)),
-        "0",
+        str(errors),
         _seconds([max(a.judge_ms, b.judge_ms) for a, b, _ in both]),
     ]
     best: tuple[int, float, float] | None = None
-    seconds = sorted({b.p_done for _, b, _ in both})
+    seconds = sorted({1.0, *(b.p_done for _, b, _ in both)})
     for low in THRESHOLDS:
         for high in seconds:
             cuts = sum(a.p_done >= low and b.p_done >= high for a, b, _ in not_ends)
@@ -297,7 +301,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
     if PAIRED in by_judge:
         rows += [
-            score_pair(judge, PAIRED, by_judge, outcomes, args.max_cut)
+            score_pair(
+                judge,
+                PAIRED,
+                by_judge,
+                outcomes,
+                args.max_cut,
+                errors=errors.get(judge, 0) + errors.get(PAIRED, 0),
+            )
             for judge in sorted(by_judge)
             if judge != PAIRED
         ]
