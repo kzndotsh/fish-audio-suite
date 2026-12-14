@@ -13,6 +13,11 @@ judge:
 
 A judge that never gets under the cut-off limit shows `-` for its threshold.
 
+When the `prosody` judge answered too, it is also scored paired with each other judge
+(`jev+prosody`): such a pair calls the end only when both judges do, each at its own
+threshold, and the row shows the pair of thresholds that catches the most real ends under
+the cut-off limit. The voice check is meant to back up a check on the words, not stand alone.
+
     uv run python scripts/shadow_report.py                      # logs/*.jsonl in the repo root
     uv run python scripts/shadow_report.py logs/fish-voice-*.jsonl --max-cut 0.05
 """
@@ -24,7 +29,7 @@ import json
 import statistics
 import sys
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -43,6 +48,8 @@ HEADER = (
 )
 # The thresholds tried, from loose to strict.
 THRESHOLDS = (*tuple(round(step / 100, 2) for step in range(100)), 0.995, 1.0)
+# The judge every other one is paired with.
+PAIRED = "prosody"
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +184,75 @@ def score(
     return [*row, "-", "-", "-", "-"]
 
 
+def score_pair(
+    first: str,
+    second: str,
+    answers: Mapping[str, Sequence[Answer]],
+    outcomes: dict[tuple[str, str], Outcome],
+    max_cut: float,
+) -> list[str]:
+    """Return the row of two judges that call the end only when both do.
+
+    Parameters
+    ----------
+    first, second : str
+        The judges' names.
+    answers : dict
+        Every judge's answers, by name.
+    outcomes : dict
+        Each pause's outcome by session and id.
+    max_cut : float
+        The largest share of not-the-end pauses the pair may call the end.
+
+    Returns
+    -------
+    list of str
+        The row, in ``HEADER`` order, named ``first+second``. Only pauses both answered
+        count; the pair answers when the slower of the two does.
+    """
+    theirs = {a.pause: a for a in answers.get(second, [])}
+    both = [
+        (a, theirs[a.pause], outcomes[a.pause])
+        for a in answers.get(first, [])
+        if a.pause in theirs and a.pause in outcomes
+    ]
+    ends = [b for b in both if b[2].done]
+    not_ends = [b for b in both if not b[2].done]
+    row = [
+        f"{first}+{second}",
+        str(len(both)),
+        str(len(ends)),
+        "0",
+        _seconds([max(a.judge_ms, b.judge_ms) for a, b, _ in both]),
+    ]
+    best: tuple[int, float, float] | None = None
+    seconds = sorted({b.p_done for _, b, _ in both})
+    for low in THRESHOLDS:
+        for high in seconds:
+            cuts = sum(a.p_done >= low and b.p_done >= high for a, b, _ in not_ends)
+            if not_ends and cuts / len(not_ends) > max_cut:
+                continue
+            caught = sum(a.p_done >= low and b.p_done >= high for a, b, _ in ends)
+            if best is None or caught > best[0]:
+                best = (caught, low, high)
+    if best is None or not both:
+        return [*row, "-", "-", "-", "-"]
+    _, low, high = best
+    caught = [(a, b, o) for a, b, o in ends if a.p_done >= low and b.p_done >= high]
+    cuts = sum(a.p_done >= low and b.p_done >= high for a, b, _ in not_ends)
+    sooner = [
+        max(0.0, o.voice_to_end_ms - a.silence_ms - max(a.judge_ms, b.judge_ms))
+        for a, b, o in caught
+    ]
+    return [
+        *row,
+        f"{low:g}+{high:g}",
+        f"{len(caught)}/{len(ends)}",
+        f"{cuts}/{len(not_ends)}",
+        _seconds(sooner),
+    ]
+
+
 def table(rows: Sequence[Sequence[str]]) -> str:
     """Render rows under ``HEADER`` as a Markdown table."""
     lines = ["| " + " | ".join(HEADER) + " |", "|" + "---|" * len(HEADER)]
@@ -219,6 +295,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         score(judge, by_judge.get(judge, []), outcomes, args.max_cut, errors.get(judge, 0))
         for judge in sorted(by_judge.keys() | errors.keys())
     ]
+    if PAIRED in by_judge:
+        rows += [
+            score_pair(judge, PAIRED, by_judge, outcomes, args.max_cut)
+            for judge in sorted(by_judge)
+            if judge != PAIRED
+        ]
     print(table(rows))
     return 0
 

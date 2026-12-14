@@ -219,7 +219,9 @@ ended. It reads the `shadow.judge` and `shadow.pause` lines of the `.jsonl` logs
 row per judge: the pauses it answered, how many were the real end, its errors and median answer
 time, then the loosest threshold at which it would have cut you off on at most 2% of the pauses
 that were not the end (`--max-cut`), how many real ends it caught there, and the median time
-those turns would have ended sooner. A judge that never gets under the limit shows `-`.
+those turns would have ended sooner. A judge that never gets under the limit shows `-`. When
+the `prosody` judge answered, each other judge is also scored paired with it (`jev+prosody`):
+the pair calls the end only when both do, each at its own threshold, shown as `0.8+0.75`.
 
 It reads files only. With no paths it reads `logs/*.jsonl` under the repository root.
 

@@ -99,3 +99,23 @@ def test_a_judge_that_only_failed_still_gets_a_row(
     }
     assert main([str(_log(tmp_path / "a.jsonl", error))]) == 0
     assert "| d1.2 | 0 | 0 | 1 |" in capsys.readouterr().out
+
+
+def test_a_judge_paired_with_prosody_calls_the_end_only_when_both_do(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log = _log(
+        tmp_path / "a.jsonl",
+        # A pause mid-turn the words judge is sure of, but the voice is not.
+        _judge("t1.1", "jev", 0.9),
+        _judge("t1.1", "prosody", 0.25, ms=1),
+        _pause("t1.1", done=False, to_end=2000),
+        _judge("t1.2", "jev", 0.9),
+        _judge("t1.2", "prosody", 0.75, ms=1),
+        _pause("t1.2", done=True, to_end=850),
+    )
+    assert main([str(log), "--max-cut", "0"]) == 0
+    out = capsys.readouterr().out
+    # Alone, jev cannot catch the end without the cut-off; with the voice it can.
+    assert "| jev | 2 | 1 | 0 | 0.10s | 0.91 | 0/1 | 0/1 | - |" in out
+    assert "| jev+prosody | 2 | 1 | 0 | 0.10s | 0+0.75 | 1/1 | 0/1 | 0.50s |" in out
