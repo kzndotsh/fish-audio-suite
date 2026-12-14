@@ -91,6 +91,7 @@ class _Turn:
         self.on_eager: Callable[[str, tuple[str, ...]], None] | None = None
         self.tone: tuple[str, ...] = ()  # the sounds the recogniser marked (``[laughter]``)
         self.on_resumed: Callable[[], None] | None = None
+        self.tap: Callable[[bytes, bool, float], None] | None = None  # sees every frame sent
 
     def hear(self, raw: str) -> None:
         text, tone = split_sound_tags(raw)
@@ -157,6 +158,8 @@ async def _send(
         frame, voiced, at = item
         if voiced:
             turn.last_voice = at
+        if turn.tap is not None:
+            turn.tap(frame, voiced, at)
         pending += frame
         while len(pending) >= _SEND_BYTES:
             piece = bytes(pending[:_SEND_BYTES])
@@ -565,6 +568,7 @@ async def stream_turn(
     turn.keep = bool(stt.save_dir)
     turn.on_eager = on_eager
     turn.on_resumed = on_resumed
+    turn.tap = shadow.hear if shadow is not None else None
     tasks: list[asyncio.Task[None]] = []
     try:
         # Nothing is connected or sent until the gate has opened and there is enough voice.

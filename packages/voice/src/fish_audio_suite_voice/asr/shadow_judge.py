@@ -15,11 +15,17 @@ Liquid AI's d1.2 and d1.3-ultra and Perplexity's free Decider 1.3 and Decider Fl
 all through OpenRouter's Decisions API on one key, and ``local``, any open decision model served on this machine by a
 Jev-compatible server such as Ollaya or Ollama, with no key. Each model is sent the words
 and the bot's last line, nothing else.
+
+``prosody`` is the one judge that hears the voice instead of reading the words: at each
+pause it scores the last 500 ms of mic audio against the speaker's own loudness and pitch
+(``asr.prosody``), on this machine, with no key. It also logs a ``shadow.prosody`` line with
+the raw cues, so the thresholds can be tuned from the trial.
 """
 
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import secrets
 import time
@@ -30,6 +36,12 @@ from typing import Any, Final, Protocol
 import httpx
 
 from fish_audio_suite_kit import judge_turn
+from fish_audio_suite_voice.asr.prosody import (
+    FrameCues,
+    ProsodyBaseline,
+    frame_cues,
+    judge_prosody,
+)
 from fish_audio_suite_voice.config.tune import ShadowJudgeName, ShadowTune
 from fish_audio_suite_voice.logutil.debug import debug, warn
 
@@ -50,6 +62,9 @@ _CONNECT_S: Final = 2.0
 _KEEPALIVE_S: Final = 120.0
 # How long closing the session waits for answers still on their way.
 _CLOSE_WAIT_S: Final = 3.0
+# The recent frames a turn keeps for the prosody judge: the longest pause setting (1 s) and
+# the 500 ms before it, in 30 ms frames, with a little to spare.
+_PROSODY_FRAMES: Final = 54
 _QUESTION: Final = "done"
 DONE_QUESTION: Final[dict[str, Any]] = {
     "type": "noul",
@@ -146,6 +161,8 @@ def decision_probability(body: object) -> float:
 
 def _judge(name: ShadowJudgeName, tune: ShadowTune, client: httpx.AsyncClient) -> _Judge | None:
     """Build one judge, or None with a warning when its key is missing."""
+    if name == "prosody":
+        return None  # asked by ShadowTurn itself, from the audio
     if name == "words":
         return _WordsJudge()
     if name == "local":
@@ -185,10 +202,12 @@ def open_shadow_judges(tune: ShadowTune, stt_provider: str) -> ShadowJudges | No
         limits=httpx.Limits(keepalive_expiry=_KEEPALIVE_S),
     )
     judges = [j for name in tune.judges if (j := _judge(name, tune, client)) is not None]
-    if not judges:
+    prosody = "prosody" in tune.judges
+    if not judges and not prosody:
         return None
-    debug("shadow.open judges={} pause={}ms", ",".join(j.name for j in judges), tune.pause_ms)
-    return ShadowJudges(judges, pause_ms=tune.pause_ms, client=client)
+    names = [j.name for j in judges] + (["prosody"] if prosody else [])
+    debug("shadow.open judges={} pause={}ms", ",".join(names), tune.pause_ms)
+    return ShadowJudges(judges, pause_ms=tune.pause_ms, client=client, prosody=prosody)
 
 
 class ShadowJudges:
@@ -204,6 +223,9 @@ class ShadowJudges:
         Closed with the session. None when no judge needs one.
     clock : Callable, optional
         ``time.perf_counter`` unless a test fakes it. The mic's frame times use the same.
+    prosody : bool, optional
+        Whether the ``prosody`` judge is asked too. It keeps the speaker's voice over the
+        session to compare each pause with.
     """
 
     def __init__(
@@ -213,8 +235,10 @@ class ShadowJudges:
         pause_ms: int,
         client: httpx.AsyncClient | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        prosody: bool = False,
     ) -> None:
         self.judges: list[_Judge] = judges
+        self.baseline: ProsodyBaseline | None = ProsodyBaseline() if prosody else None
         self.pause_s: float = pause_ms / 1000
         self.clock: Callable[[], float] = clock
         self._client = client
@@ -269,6 +293,26 @@ class ShadowTurn:
         # A letter first, so the log never reads the id as a number.
         self.id: str = "t" + secrets.token_hex(4)
         self.pauses: list[_Pause] = []
+        self._frames: collections.deque[FrameCues] = collections.deque(maxlen=_PROSODY_FRAMES)
+
+    def hear(self, frame: bytes, voiced: bool, at: float) -> None:
+        """Take one frame sent to the recogniser, for the prosody judge. Cheap when it is off.
+
+        Parameters
+        ----------
+        frame : bytes
+            The 16-bit PCM frame.
+        voiced : bool
+            Whether it was speech.
+        at : float
+            When it was captured, on the owner's clock.
+        """
+        baseline = self._owner.baseline
+        if baseline is None:
+            return
+        cues = frame_cues(frame, voiced, at)
+        baseline.add(cues)
+        self._frames.append(cues)
 
     async def watch(
         self,
@@ -307,6 +351,40 @@ class ShadowTurn:
             self.pauses.append(pause)
             for judge in owner.judges:
                 owner.ask(self._ask(judge, pause, silence))
+            if owner.baseline is not None:
+                self._ask_prosody(owner.baseline, pause, silence)
+
+    def _ask_prosody(self, baseline: ProsodyBaseline, pause: _Pause, silence: float) -> None:
+        began = self._owner.clock()
+        tag = f"{self.id}.{pause.number}"
+        verdict = judge_prosody(self._frames, pause.voice_at, baseline)
+        judge_ms = (self._owner.clock() - began) * 1000
+        if verdict is None:
+            # Too little of the speaker's voice heard yet to compare with.
+            debug(
+                "shadow.judge pause={} judge=prosody error=WarmingUp judge_ms={:.0f}",
+                tag,
+                judge_ms,
+            )
+            return
+        debug(
+            "shadow.prosody pause={} loud_z={} fade_db_s={} pitch_z={} move_st_s={} cues={}/{}",
+            tag,
+            _rounded(verdict.loud_z),
+            _rounded(verdict.fade_db_s),
+            _rounded(verdict.pitch_z),
+            _rounded(verdict.move_st_s),
+            verdict.present,
+            verdict.measured,
+        )
+        debug(
+            "shadow.judge pause={} judge=prosody p_done={:.3f} judge_ms={:.0f} silence_ms={:.0f} words={}",
+            tag,
+            verdict.p_done,
+            judge_ms,
+            silence * 1000,
+            len(pause.words.split()),
+        )
 
     async def _ask(self, judge: _Judge, pause: _Pause, silence: float) -> None:
         began = self._owner.clock()
@@ -356,6 +434,10 @@ class ShadowTurn:
                 (now - pause.voice_at) * 1000,
                 ended_by,
             )
+
+
+def _rounded(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
 
 
 @contextlib.asynccontextmanager
