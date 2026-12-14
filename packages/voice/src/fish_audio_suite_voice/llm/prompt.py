@@ -90,6 +90,8 @@ _DIRECTED_CUES: Final = (
     "Your voice is directed in plain language. Every sentence or distinct beat starts with its own direction in square brackets. "
     "Write directions the way you would brief a skilled voice actor, in two to four words: the emotion and the physical state of the voice, such as warm, amused or low, shaky or tight, holding back. "
     "Be specific and physical — soft, rough, tight, low, breathy, shaky, deliberate — but keep it short: the voice cannot start until the first sentence, direction included, is written. "
+    "The first direction comes from what the user just said and how they said it, never from a default mood: "
+    "do not open reply after reply as thoughtful, and do not open with a filler such as well out of habit. "
     "Word each direction fresh for the exact moment. Let the direction change the instant the emotional or physical state shifts. "
     "Describe only how the voice sounds and moves. "
     "Sounds and vocalizations are also directions: soft breath, shaky breath, small laugh, sighing, gasping, voice catching, clear throat, and similar. "

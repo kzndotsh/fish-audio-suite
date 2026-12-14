@@ -111,3 +111,8 @@ def test_every_prompt_asks_for_spoken_texture(model: str) -> None:
     assert "false start" in prompt
     assert "self-correction" in prompt
     assert "at most once in a reply" not in prompt
+
+
+def test_the_directed_prompt_forbids_a_default_opening_direction() -> None:
+    # DeepSeek flash opened ten replies in a row with [thoughtful ...].
+    assert "never from a default mood" in DIRECTED_SYSTEM_PROMPT
