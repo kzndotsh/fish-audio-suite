@@ -560,6 +560,7 @@ def stream_utterance(
     tune: ListenTune | None = None,
     since: int | None = None,
     held: Callable[[], bool] = never,
+    give_up_frames: int | None = None,
 ) -> bool:
     """Block until one utterance ends, passing its frames to ``sink`` as they come.
 
@@ -583,12 +584,16 @@ def stream_utterance(
         The mic position to read from. None reads from now.
     held : Callable, optional
         Says whether speech must not start yet, as for ``record_utterance``.
+    give_up_frames : int or None, optional
+        Stop waiting when speech has not started within this many frames. None waits for
+        as long as it takes.
 
     Returns
     -------
     bool
         True when the silence at the end of the speech ended it, so the caller should decide
-        the turn is over. False when ``quit_requested`` stopped it.
+        the turn is over. False when ``quit_requested`` stopped it, or no speech started
+        within ``give_up_frames``.
 
     Notes
     -----
@@ -602,6 +607,8 @@ def stream_utterance(
     for idle_frames, frame in enumerate(mic.frames(quit_requested, since=since), start=1):
         if heard.take(frame, idle_frames):
             return True
+        if give_up_frames is not None and not heard.triggered and idle_frames >= give_up_frames:
+            return False
     return False
 
 

@@ -484,6 +484,33 @@ def test_the_mic_gate_returns_false_when_it_is_stopped_before_any_speech(
     assert got == []
 
 
+def test_the_mic_gate_gives_up_when_no_speech_starts_in_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fish_audio_suite_voice.capture import listen
+
+    silence = b"\x00\x00" * (FRAME_BYTES // 2)
+    taken: list[int] = []
+
+    def frames(_flag: StopFlag | None) -> Any:
+        for index in itertools.count():
+            if index > 200:
+                raise AssertionError("the listen never gave up")
+            taken.append(index)
+            yield silence
+
+    got: list[bytes] = []
+    assert not listen.stream_utterance(
+        ScriptedMic(frames),
+        None,
+        lambda frame, _voiced: got.append(frame),
+        tune=ListenTune(vad_engine=_energy_engine(monkeypatch)),
+        give_up_frames=10,
+    )
+    assert len(taken) == 10
+    assert got == []
+
+
 def test_key_clicks_while_typing_open_no_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     install_detector(monkeypatch, lambda _frame: True)  # the clicks pass the voice detector
     clicks = ScriptedMic([level_frame(2000)] * 40)
