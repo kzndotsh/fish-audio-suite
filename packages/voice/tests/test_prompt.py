@@ -108,9 +108,18 @@ def test_every_sound_and_pause_the_default_prompt_names_is_a_fish_cue() -> None:
 @pytest.mark.parametrize("model", ["s3-pro", "drama-3", "s2.1-pro"])
 def test_every_prompt_asks_for_spoken_texture(model: str) -> None:
     prompt = default_system_prompt(model)
-    assert "false start" in prompt
-    assert "self-correction" in prompt
+    for kind in ("A filler such as um", "A false start", "self-correction", "A word repeated"):
+        assert kind in prompt
+    assert "Most replies have one or two of these" in prompt
+    assert "keep numbers, names and steps the user must follow clean" in prompt
     assert "at most once in a reply" not in prompt
+    examples = prompt.split("Replies that sound right: ", 1)[1].split(" Match ", 1)[0]
+    assert examples.count(".' '") + examples.count("?' '") == 2
+    # An example that stumbles over a number would teach the model to garble one.
+    assert not any(ch.isdigit() for ch in examples)
+    assert not re.search(
+        r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b", examples
+    )
 
 
 def test_the_directed_prompt_forbids_a_default_opening_direction() -> None:
