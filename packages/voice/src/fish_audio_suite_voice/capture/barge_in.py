@@ -22,9 +22,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from fish_audio_suite_kit import is_backchannel, is_filler
+from fish_audio_suite_kit import is_asr_hallucination, is_backchannel, is_cjk, is_filler
 from fish_audio_suite_voice.asr.result import BargeIn
-from fish_audio_suite_voice.asr.turn_stream import BargeJudge
+from fish_audio_suite_voice.asr.turn_stream import BargeJudge, split_sound_tags
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.mic import Mic
 from fish_audio_suite_voice.capture.pcm import FRAME_MS, LISTEN_HEARTBEAT_FRAMES
@@ -144,7 +144,7 @@ def _barge_heartbeat(
 
 
 def spoken_words(text: str) -> int:
-    """Count the words in ``text`` that are not fillers or acknowledgements.
+    """Count the words in ``text`` that are not fillers, acknowledgements or sounds.
 
     Parameters
     ----------
@@ -154,7 +154,9 @@ def spoken_words(text: str) -> int:
     Returns
     -------
     int
-        How many words were said to be heard: 0 for "mm-hmm" or "uh, yeah".
+        How many words were said to be heard: 0 for "mm-hmm" or "uh, yeah", for sound
+        tags such as ``[laughs]``, and for a caption a recogniser makes up from noise.
+        Two CJK characters count as one word, since CJK is written without spaces.
 
     Examples
     --------
@@ -164,11 +166,22 @@ def spoken_words(text: str) -> int:
     0
     >>> spoken_words("um no")
     1
+    >>> spoken_words("[laughs] [sighs]"), spoken_words("[laughter] stop")
+    (0, 1)
+    >>> spoken_words("Thank you for watching")
+    0
+    >>> spoken_words("等一下")
+    1
     """
-    if is_backchannel(text) or is_filler(text):
+    said, _ = split_sound_tags(text)
+    if not said or is_asr_hallucination(said) or is_backchannel(said) or is_filler(said):
         return 0
-    words = [word.strip(".,!?;:\"'()") for word in text.split()]
-    return sum(1 for word in words if word and not is_backchannel(word) and not is_filler(word))
+    words = [word.strip(".,!?;:\"'()") for word in said.split()]
+    return sum(
+        max(1, sum(map(is_cjk, word)) // 2)
+        for word in words
+        if word and not is_backchannel(word) and not is_filler(word)
+    )
 
 
 def _drafted_enough(judge: BargeJudge, within_s: float, judging_since: float) -> bool:
@@ -384,7 +397,11 @@ class BargeGate:
             if (
                 verdict is None
                 and waited >= self._judge_frames
-                and _drafted_enough(judge, within_s, judging_since)
+                # Only a draft sent since the trip, so one late draft of earlier speech
+                # that went back to the reply cannot stop it now.
+                and _drafted_enough(
+                    judge, min(within_s, _since_ms(judging_since) / 1000), judging_since
+                )
             ):
                 self._trip(cancel, b"".join(waiting), start + idle_frames)
                 return
