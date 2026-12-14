@@ -251,6 +251,7 @@ class _Capture:
         carried: BargeIn | None,
         listen: ListenTune,
         held: Callable[[], bool],
+        give_up_frames: int | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         self.frames: asyncio.Queue[_Frame | None] = asyncio.Queue()
@@ -272,6 +273,8 @@ class _Capture:
                 tune=listen,
                 since=carried.since if carried is not None else None,
                 held=held,
+                # Passed only when asked for, so a gate that cannot give up still fits.
+                **({} if give_up_frames is None else {"give_up_frames": give_up_frames}),
             ),
         )
         self.pump.add_done_callback(lambda _done: self.frames.put_nowait(None))
@@ -485,6 +488,7 @@ async def stream_turn(
     on_resumed: Callable[[], None] | None = None,
     held: Callable[[], bool] = never,
     shadow: ShadowTurn | None = None,
+    give_up_frames: int | None = None,
 ) -> Transcript | NoTurn | StreamFallback:
     """Read one turn from the mic, stream it to the recogniser, and return what it heard.
 
@@ -522,6 +526,9 @@ async def stream_turn(
     shadow : ShadowTurn or None, optional
         The shadow end-of-turn trial's watch on this turn: its judges are asked at each
         pause and their answers only logged. None runs no trial.
+    give_up_frames : int or None, optional
+        End the listen as ``stopped`` when speech has not started within this many frames,
+        as when waiting for the rest of a turn that trailed off. None waits for speech.
 
     Returns
     -------
@@ -554,6 +561,7 @@ async def stream_turn(
         carried=carried,
         listen=listen,
         held=held,
+        give_up_frames=give_up_frames,
     )
     turn = _Turn(spec.label)
     turn.keep = bool(stt.save_dir)
