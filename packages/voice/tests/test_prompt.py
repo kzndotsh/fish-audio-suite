@@ -114,5 +114,12 @@ def test_every_prompt_asks_for_spoken_texture(model: str) -> None:
 
 
 def test_the_directed_prompt_forbids_a_default_opening_direction() -> None:
-    # DeepSeek flash opened ten replies in a row with [thoughtful ...].
+    # DeepSeek flash opened ten replies in a row with the same direction.
     assert "never from a default mood" in DIRECTED_SYSTEM_PROMPT
+    # Naming the habit risks priming it.
+    assert "thoughtful" not in DIRECTED_SYSTEM_PROMPT
+
+
+def test_the_directed_prompt_asks_for_a_shift_partway_through() -> None:
+    # Live replies carried one direction at the start and none after.
+    assert "shifts at least once partway through" in DIRECTED_SYSTEM_PROMPT
