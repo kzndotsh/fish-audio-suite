@@ -62,8 +62,9 @@ _CONNECT_S: Final = 2.0
 _KEEPALIVE_S: Final = 120.0
 # How long closing the session waits for answers still on their way.
 _CLOSE_WAIT_S: Final = 3.0
-# The recent frames a turn keeps for the prosody judge: about a second.
-_PROSODY_FRAMES: Final = 40
+# The recent frames a turn keeps for the prosody judge: the longest pause setting (1 s) and
+# the 500 ms before it, in 30 ms frames, with a little to spare.
+_PROSODY_FRAMES: Final = 54
 _QUESTION: Final = "done"
 DONE_QUESTION: Final[dict[str, Any]] = {
     "type": "noul",
