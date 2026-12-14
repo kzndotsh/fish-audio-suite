@@ -27,7 +27,7 @@ sudo dnf install portaudio       # Fedora
 brew install portaudio           # macOS
 ```
 
-On NixOS, run `./packages/voice/dev.sh` or `nix run .#fish-audio-suite-voice`. Both put PortAudio on the library path. The Claude Code plugin's daemon finds it through nix-ld, once `portaudio` is in `programs.nix-ld.libraries`.
+On NixOS, run `./packages/voice/dev.sh` or `nix run .#fish-audio-suite-voice`. Both put PortAudio on the library path. The Claude Code plugin's daemon finds it through nix-ld, once `portaudio` is in `programs.nix-ld.libraries` and `binutils` or `gcc` is installed: Python searches the library path through `ld`.
 
 ### `cannot open the microphone` or `cannot open the speaker`
 

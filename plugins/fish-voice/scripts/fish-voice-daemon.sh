@@ -26,8 +26,10 @@ if [ -n "${NIX_LD_LIBRARY_PATH:-}" ]; then
     for _dir in $NIX_LD_LIBRARY_PATH; do
         if [ -e "$_dir/libportaudio.so.2" ]; then
             _pa=$(readlink -f "$_dir/libportaudio.so.2" 2>/dev/null) || _pa="$_dir/libportaudio.so.2"
-            LD_LIBRARY_PATH="${_pa%/*}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            export LD_LIBRARY_PATH
+            _FISH_VOICE_PORTAUDIO_DIR=${_pa%/*}
+            LD_LIBRARY_PATH="${_FISH_VOICE_PORTAUDIO_DIR}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            # `service install` writes the folder into the unit, which runs Python directly.
+            export LD_LIBRARY_PATH _FISH_VOICE_PORTAUDIO_DIR
             break
         fi
     done

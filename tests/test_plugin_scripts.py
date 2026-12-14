@@ -22,6 +22,7 @@ START = PLUGIN / "scripts" / "fish-voice-start.sh"
 SPEAK_FINAL = PLUGIN / "scripts" / "speak_final.py"
 
 posix = pytest.mark.skipif(sys.platform == "win32", reason="the hooks run through sh")
+linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="nix-ld is NixOS only")
 
 
 def _load() -> ModuleType:
@@ -92,10 +93,12 @@ def test_a_source_checkout_runs_through_uv_instead(tmp_path: Path) -> None:
     )
 
 
-@posix
+@linux
 def test_on_nixos_the_wrapper_points_at_portaudio_only(tmp_path: Path) -> None:
     folder, log = _bin(tmp_path, "uvx")
-    (folder / "uvx").write_text(f'#!/bin/sh\necho "$LD_LIBRARY_PATH" >> {shlex.quote(str(log))}\n')
+    (folder / "uvx").write_text(
+        f'#!/bin/sh\necho "$LD_LIBRARY_PATH $_FISH_VOICE_PORTAUDIO_DIR" >> {shlex.quote(str(log))}\n'
+    )
     readlink = shutil.which("readlink")
     assert readlink is not None
     (folder / "readlink").symlink_to(readlink)
@@ -114,7 +117,8 @@ def test_on_nixos_the_wrapper_points_at_portaudio_only(tmp_path: Path) -> None:
     )
     assert done.returncode == 0
     # PortAudio's own folder, never nix-ld's, which would hand Nix binaries foreign libraries.
-    assert log.read_text().strip() == f"{store.resolve()}:/kept"
+    # The service unit gets the same folder, since it runs Python without this wrapper.
+    assert log.read_text().strip() == f"{store.resolve()}:/kept {store.resolve()}"
 
 
 @posix

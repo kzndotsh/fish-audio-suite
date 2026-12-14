@@ -63,7 +63,8 @@ def _audio() -> Check:
             ok=False,
             detail=str(e).splitlines()[0] if str(e) else type(e).__name__,
             fix="install PortAudio (Debian: sudo apt install libportaudio2; macOS: "
-            "brew install portaudio; NixOS: add portaudio to programs.nix-ld.libraries) "
+            "brew install portaudio; NixOS: add portaudio to programs.nix-ld.libraries and "
+            "install binutils) "
             "and the voice speakers extra",
         )
     return Check(name, ok=True, detail="importable")

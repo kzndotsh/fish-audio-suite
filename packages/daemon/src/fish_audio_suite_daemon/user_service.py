@@ -44,6 +44,10 @@ class ServiceError(Exception):
     """The service could not be installed, removed or queried, and what to do about it."""
 
 
+# Set by plugins/fish-voice/scripts/fish-voice-daemon.sh on NixOS; see ServicePlan.
+_PORTAUDIO_DIR_ENV: Final = "_FISH_VOICE_PORTAUDIO_DIR"
+
+
 @dataclass(frozen=True, slots=True)
 class ServicePlan:
     """Where a service lives and what runs it.
@@ -57,11 +61,15 @@ class ServicePlan:
     command : tuple of str
         The program and arguments the service runs: the current interpreter, the daemon's
         module, ``serve`` and ``--env-file``.
+    library_path : str
+        PortAudio's folder for ``LD_LIBRARY_PATH``, which the plugin's wrapper finds through
+        nix-ld on NixOS and passes as ``_FISH_VOICE_PORTAUDIO_DIR``. Empty everywhere else.
     """
 
     kind: Kind
     path: Path | None
     command: tuple[str, ...]
+    library_path: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +147,8 @@ def plan(
         path = config.parent / "systemd" / "user" / UNIT_NAME
     elif kind == "launchd":
         path = home / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
-    return ServicePlan(kind, path, tuple(command))
+    # The unit runs Python directly, not the wrapper, so it must carry the folder itself.
+    return ServicePlan(kind, path, tuple(command), env.get(_PORTAUDIO_DIR_ENV, ""))
 
 
 def _systemd_word(word: str) -> str:
@@ -170,13 +179,19 @@ def render(service: ServicePlan, env: Mapping[str, str] | None = None) -> str:
         break or another control character, which would end the unit's line (and could add
         lines of its own) or is not allowed in a plist.
     """
-    if any(ord(c) < 0x20 or c == "\x7f" for word in service.command for c in word):
+    words = (*service.command, service.library_path)
+    if any(ord(c) < 0x20 or c == "\x7f" for word in words for c in word):
         raise ServiceError(
             "a path in the service command has a line break or control character: "
             "move the interpreter or the env file to a plain path"
         )
     if service.kind == "systemd":
         exec_start = " ".join(_systemd_word(word) for word in service.command)
+        library = (
+            f"Environment={_systemd_word('LD_LIBRARY_PATH=' + service.library_path)}\n"
+            if service.library_path
+            else ""
+        )
         return (
             "[Unit]\n"
             "Description=Fish Voice daemon: one microphone and speaker for Claude Code sessions\n"
@@ -185,6 +200,7 @@ def render(service: ServicePlan, env: Mapping[str, str] | None = None) -> str:
             "\n"
             "[Service]\n"
             "Type=simple\n"
+            f"{library}"
             f"ExecStart={exec_start}\n"
             "Restart=on-failure\n"
             "RestartSec=3\n"

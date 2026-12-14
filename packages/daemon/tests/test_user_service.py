@@ -107,6 +107,22 @@ def test_the_unit_runs_serve_and_restarts_on_failure(home: dict[str, str]) -> No
 
 
 @posix_only
+def test_the_unit_carries_the_portaudio_folder_the_nixos_wrapper_found(
+    home: dict[str, str],
+) -> None:
+    env = {**home, "_FISH_VOICE_PORTAUDIO_DIR": "/nix/store/abc-portaudio/lib"}
+    text = user_service.render(user_service.plan(env, platform="linux"))
+    assert "Environment=LD_LIBRARY_PATH=/nix/store/abc-portaudio/lib\n" in text
+    assert text.index("Environment=") < text.index("ExecStart=")
+
+
+@posix_only
+def test_off_nixos_the_unit_sets_no_library_path(home: dict[str, str]) -> None:
+    text = user_service.render(user_service.plan(home, platform="linux"))
+    assert "Environment=" not in text
+
+
+@posix_only
 def test_a_path_with_spaces_or_percent_is_quoted_for_systemd(home: dict[str, str]) -> None:
     service = user_service.plan(home, env_file=Path("/my keys/100%/d$.env"), platform="linux")
     text = user_service.render(service)
