@@ -6,8 +6,8 @@ was the end (`shadow.pause done=`). This reads the `.jsonl` logs and prints one 
 judge:
 
 - pauses it answered, how many were real ends, its errors and its median answer time;
-- the lowest threshold at which it would have cut the user off on at most `--max-cut`
-  (2%) of the pauses that were not the end, how many real ends it would have caught there,
+- the loosest threshold (tried from 0 up) at which it would have cut the user off on at
+  most `--max-cut` (2%) of the pauses that were not the end, how many real ends it would have caught there,
   and the median time those turns would have ended sooner: the turn's real end, less the
   pause and the judge's answer time.
 
@@ -42,7 +42,7 @@ HEADER = (
     "sooner p50",
 )
 # The thresholds tried, from loose to strict.
-THRESHOLDS = (*tuple(round(0.5 + step / 100, 2) for step in range(50)), 0.995, 1.0)
+THRESHOLDS = (*tuple(round(step / 100, 2) for step in range(100)), 0.995, 1.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +50,7 @@ class Answer:
     """One judge's answer at one pause."""
 
     judge: str
-    pause: str
+    pause: tuple[str, str]
     p_done: float
     judge_ms: float
     silence_ms: float
@@ -64,7 +64,9 @@ class Outcome:
     voice_to_end_ms: float
 
 
-def read_logs(paths: Iterable[Path]) -> tuple[list[Answer], dict[str, Outcome], dict[str, int]]:
+def read_logs(
+    paths: Iterable[Path],
+) -> tuple[list[Answer], dict[tuple[str, str], Outcome], dict[str, int]]:
     """Read the shadow lines of every log.
 
     Parameters
@@ -75,10 +77,11 @@ def read_logs(paths: Iterable[Path]) -> tuple[list[Answer], dict[str, Outcome], 
     Returns
     -------
     tuple
-        The answers, each pause's outcome by its id, and each judge's error count.
+        The answers, each pause's outcome by its run's session and its id (pause ids are
+        only unique within a run), and each judge's error count.
     """
     answers: list[Answer] = []
-    outcomes: dict[str, Outcome] = {}
+    outcomes: dict[tuple[str, str], Outcome] = {}
     errors: dict[str, int] = defaultdict(int)
     for path in paths:
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -91,7 +94,8 @@ def read_logs(paths: Iterable[Path]) -> tuple[list[Answer], dict[str, Outcome], 
             entry = cast("dict[str, Any]", record)
             raw = entry.get("fields")
             fields = cast("dict[str, Any]", raw) if isinstance(raw, dict) else {}
-            pause, judge = str(fields.get("pause", "")), str(fields.get("judge", ""))
+            pause = (str(entry.get("session", "")), str(fields.get("pause", "")))
+            judge = str(fields.get("judge", ""))
             match entry.get("event"):
                 case "shadow.judge" if "error" in fields:
                     errors[judge] += 1
@@ -119,7 +123,11 @@ def _seconds(values: Sequence[float]) -> str:
 
 
 def score(
-    judge: str, answers: Sequence[Answer], outcomes: dict[str, Outcome], max_cut: float, errors: int
+    judge: str,
+    answers: Sequence[Answer],
+    outcomes: dict[tuple[str, str], Outcome],
+    max_cut: float,
+    errors: int,
 ) -> list[str]:
     """Return one judge's row.
 
@@ -130,7 +138,7 @@ def score(
     answers : sequence of Answer
         Its answers. Those at pauses with no outcome (a turn that was stopped) are left out.
     outcomes : dict
-        Each pause's outcome by id.
+        Each pause's outcome by session and id.
     max_cut : float
         The largest share of not-the-end pauses it may call the end.
     errors : int
@@ -151,6 +159,8 @@ def score(
         str(errors),
         _seconds([a.judge_ms for a, _ in scored]),
     ]
+    if not scored:
+        return [*row, "-", "-", "-", "-"]
     for threshold in THRESHOLDS:
         cuts = sum(a.p_done >= threshold for a in not_ends)
         if not_ends and cuts / len(not_ends) > max_cut:
@@ -185,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        0, or 2 when no log or no shadow answer was found.
+        0, or 2 when no shadow answer or judge error was found.
     """
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("logs", nargs="*", type=Path, help="default: logs/*.jsonl")
@@ -195,7 +205,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     paths = args.logs or sorted((ROOT / "logs").glob("*.jsonl"))
     answers, outcomes, errors = read_logs(paths)
-    if not answers:
+    if not answers and not errors:
         print(
             "No shadow answers found. Set FISH_VOICE_LOG_DIR and FISH_VOICE_SHADOW_JUDGES "
             "and run a session.",
@@ -206,8 +216,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for answer in answers:
         by_judge[answer.judge].append(answer)
     rows = [
-        score(judge, group, outcomes, args.max_cut, errors.get(judge, 0))
-        for judge, group in sorted(by_judge.items())
+        score(judge, by_judge.get(judge, []), outcomes, args.max_cut, errors.get(judge, 0))
+        for judge in sorted(by_judge.keys() | errors.keys())
     ]
     print(table(rows))
     return 0

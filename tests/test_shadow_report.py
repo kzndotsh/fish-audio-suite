@@ -68,3 +68,34 @@ def test_the_command_prints_a_row_per_judge_and_fails_with_no_answers(
     assert "| jev |" in out
     assert "| words |" in out
     assert main([str(_log(tmp_path / "b.jsonl"))]) == 2
+
+
+def test_pauses_are_matched_within_their_own_run(tmp_path: Path) -> None:
+    first = _log(
+        tmp_path / "a.jsonl",
+        {**_judge("t1.1", "jev", 0.9), "session": "run1"},
+        {**_pause("t1.1", done=True, to_end=900), "session": "run1"},
+    )
+    second = _log(
+        tmp_path / "b.jsonl",
+        {**_judge("t1.1", "jev", 0.9), "session": "run2"},
+        {**_pause("t1.1", done=False, to_end=2000), "session": "run2"},
+    )
+    answers, outcomes, _errors = read_logs([first, second])
+    # The same pause id in two runs is two pauses: one real end and one not.
+    assert score("jev", answers, outcomes, 0.0, 0)[1:3] == ["2", "1"]
+
+
+def test_a_judge_with_no_scored_pause_shows_dashes() -> None:
+    assert score("clef", [], {}, 0.02, 0)[1:] == ["0", "0", "0", "-", "-", "-", "-", "-"]
+
+
+def test_a_judge_that_only_failed_still_gets_a_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    error: dict[str, object] = {
+        "event": "shadow.judge",
+        "fields": {"pause": "t1.1", "judge": "d1.2", "error": "X"},
+    }
+    assert main([str(_log(tmp_path / "a.jsonl", error))]) == 0
+    assert "| d1.2 | 0 | 0 | 1 |" in capsys.readouterr().out
