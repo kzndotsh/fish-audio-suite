@@ -617,6 +617,28 @@ def test_taking_the_turn_outweighs_an_acknowledgement_and_old_verdicts_do_not_co
     assert asyncio.run(run()) == ("turn", None)
 
 
+def test_a_reply_judge_gives_fishs_latest_recent_draft_of_speech_over_the_reply() -> None:
+    fish = _Fish()
+    now = [0.0]
+
+    async def run() -> tuple[str, str, str]:
+        session = _session(fish, list, clock=lambda: now[0])
+        judge = session.judge()
+        before = judge.words(1.0)
+        await judge.start()
+        fish.last.feed("draft", turn_index=1, text="Wait")
+        fish.last.feed("draft", turn_index=1, text="Wait, stop")
+        await _settle()
+        latest = judge.words(1.0)
+        now[0] = 5.0
+        stale = judge.words(1.0)
+        await judge.finish()
+        await session.close()
+        return before, latest, stale
+
+    assert asyncio.run(run()) == ("", "Wait, stop", "")
+
+
 def test_a_judge_that_cannot_reach_fish_leaves_the_gate_to_stop_the_reply() -> None:
     async def refuse(url: str, *, key: str) -> _LiveSocket:
         del url, key

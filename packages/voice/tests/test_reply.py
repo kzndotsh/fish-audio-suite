@@ -886,6 +886,10 @@ class _RecordingJudge:
         del within_s
         return None
 
+    def words(self, within_s: float) -> str:
+        del within_s
+        return ""
+
     async def finish(self) -> None:
         self.log.append("finish")
 

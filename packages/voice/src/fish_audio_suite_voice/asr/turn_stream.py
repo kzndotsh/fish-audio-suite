@@ -252,6 +252,15 @@ class BargeJudge(Protocol):
         """
         ...
 
+    def words(self, within_s: float) -> str:
+        """Return the words heard over the reply in the last ``within_s`` seconds.
+
+        The recogniser's latest draft of that speech, or ``""``. A recogniser can hear words
+        and still give no verdict; the gate reads these when the verdict does not come.
+        Safe from any thread.
+        """
+        ...
+
     async def finish(self) -> None:
         """Say the reply is over. Safe to call when ``start`` failed or was cancelled."""
         ...

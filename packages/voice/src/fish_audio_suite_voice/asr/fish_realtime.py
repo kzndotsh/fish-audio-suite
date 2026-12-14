@@ -588,6 +588,8 @@ class FishRealtimeSession:
         # Where in the audio each of Fish's turns started, and ended, while a reply played.
         self._starts: list[tuple[int, float]] = []
         self._ends: dict[int, float] = {}
+        # When each of Fish's drafts of speech over the reply arrived, and its words.
+        self._drafts: list[tuple[float, str]] = []
         self._audio_bytes = 0  # audio sent on this connection, which Fish's times count from
 
     def turn(self) -> TurnStream:
@@ -762,6 +764,7 @@ class FishRealtimeSession:
             self._verdicts.clear()
             self._starts.clear()
             self._ends.clear()
+            self._drafts.clear()
         self._judging = True
         await self.send({"type": "agent_speaking", "speaking": True})
 
@@ -846,6 +849,26 @@ class FishRealtimeSession:
         if "turn" in recent:
             return "turn"
         return recent[-1] if recent else None
+
+    def drafted_words(self, within_s: float) -> str:
+        """Return Fish's latest draft of speech over the reply from the last ``within_s`` seconds.
+
+        Parameters
+        ----------
+        within_s : float
+            How far back a draft still counts, in seconds.
+
+        Returns
+        -------
+        str
+            The draft's words, or ``""`` when Fish sent none in that time. Safe from any
+            thread.
+        """
+        now = self._clock()
+        with self._verdict_lock:
+            recent = [said for at, said in self._drafts if now - at <= within_s]
+            self._drafts = [(at, said) for at, said in self._drafts if now - at <= within_s]
+        return recent[-1] if recent else ""
 
     async def end_turn(self, *, committed: bool) -> None:
         """End the open turn, keeping the connection only when Fish committed it.
@@ -937,6 +960,9 @@ class FishRealtimeSession:
                 dropped("backchannel")
             with self._verdict_lock:
                 self._verdicts.append((self._clock(), verdict, turn))
+        if self._judging and kind == "draft" and (said := str(message.get("text") or "").strip()):
+            with self._verdict_lock:
+                self._drafts.append((self._clock(), said))
         at_ms = message.get("audio_ms")
         started = self._judging and kind == "speech_start"
         if started and turn is not None and isinstance(at_ms, int | float):
@@ -1091,6 +1117,21 @@ class _ReplyJudge:
             sent = self._sent_before + max(0.0, speech_heard - first_sent)
             speech_from_ms = sent * 1000 / BYTES_PER_S
         return self._session.take_verdict(within_s, speech_from_ms)
+
+    def words(self, within_s: float) -> str:
+        """Return Fish's latest draft of the speech over the reply in the last ``within_s`` seconds.
+
+        Parameters
+        ----------
+        within_s : float
+            How far back a draft still counts, in seconds.
+
+        Returns
+        -------
+        str
+            Its words, or ``""``.
+        """
+        return self._session.drafted_words(within_s)
 
     async def finish(self) -> None:
         """Stop sending the mic and tell Fish the reply is over, without waiting on a stuck send.

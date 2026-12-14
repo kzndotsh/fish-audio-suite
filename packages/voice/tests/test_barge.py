@@ -619,11 +619,12 @@ def test_each_gate_asks_its_detector_about_a_frame_at_most_once(
 class _ScriptedJudge:
     """A judge that gives one verdict after it has heard a set number of frames."""
 
-    def __init__(self, verdict: str | None, *, after: int = 0) -> None:
+    def __init__(self, verdict: str | None, *, after: int = 0, words: str = "") -> None:
         self.heard: list[bytes] = []
         self.windows: list[float] = []
         self._verdict = verdict
         self._after = after
+        self._words = words
 
     async def start(self) -> None:
         return None
@@ -637,6 +638,10 @@ class _ScriptedJudge:
             return None
         verdict, self._verdict = self._verdict, None  # taken once
         return verdict
+
+    def words(self, within_s: float) -> str:
+        del within_s
+        return self._words
 
     async def finish(self) -> None:
         return None
@@ -758,6 +763,23 @@ def test_with_a_judge_that_says_nothing_the_reply_goes_on(
     # After each wait the gate watched again: 40 frames hold three trips of 3 frames, each
     # asking Fish on the frame that tripped it and on the 10 of its wait.
     assert len(judge.windows) == 3 * 11
+
+
+@pytest.mark.parametrize(
+    ("drafted", "stops"),
+    [("Wait, hold on.", True), ("Mm-hmm, yeah.", False), ("Stop.", False)],
+)
+def test_a_wait_with_no_verdict_stops_the_reply_when_fish_drafted_two_words(
+    monkeypatch: pytest.MonkeyPatch, drafted: str, *, stops: bool
+) -> None:
+    frames = [level_frame(500)] * 20
+    judge = _ScriptedJudge(None, words=drafted)
+    gate, cancel = _judged_gate(monkeypatch, frames, judge, judge_wait_s=0.3)
+    gate.watch(cancel)
+    assert cancel.is_set() is stops
+    if stops:  # at the end of the first wait, with the speech that tripped the gate
+        assert gate.resume_at == 13
+        assert gate.captured == b"".join(frames[:13])
 
 
 def test_after_a_wait_with_no_word_the_user_taking_the_turn_still_stops_the_reply(
