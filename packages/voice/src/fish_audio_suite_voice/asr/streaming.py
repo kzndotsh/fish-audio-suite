@@ -530,7 +530,8 @@ async def stream_turn(
     Returns
     -------
     Transcript or NoTurn or StreamFallback
-        The turn, or why there is none: ``stopped`` (quit or ``stop`` was set), ``noise``
+        The turn, or why there is none: ``stopped`` (quit or ``stop`` was set, or no speech
+        started within ``give_up_frames``), ``noise``
         (nothing recognisable was said), ``again`` (the connection failed mid-turn, so listen
         again), ``fatal`` (the key is missing, wrong or unpaid, or PortAudio is missing) or a
         ``StreamFallback`` (the recogniser could not be reached, so the batch one takes over

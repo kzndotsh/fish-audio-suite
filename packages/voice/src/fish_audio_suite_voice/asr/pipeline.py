@@ -139,9 +139,9 @@ async def hear_line(
     # The Fish ASR path has its own end-of-turn check; this one is for the streaming path.
     if isinstance(outcome, Transcript) and not batch:
         outcome, more = await _hold_open(ctx, outcome, stopper, wrap_up)
+        ended = time.monotonic()  # a hold, joined or not, decided the turn later
         if more:
             only_unread = False
-            ended = time.monotonic()
     line = heard_line(
         outcome,
         Circumstances(
@@ -349,6 +349,12 @@ async def _hold_open(
         more = await _hear_streaming(
             ctx, None, stop, wrap_up, before=heard, give_up_frames=max(1, hold_ms // FRAME_MS)
         )
+        if isinstance(more, StreamFallback):
+            # The connection failed once the rest had started: the batch recogniser hears
+            # it from the speech captured so far, as on a fresh listen.
+            more, _ended = await _hear_batch(
+                ctx, more, stop if wrap_up is None else any_of(stop, wrap_up)
+            )
         # Words Fish committed while no listen was open came between the two.
         between, between_tone = split_sound_tags(_take_unread(ctx))
         if not isinstance(more, Transcript) or is_asr_hallucination(more.text):
