@@ -211,3 +211,18 @@ uv run python scripts/turn_report.py    # logs/*.jsonl in the repo root
 ```bash
 uv run python scripts/turn_report.py logs/fish-voice-2026120*.jsonl --sessions
 ```
+
+## shadow_report.py
+
+Scores the shadow end-of-turn judges (`FISH_VOICE_SHADOW_JUDGES`) against how turns really
+ended. It reads the `shadow.judge` and `shadow.pause` lines of the `.jsonl` logs and prints one
+row per judge: the pauses it answered, how many were the real end, its errors and median answer
+time, then the loosest threshold at which it would have cut you off on at most 2% of the pauses
+that were not the end (`--max-cut`), how many real ends it caught there, and the median time
+those turns would have ended sooner. A judge that never gets under the limit shows `-`.
+
+It reads files only. With no paths it reads `logs/*.jsonl` under the repository root.
+
+```bash
+uv run python scripts/shadow_report.py logs/fish-voice-*.jsonl --max-cut 0.05
+```
