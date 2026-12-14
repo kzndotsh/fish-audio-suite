@@ -93,6 +93,42 @@ def test_a_source_checkout_runs_through_uv_instead(tmp_path: Path) -> None:
 
 
 @posix
+def test_on_nixos_the_wrapper_points_at_portaudio_only(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    (folder / "uvx").write_text(f'#!/bin/sh\necho "$LD_LIBRARY_PATH" >> {shlex.quote(str(log))}\n')
+    readlink = shutil.which("readlink")
+    assert readlink is not None
+    (folder / "readlink").symlink_to(readlink)
+    store = tmp_path / "store" / "portaudio" / "lib"
+    store.mkdir(parents=True)
+    (store / "libportaudio.so.2").write_text("")
+    nix_ld = tmp_path / "nix-ld"
+    nix_ld.mkdir()
+    (nix_ld / "libportaudio.so.2").symlink_to(store / "libportaudio.so.2")
+    (nix_ld / "libunrelated.so").write_text("")
+    done = _run(
+        f"sh {shlex.quote(str(WRAPPER))} doctor",
+        folder,
+        NIX_LD_LIBRARY_PATH=f"/nowhere:{nix_ld}",
+        LD_LIBRARY_PATH="/kept",
+    )
+    assert done.returncode == 0
+    # PortAudio's own folder, never nix-ld's, which would hand Nix binaries foreign libraries.
+    assert log.read_text().strip() == f"{store.resolve()}:/kept"
+
+
+@posix
+def test_off_nixos_the_wrapper_leaves_the_library_path_alone(tmp_path: Path) -> None:
+    folder, log = _bin(tmp_path, "uvx")
+    (folder / "uvx").write_text(
+        f'#!/bin/sh\necho "[${{LD_LIBRARY_PATH:-}}]" >> {shlex.quote(str(log))}\n'
+    )
+    done = _run(f"sh {shlex.quote(str(WRAPPER))} doctor", folder)
+    assert done.returncode == 0
+    assert log.read_text().strip() == "[]"
+
+
+@posix
 def test_the_mcp_server_runs_the_pinned_release_through_uvx(tmp_path: Path) -> None:
     folder, log = _bin(tmp_path, "uvx")
     done = _run(f"sh {shlex.quote(str(MCP))}", folder)
