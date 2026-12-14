@@ -197,18 +197,81 @@ def test_each_pause_is_judged_once_and_scored_when_the_turn_ends(
     assert "ended_by=fish" in scored[1]
 
 
-def test_a_turn_that_did_not_end_by_fish_or_the_silence_limit_scores_nothing(
+@pytest.mark.parametrize(("ended_by", "scored"), [("local", True), ("", False)])
+def test_only_a_turn_ended_by_fish_or_the_silence_limit_is_scored(
+    monkeypatch: pytest.MonkeyPatch, ended_by: str, *, scored: bool
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+    turn = ShadowJudges([], pause_ms=250, clock=lambda: 2.0).turn("")
+    turn.pauses.append(shadow_judge._Pause(1, 1.0, "hi"))  # pyright: ignore[reportPrivateUsage]
+    turn.finish(ended_by, 1.0)
+    if scored:
+        assert len(lines) == 1
+        assert "done=True" in lines[0]
+        assert "ended_by=local" in lines[0]
+    else:
+        assert lines == []
+
+
+def test_no_pause_is_judged_while_captured_frames_wait_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shadow_judge, "_POLL_S", 0.001)
+    asked: list[str] = []
+
+    class Judge:
+        name = "fake"
+
+        async def __call__(self, reply: str, words: str, /) -> float:
+            asked.append(words)
+            return 0.5
+
+    judges = ShadowJudges([Judge()], pause_ms=250, clock=lambda: 101.0)
+    behind = [True]
+
+    async def run() -> None:
+        turn = judges.turn("")
+        watch = asyncio.create_task(turn.watch(lambda: "so", lambda: 100.0, lambda: not behind[0]))
+        await asyncio.sleep(0.02)
+        assert asked == []  # a second of silence, but the frames behind it are unread
+        behind[0] = False
+        await asyncio.sleep(0.02)
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+        await judges.aclose()
+
+    asyncio.run(run())
+    assert asked == ["so"]
+
+
+def test_a_judge_slower_than_the_limit_is_logged_as_timed_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lines: list[str] = []
-    monkeypatch.setattr(shadow_judge, "debug", lambda text, *a: lines.append(text))
-    turn = ShadowJudges([], pause_ms=250).turn("")
-    turn.pauses.append(shadow_judge._Pause(1, 1.0, "hi"))  # pyright: ignore[reportPrivateUsage]
-    turn.finish("", 1.0)
-    assert lines == []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+    monkeypatch.setattr(shadow_judge, "_JUDGE_TIMEOUT_S", 0.01)
+
+    class Slow:
+        name = "slow"
+
+        async def __call__(self, reply: str, words: str, /) -> float:
+            await asyncio.sleep(1)
+            return 1.0
+
+    judges = ShadowJudges([Slow()], pause_ms=250)
+    turn = judges.turn("")
+    pause = shadow_judge._Pause(1, 1.0, "Done.")  # pyright: ignore[reportPrivateUsage]
+
+    async def run() -> None:
+        judges.ask(turn._ask(Slow(), pause, 0.25))  # pyright: ignore[reportPrivateUsage]
+        await judges.aclose()
+
+    asyncio.run(run())
+    assert any("judge=slow error=TimeoutError" in line for line in lines)
 
 
-def test_a_failed_or_slow_judge_is_logged_and_the_others_still_answer(
+def test_a_failed_judge_is_logged_and_the_others_still_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lines: list[str] = []

@@ -565,7 +565,9 @@ async def stream_turn(
             return quiet
         if (failed := await _connect(stream, capture, carried)) is not None:
             return failed
-        async with watching(shadow, lambda: turn.text, lambda: turn.last_voice):
+        async with watching(
+            shadow, lambda: turn.text, lambda: turn.last_voice, capture.frames.empty
+        ):
             local_end = await _stream_until_decided(stream, capture, turn, tasks, wrap_up)
         if shadow is not None:
             ended_by = "local" if local_end else "fish" if turn.ended and turn.text else ""
