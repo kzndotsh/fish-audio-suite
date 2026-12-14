@@ -30,7 +30,14 @@ from fish_audio_suite_voice.config.env import (
     read_word,
 )
 from fish_audio_suite_voice.config.playback_kind import DEFAULT_PLAYBACK, playback_key
-from fish_audio_suite_voice.config.tune import AecTune, BargeTune, ListenTune, SttTune, TurnTune
+from fish_audio_suite_voice.config.tune import (
+    AecTune,
+    BargeTune,
+    ListenTune,
+    ShadowTune,
+    SttTune,
+    TurnTune,
+)
 from fish_audio_suite_voice.llm.prompt import default_system_prompt
 from fish_audio_suite_voice.llm.tune import LLM_BASE_ENV, LlmTune
 from fish_audio_suite_voice.logutil.debug import warn
@@ -118,6 +125,9 @@ class VoiceCliConfig:
         Which speech recognition hears the user.
     turn : TurnTune
         The end-of-turn check on the Fish path. Off by default.
+    shadow : ShadowTune
+        The shadow end-of-turn trial on the streaming path: judges whose answers are only
+        logged. Off by default.
     prompt : str
         The system prompt.
     hear_tone : bool
@@ -185,6 +195,7 @@ class VoiceCliConfig:
     aec: AecTune = field(default_factory=AecTune)
     stt: SttTune = field(default_factory=SttTune)
     turn: TurnTune = field(default_factory=TurnTune)
+    shadow: ShadowTune = field(default_factory=ShadowTune)
     hear_tone: bool = False
     show_cues: bool = False
     history_turns: int = DEFAULT_HISTORY_TURNS
@@ -383,6 +394,7 @@ def load_config() -> VoiceCliConfig:
         aec=AecTune.from_env(),
         stt=stt,
         turn=TurnTune.from_env(),
+        shadow=ShadowTune.from_env(),
         hear_tone=read_flag("FISH_VOICE_HEAR_TONE", default=False),
         show_cues=read_flag("FISH_VOICE_SHOW_CUES", default=False),
         history_turns=_HISTORY_TURNS.read(),

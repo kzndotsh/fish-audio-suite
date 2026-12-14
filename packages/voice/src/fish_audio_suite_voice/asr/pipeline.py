@@ -267,7 +267,14 @@ async def _hear_streaming(
         on_resumed=functools.partial(drop_speculation, ctx.chat) if eager else None,
         held=ctx.turn_input.typing,
         make_stream=(lambda _url, _key: shared.turn()) if shared is not None else None,
+        shadow=ctx.shadow.turn(_last_reply(ctx.chat.history)) if ctx.shadow is not None else None,
     )
+
+
+def _last_reply(conversation: Conversation) -> str:
+    """Return the words of the bot's last reply the user heard, or "" when there is none."""
+    said = [line.text for line in spoken_lines(conversation) if line.role == "assistant"]
+    return said[-1] if said else ""
 
 
 async def _hear_batch(

@@ -33,6 +33,7 @@ from fish_audio_suite_voice.asr.result import (
     StreamFallback,
     Transcript,
 )
+from fish_audio_suite_voice.asr.shadow_judge import ShadowTurn, watching
 from fish_audio_suite_voice.asr.turn_stream import (
     EagerTurnEnd,
     RecogniserSettings,
@@ -480,6 +481,7 @@ async def stream_turn(
     on_eager: Callable[[str, tuple[str, ...]], None] | None = None,
     on_resumed: Callable[[], None] | None = None,
     held: Callable[[], bool] = never,
+    shadow: ShadowTurn | None = None,
 ) -> Transcript | NoTurn | StreamFallback:
     """Read one turn from the mic, stream it to the recogniser, and return what it heard.
 
@@ -514,6 +516,9 @@ async def stream_turn(
     held : Callable, optional
         Says whether speech must not start yet, such as while the user is typing. Nothing
         is connected for a turn the gate never opened. Never held when omitted.
+    shadow : ShadowTurn or None, optional
+        The shadow end-of-turn trial's watch on this turn: its judges are asked at each
+        pause and their answers only logged. None runs no trial.
 
     Returns
     -------
@@ -560,7 +565,11 @@ async def stream_turn(
             return quiet
         if (failed := await _connect(stream, capture, carried)) is not None:
             return failed
-        local_end = await _stream_until_decided(stream, capture, turn, tasks, wrap_up)
+        async with watching(shadow, lambda: turn.text, lambda: turn.last_voice):
+            local_end = await _stream_until_decided(stream, capture, turn, tasks, wrap_up)
+        if shadow is not None:
+            ended_by = "local" if local_end else "fish" if turn.ended and turn.text else ""
+            shadow.finish(ended_by, turn.last_voice)
         capture.decided()
         reader_done = tasks[0].done()
         return _outcome(turn, local_end=local_end, reader_done=reader_done)

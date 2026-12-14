@@ -13,6 +13,7 @@ from typing import assert_never
 
 from fish_audio_suite_voice.asr.outcome import HeardLine
 from fish_audio_suite_voice.asr.pipeline import hear_line, open_shared_turns
+from fish_audio_suite_voice.asr.shadow_judge import open_shadow_judges
 from fish_audio_suite_voice.asr.transcribe import asr_client
 from fish_audio_suite_voice.capture.listen import cooldown_report
 from fish_audio_suite_voice.capture.mic import SessionMic
@@ -312,6 +313,21 @@ def _room_tone_line(ctx: DuplexContext) -> SpeakerLine | None:
     )
 
 
+def _open_shared_hearing(ctx: DuplexContext, stack: AsyncExitStack) -> DuplexContext:
+    """Open what hearing keeps for the session: the recogniser's connection and the shadow judges.
+
+    Each is closed when ``stack`` unwinds.
+    """
+    if (stt_turns := open_shared_turns(ctx)) is not None:
+        stack.push_async_callback(stt_turns.close)
+        ctx = replace(ctx, stt_turns=stt_turns)
+    config = ctx.config
+    if (shadow := open_shadow_judges(config.shadow, config.stt.provider)) is not None:
+        stack.push_async_callback(shadow.aclose)
+        ctx = replace(ctx, shadow=shadow)
+    return ctx
+
+
 async def _session(
     c: VoiceCliConfig,
     tts: FishSpeaker,
@@ -342,9 +358,7 @@ async def _session(
             resumed=resumed,
         )
         _session_opened(c, aec_loaded=ctx.turn_input.mic.aec.available())
-        if (stt_turns := open_shared_turns(ctx)) is not None:
-            stack.push_async_callback(stt_turns.close)
-            ctx = replace(ctx, stt_turns=stt_turns)
+        ctx = _open_shared_hearing(ctx, stack)
         try:
             line = _room_tone_line(ctx)
         except (OSError, EOFError, ValueError, wave.Error) as exc:
