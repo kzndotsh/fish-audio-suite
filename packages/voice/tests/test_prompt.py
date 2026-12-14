@@ -123,3 +123,8 @@ def test_the_directed_prompt_forbids_a_default_opening_direction() -> None:
 def test_the_directed_prompt_asks_for_a_shift_partway_through() -> None:
     # Live replies carried one direction at the start and none after.
     assert "shifts at least once partway through" in DIRECTED_SYSTEM_PROMPT
+
+
+def test_the_listed_prompt_asks_for_a_cue_on_every_sentence_not_just_the_first() -> None:
+    # Live s3-pro replies carried one cue at the start and none after.
+    assert "not one at the start and none after" in DEFAULT_SYSTEM_PROMPT
