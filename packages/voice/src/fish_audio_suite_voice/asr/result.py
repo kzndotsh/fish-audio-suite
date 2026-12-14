@@ -138,7 +138,8 @@ class Transcript:
         inside ``asr_ms``. None when no clip's end silence was timed, as for words heard
         over a reply or held from a failed stream.
     clips : int
-        How many clips the end-of-turn check joined into ``text``. 1 for a single clip or a
+        How many clips the end-of-turn check joined into ``text``, or how many streamed
+        turns a turn held open for the rest was heard in. 1 for a single clip or a
         streamed turn.
     """
 

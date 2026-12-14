@@ -14,7 +14,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Final
 
-from fish_audio_suite_kit import is_asr_hallucination, is_same_utterance, judge_turn, split_cues
+from fish_audio_suite_kit import (
+    elapsed_ms,
+    is_asr_hallucination,
+    is_same_utterance,
+    judge_turn,
+    split_cues,
+)
 from fish_audio_suite_voice.asr.backends import recogniser
 from fish_audio_suite_voice.asr.outcome import Circumstances, HeardLine, heard_line
 from fish_audio_suite_voice.asr.result import (
@@ -139,9 +145,11 @@ async def hear_line(
     # The Fish ASR path has its own end-of-turn check; this one is for the streaming path.
     if isinstance(outcome, Transcript) and not batch:
         outcome, more = await _hold_open(ctx, outcome, stopper, wrap_up)
-        ended = time.monotonic()  # a hold, joined or not, decided the turn later
         if more:
+            # The speech ended later. A silent hold keeps the end it had, so a quick copy
+            # of the last line is still caught as one.
             only_unread = False
+            ended = time.monotonic()
     line = heard_line(
         outcome,
         Circumstances(
@@ -363,8 +371,12 @@ async def _hold_open(
                     heard,
                     text=_joined(heard.text, between),
                     tone=join_tones(heard.tone, between_tone),
+                    clips=heard.clips + 1,
                 )
                 joined = True
+            elif heard.started:
+                # The wait for the rest is part of the wait for the end of the turn.
+                heard = replace(heard, asr_ms=elapsed_ms(heard.started))
             debug("stt.hold nothing more came, the turn is {!r}", heard.text[-60:])
             break
         rest = _joined(between, more.text)
@@ -373,6 +385,7 @@ async def _hold_open(
             more,
             text=_joined(heard.text, rest),
             tone=join_tones(heard.tone, between_tone, more.tone),
+            clips=heard.clips + more.clips,
         )
         joined = True
     return heard, joined
