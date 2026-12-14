@@ -767,7 +767,7 @@ def test_with_a_judge_that_says_nothing_the_reply_goes_on(
 
 @pytest.mark.parametrize(
     ("drafted", "stops"),
-    [("Wait, hold on.", True), ("Mm-hmm, yeah.", False), ("Stop.", False)],
+    [("Hold on.", True), ("Mm-hmm, yeah.", False), ("Stop.", False)],
 )
 def test_a_wait_with_no_verdict_stops_the_reply_when_fish_drafted_two_words(
     monkeypatch: pytest.MonkeyPatch, drafted: str, *, stops: bool
