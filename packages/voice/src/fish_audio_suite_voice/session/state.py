@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 
 from fish_audio_suite_voice.asr.result import BargeIn
+from fish_audio_suite_voice.asr.shadow_judge import ShadowJudges
 from fish_audio_suite_voice.asr.turn_stream import SharedTurns
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.mic import Mic
@@ -217,6 +218,8 @@ class DuplexContext:
     speaker_line : SpeakerLine or None
         The speaker output kept open for the session with room tone under it, when room tone
         is on. None opens an output for each reply.
+    shadow : ShadowJudges or None
+        The shadow end-of-turn trial's judges, when ``FISH_VOICE_SHADOW_JUDGES`` lists any.
     """
 
     config: VoiceCliConfig
@@ -228,6 +231,7 @@ class DuplexContext:
     sink_latency: SinkLatency
     stt_turns: SharedTurns | None = None
     speaker_line: SpeakerLine | None = None
+    shadow: ShadowJudges | None = None
 
 
 def chat_file(

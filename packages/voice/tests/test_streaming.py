@@ -20,6 +20,7 @@ from voice_fakes import ScriptedMic, install_detector, level_frame
 
 from fish_audio_suite_voice.asr import streaming
 from fish_audio_suite_voice.asr.result import BargeIn, NoTurn, StreamFallback, Transcript
+from fish_audio_suite_voice.asr.shadow_judge import ShadowJudges, ShadowTurn
 from fish_audio_suite_voice.asr.streaming import stream_turn
 from fish_audio_suite_voice.asr.turn_stream import (
     EagerTurnEnd,
@@ -879,3 +880,30 @@ def test_a_turn_the_recogniser_heard_start_but_never_words_is_still_noise(
     monkeypatch.setattr(streaming, "_NO_WORDS_S", 0.05)
     monkeypatch.setattr(streaming, "_FORCE_WAIT_S", 5.0)  # it must not come to this
     assert _run(_LateWords(None), _mic(3)) == NoTurn("noise")
+
+
+class _RecordedShadow(ShadowTurn):
+    def __init__(self) -> None:
+        super().__init__(ShadowJudges([], pause_ms=250), "")
+        self.ended: list[str] = []
+
+    def finish(self, ended_by: str, last_voice: float) -> None:
+        self.ended.append(ended_by)
+
+
+def test_the_shadow_trial_is_told_who_ended_the_turn_and_changes_nothing() -> None:
+    by_fish = _RecordedShadow()
+    script = {CHUNK: [TurnStarted("hi")], CHUNK * 2: [TurnEnded("hi there", 0.8, "model")]}
+    fake = _FakeStream(lambda total: script.get(total, []))
+    result = _run(fake, _mic(9), shadow=by_fish)
+    assert isinstance(result, Transcript)
+    assert result.text == "hi there"
+    assert by_fish.ended == ["fish"]
+    by_silence = _RecordedShadow()
+    fake = _FakeStream(
+        lambda total: [TurnUpdate("what time is it")] if total >= CHUNK else [],
+        on_force=[TurnEnded("what time is it", 0.5, "manual")],
+    )
+    result = _run(fake, _mic(4, local_end=True), shadow=by_silence)
+    assert isinstance(result, Transcript)
+    assert by_silence.ended == ["local"]

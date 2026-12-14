@@ -1,0 +1,237 @@
+"""The shadow end-of-turn trial: judges asked at each pause, answers only logged."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from fish_audio_suite_voice.asr import shadow_judge
+from fish_audio_suite_voice.asr.shadow_judge import (
+    DONE_QUESTION,
+    ShadowJudges,
+    decision_probability,
+    open_shadow_judges,
+)
+from fish_audio_suite_voice.config.tune import DEFAULT_SHADOW_PAUSE_MS, ShadowJudgeName, ShadowTune
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"answers": {"done": {"noul": 1.2}}},
+        {"answers": {"done": {"noul": True}}},
+        {"answers": {"other": {"noul": 0.5}}},
+        {"result": None},
+        [],
+    ],
+)
+def test_an_answer_without_a_usable_probability_is_refused(body: object) -> None:
+    with pytest.raises(ValueError, match="no probability"):
+        decision_probability(body)
+
+
+def test_the_judges_setting_keeps_known_names_once_and_drops_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FISH_VOICE_SHADOW_JUDGES", " Jev, words, nope, jev ,D1.2")
+    monkeypatch.delenv("FISH_VOICE_SHADOW_PAUSE_MS", raising=False)
+    tune = ShadowTune.from_env()
+    assert tune.judges == ("jev", "words", "d1.2")
+    assert tune.pause_ms == DEFAULT_SHADOW_PAUSE_MS
+
+
+def test_a_tune_built_in_code_is_held_to_the_same_limits() -> None:
+    with pytest.raises(ValueError, match="pause_ms"):
+        ShadowTune(pause_ms=50)
+    with pytest.raises(ValueError, match="judges"):
+        ShadowTune(judges=("oracle",))  # type: ignore[arg-type]
+
+
+def test_the_trial_is_off_without_judges_off_the_streaming_path_and_skips_a_judge_with_no_key() -> (
+    None
+):
+    assert open_shadow_judges(ShadowTune(), "fish-realtime") is None
+    assert open_shadow_judges(ShadowTune(judges=("words",)), "fish") is None
+    assert open_shadow_judges(ShadowTune(judges=("jev",)), "fish-realtime") is None
+
+    async def names() -> list[str]:
+        judges = open_shadow_judges(ShadowTune(judges=("words", "clef")), "fish-realtime")
+        assert judges is not None
+        await judges.aclose()
+        return [judge.name for judge in judges.judges]
+
+    assert asyncio.run(names()) == ["words"]  # clef needs the account and the token
+
+
+@pytest.mark.parametrize(
+    ("name", "tune", "url", "model", "key"),
+    [
+        (
+            "jev",
+            ShadowTune(judges=("jev",), openrouter_key="or-key"),
+            "https://openrouter.ai/api/v1/systemone",
+            "typesafe/jev",
+            "or-key",
+        ),
+        (
+            "clef",
+            ShadowTune(judges=("clef",), cloudflare_account="acct", cloudflare_token="cf-key"),
+            "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/cloudflare/clef-2",
+            "clef-2",
+            "cf-key",
+        ),
+        (
+            "d1.2",
+            ShadowTune(judges=("d1.2",), liquid_key="lq-key"),
+            "https://api.liquid.ai/decisions/v1/systemone",
+            "d1.2",
+            "lq-key",
+        ),
+    ],
+)
+def test_a_hosted_judge_asks_the_done_question_with_the_words_and_the_last_reply(
+    name: ShadowJudgeName, tune: ShadowTune, url: str, model: str, key: str
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        body: dict[str, Any] = {"answers": {"done": {"type": "noul", "noul": 0.9}}}
+        return httpx.Response(200, json={"result": body} if name == "clef" else body)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    judge = shadow_judge._judge(name, tune, client)  # pyright: ignore[reportPrivateUsage]
+    assert judge is not None
+
+    async def ask() -> float:
+        try:
+            return await judge("Want the long version?", "yes please")
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(ask()) == 0.9
+    (request,) = seen
+    assert str(request.url) == url
+    assert request.headers["authorization"] == f"Bearer {key}"
+    sent = json.loads(request.content)
+    assert sent["model"] == model
+    assert sent["state"] == {
+        "assistant_last_said": "Want the long version?",
+        "user_words_so_far": "yes please",
+    }
+    assert sent["questions"] == {"done": DONE_QUESTION}
+
+
+def _recorder(lines: list[str]) -> Callable[..., None]:
+    def record(text: str, *args: object) -> None:
+        lines.append(text.format(*args))
+
+    return record
+
+
+class _Said:
+    words = ""
+    voice = 0.0
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_each_pause_is_judged_once_and_scored_when_the_turn_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+    monkeypatch.setattr(shadow_judge, "_POLL_S", 0.001)
+    clock = _Clock()
+    asked: list[tuple[str, str]] = []
+
+    class Judge:
+        name = "fake"
+
+        async def __call__(self, reply: str, words: str, /) -> float:
+            asked.append((reply, words))
+            return 0.25 if words.endswith("and") else 0.75
+
+    judges = ShadowJudges([Judge()], pause_ms=250, clock=clock)
+    state = _Said()
+
+    async def run() -> None:
+        turn = judges.turn("Hello.")
+        watch = asyncio.create_task(turn.watch(lambda: state.words, lambda: state.voice))
+
+        async def step(words: str, voice: float, now: float) -> None:
+            state.words, state.voice = words, voice
+            clock.now = now
+            await asyncio.sleep(0.02)
+
+        await step("I went out and", 100.0, 100.1)  # quiet 0.1 s: not a pause yet
+        await step("I went out and", 100.0, 100.3)  # a pause
+        await step("I went out and", 100.0, 100.6)  # the same pause, not asked again
+        await step("I went out and then came home", 101.0, 101.3)  # a second pause
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+        clock.now = 101.9
+        turn.finish("fish", 101.0)
+        await judges.aclose()
+
+    asyncio.run(run())
+    assert asked == [("Hello.", "I went out and"), ("Hello.", "I went out and then came home")]
+    judged = [line for line in lines if line.startswith("shadow.judge")]
+    assert len(judged) == 2
+    assert "p_done=0.250" in judged[0]
+    assert "silence_ms=300" in judged[0]
+    scored = [line for line in lines if line.startswith("shadow.pause")]
+    assert [("done=False" in s, "done=True" in s) for s in scored] == [(True, False), (False, True)]
+    assert "voice_to_end_ms=900" in scored[1]
+    assert "ended_by=fish" in scored[1]
+
+
+def test_a_turn_that_did_not_end_by_fish_or_the_silence_limit_scores_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", lambda text, *a: lines.append(text))
+    turn = ShadowJudges([], pause_ms=250).turn("")
+    turn.pauses.append(shadow_judge._Pause(1, 1.0, "hi"))  # pyright: ignore[reportPrivateUsage]
+    turn.finish("", 1.0)
+    assert lines == []
+
+
+def test_a_failed_or_slow_judge_is_logged_and_the_others_still_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    tune = ShadowTune(judges=("words", "jev"), openrouter_key="k")
+    hosted = shadow_judge._judge("jev", tune, client)  # pyright: ignore[reportPrivateUsage]
+    words = shadow_judge._judge("words", tune, client)  # pyright: ignore[reportPrivateUsage]
+    assert hosted is not None
+    assert words is not None
+    judges = ShadowJudges([words, hosted], pause_ms=250, client=client)
+    turn = judges.turn("")
+    pause = shadow_judge._Pause(1, 1.0, "That's all.")  # pyright: ignore[reportPrivateUsage]
+
+    async def run() -> None:
+        for judge in judges.judges:
+            judges.ask(turn._ask(judge, pause, 0.25))  # pyright: ignore[reportPrivateUsage]
+        await judges.aclose()
+
+    asyncio.run(run())
+    assert any("judge=words p_done=1.000" in line for line in lines)
+    assert any("judge=jev error=HTTPStatusError" in line for line in lines)

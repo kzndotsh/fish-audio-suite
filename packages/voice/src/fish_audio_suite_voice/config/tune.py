@@ -9,7 +9,7 @@ environment themselves.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal, Self
 
 from fish_audio_suite_voice.config.env import (
@@ -51,6 +51,7 @@ __all__ = [
     "IMPULSE_PEAK_RATIO",
     "IMPULSE_START_EXTRA",
     "MAX_UTTERANCE_FRAMES",
+    "SHADOW_JUDGES",
     "STREAMING_STT_PROVIDERS",
     "STT_PROVIDERS",
     "STT_TERMS_MAX",
@@ -59,6 +60,8 @@ __all__ = [
     "BargeJudgeKind",
     "BargeTune",
     "ListenTune",
+    "ShadowJudgeName",
+    "ShadowTune",
     "SttProvider",
     "SttTune",
     "TurnTune",
@@ -89,6 +92,13 @@ _STT_IDLE_HI: Final = 3000
 # session whose settings break either.
 STT_TERMS_MAX: Final = 100
 STT_TERM_CHARS: Final = 32
+
+# The end-of-turn judges the shadow trial can ask, none by default: ``words`` is the local
+# check on the words (kit's ``judge_turn``), the rest are hosted decision models.
+ShadowJudgeName = Literal["words", "jev", "clef", "d1.2"]
+SHADOW_JUDGES: Final[tuple[ShadowJudgeName, ...]] = ("words", "jev", "clef", "d1.2")
+# The quiet after the user's last voiced audio before the judges are asked.
+DEFAULT_SHADOW_PAUSE_MS: Final = 250
 
 DEFAULT_VAD_AGGRESSIVENESS: Final = 1
 DEFAULT_VAD_ENGINE: Final = "webrtc"
@@ -206,6 +216,7 @@ _STT: Final[ChoiceSetting[SttProvider]] = ChoiceSetting(
     "FISH_VOICE_STT", DEFAULT_STT, STT_PROVIDERS
 )
 _STT_IDLE = IntSetting("FISH_VOICE_STT_IDLE", DEFAULT_STT_IDLE_S, lo=0, hi=_STT_IDLE_HI)
+_SHADOW_PAUSE = IntSetting("FISH_VOICE_SHADOW_PAUSE_MS", DEFAULT_SHADOW_PAUSE_MS, lo=100, hi=1000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -648,3 +659,86 @@ def _terms() -> tuple[str, ...]:
         warn(f"fish-voice: {name} has {len(terms)} terms, keeping the first {STT_TERMS_MAX}")
         del terms[STT_TERMS_MAX:]
     return tuple(terms)
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowTune:
+    """The shadow end-of-turn trial: judges asked on each pause, whose answers are only logged.
+
+    Attributes
+    ----------
+    judges : tuple of str
+        Which judges to ask, from ``SHADOW_JUDGES``. Empty (the default) turns the trial off.
+        It runs only with ``FISH_VOICE_STT=fish-realtime``, and never changes when a turn ends.
+    pause_ms : int
+        Quiet after the last voiced audio before the judges are asked, 100 to 1000.
+    openrouter_key : str
+        The OpenRouter key the ``jev`` judge is sent through.
+    cloudflare_account, cloudflare_token : str
+        The Cloudflare account id and API token for the ``clef`` judge.
+    liquid_key : str
+        The Liquid AI key for the ``d1.2`` judge.
+
+    Raises
+    ------
+    ValueError
+        When a judge is unknown or ``pause_ms`` is out of range.
+    """
+
+    judges: tuple[ShadowJudgeName, ...] = ()
+    pause_ms: int = DEFAULT_SHADOW_PAUSE_MS
+    openrouter_key: str = field(default="", repr=False)
+    cloudflare_account: str = ""
+    cloudflare_token: str = field(default="", repr=False)
+    liquid_key: str = field(default="", repr=False)
+
+    def __post_init__(self) -> None:
+        """Reject an unknown judge or a pause ``from_env`` would not give.
+
+        Raises
+        ------
+        ValueError
+            When a value is out of range.
+        """
+        _SHADOW_PAUSE.check("ShadowTune.pause_ms", self.pause_ms)
+        for judge in self.judges:
+            if judge not in SHADOW_JUDGES:
+                msg = f"ShadowTune.judges: {judge!r} is not one of {', '.join(SHADOW_JUDGES)}"
+                raise ValueError(msg)
+
+    @classmethod
+    def from_env(cls) -> Self:
+        """Build from ``FISH_VOICE_SHADOW_*`` and the judges' keys.
+
+        Returns
+        -------
+        ShadowTune
+            Validated tune. An unknown judge is dropped with a warning.
+        """
+        return cls(
+            judges=_shadow_judges(),
+            pause_ms=_SHADOW_PAUSE.read(),
+            openrouter_key=read_text("OPENROUTER_API_KEY"),
+            cloudflare_account=read_text("FISH_VOICE_CLOUDFLARE_ACCOUNT"),
+            cloudflare_token=read_text("FISH_VOICE_CLOUDFLARE_TOKEN"),
+            liquid_key=read_text("FISH_VOICE_LIQUID_KEY"),
+        )
+
+
+def _shadow_judges() -> tuple[ShadowJudgeName, ...]:
+    """Read ``FISH_VOICE_SHADOW_JUDGES``: comma-separated judge names, dropping unknown ones."""
+    name = "FISH_VOICE_SHADOW_JUDGES"
+    judges: list[ShadowJudgeName] = []
+    for raw in read_text(name).split(","):
+        judge = raw.strip().lower()
+        if not judge:
+            continue
+        known: ShadowJudgeName | None = None
+        for candidate in SHADOW_JUDGES:
+            if candidate == judge:
+                known = candidate
+        if known is None:
+            warn(f"fish-voice: {name}: dropping {judge!r}, not one of {', '.join(SHADOW_JUDGES)}")
+        elif known not in judges:
+            judges.append(known)
+    return tuple(judges)
