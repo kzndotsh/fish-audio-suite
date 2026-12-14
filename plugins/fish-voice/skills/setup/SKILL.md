@@ -23,7 +23,10 @@ the user to install Git for Windows and add its `usr\bin` folder (usually
 
 The daemon opens the microphone and speaker through PortAudio. Windows and macOS wheels bundle it;
 on Linux it is a system package: `sudo apt install libportaudio2` (Debian, Ubuntu),
-`sudo dnf install portaudio` (Fedora). Step 3 reports whether it loads.
+`sudo dnf install portaudio` (Fedora). On NixOS the plugin finds it through nix-ld: set `programs.nix-ld.enable = true`, add
+`portaudio` to `programs.nix-ld.libraries`, and have `binutils` or `gcc` installed (Python finds the library
+through `ld`), then rebuild and log in again so Claude Code sees `NIX_LD_LIBRARY_PATH`. Step 3
+reports whether it loads.
 
 ## 3. The doctor
 

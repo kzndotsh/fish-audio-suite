@@ -18,6 +18,24 @@ case "${_FISH_VOICE_ENTRY:-}" in
 esac
 unset _FISH_VOICE_ENTRY
 
+# NixOS has no /usr/lib, so sounddevice cannot find PortAudio even when nix-ld provides it.
+# Point at PortAudio's own store folder, not all of nix-ld's libraries, for this process only.
+if [ -n "${NIX_LD_LIBRARY_PATH:-}" ]; then
+    _ifs=$IFS
+    IFS=:
+    for _dir in $NIX_LD_LIBRARY_PATH; do
+        if [ -e "$_dir/libportaudio.so.2" ]; then
+            _pa=$(readlink -f "$_dir/libportaudio.so.2" 2>/dev/null) || _pa="$_dir/libportaudio.so.2"
+            _FISH_VOICE_PORTAUDIO_DIR=${_pa%/*}
+            LD_LIBRARY_PATH="${_FISH_VOICE_PORTAUDIO_DIR}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            # `service install` writes the folder into the unit, which runs Python directly.
+            export LD_LIBRARY_PATH _FISH_VOICE_PORTAUDIO_DIR
+            break
+        fi
+    done
+    IFS=$_ifs
+fi
+
 if [ -n "${FISH_VOICE_SOURCE:-}" ]; then
     exec uv run --quiet --project "$FISH_VOICE_SOURCE" --package fish-audio-suite-daemon \
         --extra mcp "$ENTRY" "$@"
