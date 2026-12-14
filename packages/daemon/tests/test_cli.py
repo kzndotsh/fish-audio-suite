@@ -319,7 +319,9 @@ def test_serve_runs_until_asked_to_shut_down(
     def stop_when_up() -> None:
         from fish_audio_suite_daemon import DaemonClient
 
-        state = eventually(lambda: read_state(directory))
+        # A slow runner can take seconds to start the daemon; giving up here leaves it
+        # serving until pytest's timeout, so wait as long as that allows.
+        state = eventually(lambda: read_state(directory), timeout=45.0)
         DaemonClient.from_file(state).shutdown()
 
     thread = threading.Thread(target=stop_when_up)
