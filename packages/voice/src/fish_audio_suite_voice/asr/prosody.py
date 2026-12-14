@@ -119,9 +119,9 @@ class _Running:
     __slots__ = ("_m2", "count", "mean")
 
     def __init__(self) -> None:
-        self.count = 0
-        self.mean = 0.0
-        self._m2 = 0.0
+        self.count: int = 0
+        self.mean: float = 0.0
+        self._m2: float = 0.0
 
     def add(self, value: float) -> None:
         self.count += 1
@@ -141,8 +141,8 @@ class ProsodyBaseline:
     """The speaker's own loudness and pitch over the session, which each pause is compared to."""
 
     def __init__(self) -> None:
-        self.loudness = _Running()
-        self.pitch = _Running()
+        self.loudness: _Running = _Running()
+        self.pitch: _Running = _Running()
 
     def add(self, cues: FrameCues) -> None:
         """Count one frame, when it is speech."""
