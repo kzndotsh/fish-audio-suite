@@ -15,6 +15,7 @@ Fish sometimes drafts words and still gives no verdict: when the wait ends with 
 from __future__ import annotations
 
 import math
+import re
 import threading
 import time
 from collections import deque
@@ -143,6 +144,10 @@ def _barge_heartbeat(
     )
 
 
+# Where one clause of a draft ends: a sentence or clause stop, Latin or CJK.
+_CLAUSE_BREAK: Final = re.compile(r"[.,!?;:\u2026\u3002\uff0c\uff01\uff1f\u3001]+")
+
+
 def spoken_words(text: str) -> int:
     """Count the words in ``text`` that are not fillers, acknowledgements or sounds.
 
@@ -172,15 +177,19 @@ def spoken_words(text: str) -> int:
     0
     >>> spoken_words("等一下")
     1
+    >>> spoken_words("Mm hm. Mm hm."), spoken_words("Stop \u2026"), spoken_words("Hold on.")
+    (0, 1, 2)
     """
     said, _ = split_sound_tags(text)
     if not said or is_asr_hallucination(said) or is_backchannel(said) or is_filler(said):
         return 0
-    words = [word.strip(".,!?;:\"'()") for word in said.split()]
+    # An acknowledgement can be two tokens ("mm hm"), so each clause is checked whole first.
+    clauses = (c for c in _CLAUSE_BREAK.split(said) if not (is_backchannel(c) or is_filler(c)))
+    words = [word.strip(".,!?;:\"'()") for clause in clauses for word in clause.split()]
     return sum(
         max(1, sum(map(is_cjk, word)) // 2)
         for word in words
-        if word and not is_backchannel(word) and not is_filler(word)
+        if any(ch.isalnum() for ch in word) and not is_backchannel(word) and not is_filler(word)
     )
 
 
