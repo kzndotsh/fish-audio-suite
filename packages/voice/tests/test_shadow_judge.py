@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 
 from fish_audio_suite_voice.asr import shadow_judge
@@ -17,6 +18,7 @@ from fish_audio_suite_voice.asr.shadow_judge import (
     decision_probability,
     open_shadow_judges,
 )
+from fish_audio_suite_voice.capture.pcm import FRAME_SAMPLES, SAMPLE_RATE
 from fish_audio_suite_voice.config.tune import DEFAULT_SHADOW_PAUSE_MS, ShadowJudgeName, ShadowTune
 
 
@@ -330,3 +332,53 @@ def test_a_failed_judge_is_logged_and_the_others_still_answer(
     asyncio.run(run())
     assert any("judge=words p_done=1.000" in line for line in lines)
     assert any("judge=jev error=HTTPStatusError" in line for line in lines)
+
+
+def test_the_prosody_judge_needs_no_key_and_scores_the_voice_before_each_pause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+    monkeypatch.setattr(shadow_judge, "_POLL_S", 0.001)
+
+    async def opened() -> ShadowJudges | None:
+        judges = open_shadow_judges(ShadowTune(judges=("prosody",)), "fish-realtime")
+        if judges is not None:
+            await judges.aclose()
+        return judges
+
+    only = asyncio.run(opened())
+    assert only is not None
+    assert only.judges == []
+    assert only.baseline is not None
+
+    clock = _Clock()
+    judges = ShadowJudges([], pause_ms=250, clock=clock, prosody=True)
+    t = np.arange(FRAME_SAMPLES) / SAMPLE_RATE
+    state = _Said()
+
+    async def run() -> None:
+        turn = judges.turn("")
+        watch = asyncio.create_task(turn.watch(lambda: state.words, lambda: state.voice))
+        await asyncio.sleep(0.01)
+        # Too little of the voice heard yet: logged as warming up, not as an answer.
+        turn.hear((8000 * np.sin(2 * np.pi * 200 * t)).astype("<i2").tobytes(), True, 1.0)
+        state.words, state.voice, clock.now = "hi", 1.0, 1.3
+        await asyncio.sleep(0.02)
+        for n in range(150):
+            hz, amplitude = (200, 8000) if n < 133 else (150, 2000)
+            frame = (amplitude * np.sin(2 * np.pi * hz * t)).astype("<i2").tobytes()
+            turn.hear(frame, True, 2.0 + n * 0.03)
+        state.words, state.voice, clock.now = "hi there", 2.0 + 149 * 0.03, 7.0
+        await asyncio.sleep(0.02)
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+
+    asyncio.run(run())
+    judged = [line for line in lines if line.startswith("shadow.judge")]
+    assert "judge=prosody error=WarmingUp" in judged[0]
+    assert "judge=prosody p_done=" in judged[1]
+    assert "words=2" in judged[1]
+    cues = [line for line in lines if line.startswith("shadow.prosody")]
+    assert len(cues) == 1
+    assert "loud_z=-" in cues[0]  # quieter than the speaker's average
