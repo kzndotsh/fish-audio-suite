@@ -607,9 +607,20 @@ def stream_utterance(
     for idle_frames, frame in enumerate(mic.frames(quit_requested, since=since), start=1):
         if heard.take(frame, idle_frames):
             return True
-        if give_up_frames is not None and not heard.triggered and idle_frames >= give_up_frames:
+        if give_up_frames is not None and _gives_up(heard, idle_frames, give_up_frames):
             return False
     return False
+
+
+def _gives_up(heard: _Listen, idle_frames: int, give_up_frames: int) -> bool:
+    """Whether a listen that may give up has waited long enough with no speech started.
+
+    Speech that is starting as the time runs out gets two start runs more to open the gate.
+    """
+    if heard.triggered or idle_frames < give_up_frames:
+        return False
+    starting = trailing_start_hits(heard.ring) > 0
+    return not starting or idle_frames >= give_up_frames + 2 * heard.tune.start_speech_frames
 
 
 def mic_failure(error: PortAudioMissingError) -> NoTurn:
