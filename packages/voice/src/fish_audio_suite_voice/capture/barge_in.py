@@ -6,8 +6,10 @@ the reply, and the frames that did it are kept for the next listen.
 
 With a judge (``BargeTune.judge="fish"``) every frame also goes to Fish's realtime recogniser,
 and a trip waits for its word: an acknowledgement such as "mm-hmm" lets the reply go on, the
-user taking the turn stops it, and no word within ``BargeTune.judge_wait_s`` lets it go on
-too, since a sound with no words in it (typing, a knock) is not someone taking the turn.
+user taking the turn stops it, and no verdict within ``BargeTune.judge_wait_s`` lets it go
+on too, since a sound with no words in it (typing, a knock) is not someone taking the turn.
+Fish sometimes drafts words and still gives no verdict: when the wait ends with at least
+``_STOP_WORDS`` words in its draft that are not fillers or acknowledgements, the reply stops.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
+from fish_audio_suite_kit import is_backchannel, is_filler
 from fish_audio_suite_voice.asr.result import BargeIn
 from fish_audio_suite_voice.asr.turn_stream import BargeJudge
 from fish_audio_suite_voice.capture.aec import EchoCanceller
@@ -41,6 +44,7 @@ __all__ = [
     "BARGE_MISS_DECAY_FRAMES",
     "BargeGate",
     "barge_rms_need",
+    "spoken_words",
 ]
 
 # Unvoiced frames in a row that take one hit back, so a short pause between words does
@@ -53,6 +57,10 @@ _PEAK_FADE: Final = 0.9
 # Frames (about 600 ms) kept for the next listen when the gate trips, so the words
 # that interrupted the reply reach speech recognition.
 BARGE_LOOKBACK_FRAMES: Final = 20
+# Words, not counting fillers and acknowledgements, that Fish must have drafted when its wait
+# ends with no verdict for the reply to stop. One word alone ("stop") may be a misheard
+# cough; "hold on" or "no, stop" are two.
+_STOP_WORDS: Final = 2
 
 
 @dataclass(slots=True)
@@ -133,6 +141,47 @@ def _barge_heartbeat(
         hit=hit,
         aec=aec_on,
     )
+
+
+def spoken_words(text: str) -> int:
+    """Count the words in ``text`` that are not fillers or acknowledgements.
+
+    Parameters
+    ----------
+    text : str
+        A recogniser's draft.
+
+    Returns
+    -------
+    int
+        How many words were said to be heard: 0 for "mm-hmm" or "uh, yeah".
+
+    Examples
+    --------
+    >>> spoken_words("Wait, stop, stop.")
+    3
+    >>> spoken_words("Mm-hmm, yeah. Uh huh.")
+    0
+    >>> spoken_words("um no")
+    1
+    """
+    if is_backchannel(text) or is_filler(text):
+        return 0
+    words = [word.strip(".,!?;:\"'()") for word in text.split()]
+    return sum(1 for word in words if word and not is_backchannel(word) and not is_filler(word))
+
+
+def _drafted_enough(judge: BargeJudge, within_s: float, judging_since: float) -> bool:
+    """Whether Fish drafted enough words of the speech, though it gave no verdict."""
+    count = spoken_words(judge.words(within_s))
+    if count < _STOP_WORDS:
+        return False
+    debug(
+        "barge.judged words={} with no verdict after {:.0f}ms, the reply stops",
+        count,
+        _since_ms(judging_since),
+    )
+    return True
 
 
 def _no_duck(_lowered: bool) -> None:
@@ -327,9 +376,16 @@ class BargeGate:
             else:  # only a judge waits, so this is never reached
                 continue
             # Only a verdict on the speech that tripped the gate counts, not one on earlier speech.
-            verdict = judge.take((idle_frames - run_start + 1) * FRAME_MS / 1000)
+            verdict = judge.take(within_s := (idle_frames - run_start + 1) * FRAME_MS / 1000)
             if verdict == "turn":
                 debug("barge.judged turn after {:.0f}ms", _since_ms(judging_since))
+                self._trip(cancel, b"".join(waiting), start + idle_frames)
+                return
+            if (
+                verdict is None
+                and waited >= self._judge_frames
+                and _drafted_enough(judge, within_s, judging_since)
+            ):
                 self._trip(cancel, b"".join(waiting), start + idle_frames)
                 return
             if verdict == "backchannel" or waited >= self._judge_frames:
