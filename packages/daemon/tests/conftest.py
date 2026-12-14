@@ -12,6 +12,16 @@ from daemon_helpers import FakeEngine, Running
 from fish_audio_suite_daemon import Daemon, DaemonClient, DaemonConfig
 
 
+@pytest.fixture(autouse=True)
+def _no_user_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the user's own daemon.toml and daemon.env out of every test."""
+    folder = tmp_path_factory.mktemp("config")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(folder))
+    monkeypatch.setenv("APPDATA", str(folder))
+
+
 @pytest.fixture
 def engine() -> FakeEngine:
     return FakeEngine()
