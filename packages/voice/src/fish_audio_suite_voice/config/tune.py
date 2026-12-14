@@ -96,14 +96,16 @@ STT_TERM_CHARS: Final = 32
 # The end-of-turn judges the shadow trial can ask, none by default: ``words`` is the local
 # check on the words (kit's ``judge_turn``), ``local`` a decision model served on this
 # machine, the rest decision models on OpenRouter.
-ShadowJudgeName = Literal["words", "local", "jev", "clef", "d1.2", "pplx"]
+ShadowJudgeName = Literal["words", "local", "jev", "clef", "d1.2", "d1-ultra", "pplx", "pplx-full"]
 SHADOW_JUDGES: Final[tuple[ShadowJudgeName, ...]] = (
     "words",
     "local",
     "jev",
     "clef",
     "d1.2",
+    "d1-ultra",
     "pplx",
+    "pplx-full",
 )
 # Where the ``local`` judge's Jev-compatible server listens (Ollaya's default port) and the
 # model it asks.
@@ -685,8 +687,7 @@ class ShadowTune:
     pause_ms : int
         Quiet after the last voiced audio before the judges are asked, 100 to 1000.
     openrouter_key : str
-        The OpenRouter key the ``jev``, ``clef``, ``d1.2`` and ``pplx`` judges are sent
-        through.
+        The OpenRouter key every judge but ``words`` and ``local`` is sent through.
     local_url : str
         Where the ``local`` judge's Jev-compatible server (Ollaya, Ollama) listens.
     local_model : str

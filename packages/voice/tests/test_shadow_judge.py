@@ -97,6 +97,20 @@ _DECISIONS = "https://openrouter.ai/api/v1/decisions"
             "or-key",
         ),
         (
+            "d1-ultra",
+            ShadowTune(judges=("d1-ultra",), openrouter_key="or-key"),
+            _DECISIONS,
+            "liquid/d1.3-ultra",
+            "or-key",
+        ),
+        (
+            "pplx-full",
+            ShadowTune(judges=("pplx-full",), openrouter_key="or-key"),
+            _DECISIONS,
+            "perplexity/pplx-decider-v1.3:free",
+            "or-key",
+        ),
+        (
             "pplx",
             ShadowTune(judges=("pplx",), openrouter_key="or-key"),
             _DECISIONS,
