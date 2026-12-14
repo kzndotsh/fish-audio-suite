@@ -11,8 +11,8 @@ sooner without cutting anyone off.
 
 The judges are the local words check (kit's ``judge_turn``, 1 or 0) and decision models
 that answer a yes/no question with a probability: TypeSafe's Jev, Cloudflare's Clef 2,
-Liquid AI's d1.2 and Perplexity's free Decider Flash, all through OpenRouter's Decisions
-API on one key, and ``local``, any open decision model served on this machine by a
+Liquid AI's d1.2 and d1.3-ultra and Perplexity's free Decider 1.3 and Decider Flash 1.3,
+all through OpenRouter's Decisions API on one key, and ``local``, any open decision model served on this machine by a
 Jev-compatible server such as Ollaya or Ollama, with no key. Each model is sent the words
 and the bot's last line, nothing else.
 """
@@ -68,7 +68,9 @@ _OPENROUTER_MODELS: Final[Mapping[str, str]] = {
     "jev": "typesafe/jev-1.14",
     "clef": "cloudflare/clef-2",
     "d1.2": "liquid/d1.2",
+    "d1-ultra": "liquid/d1.3-ultra",
     "pplx": "perplexity/pplx-decider-flash-v1.3:free",
+    "pplx-full": "perplexity/pplx-decider-v1.3:free",
 }
 
 
