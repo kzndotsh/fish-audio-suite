@@ -60,12 +60,16 @@ def test_the_trial_is_off_without_judges_off_the_streaming_path_and_skips_a_judg
     assert open_shadow_judges(ShadowTune(judges=("jev",)), "fish-realtime") is None
 
     async def names() -> list[str]:
-        judges = open_shadow_judges(ShadowTune(judges=("words", "clef")), "fish-realtime")
+        tune = ShadowTune(judges=("words", "local", "clef"))
+        judges = open_shadow_judges(tune, "fish-realtime")
         assert judges is not None
         await judges.aclose()
         return [judge.name for judge in judges.judges]
 
-    assert asyncio.run(names()) == ["words"]  # clef needs the account and the token
+    assert asyncio.run(names()) == ["words", "local"]  # clef needs the OpenRouter key
+
+
+_DECISIONS = "https://openrouter.ai/api/v1/decisions"
 
 
 @pytest.mark.parametrize(
@@ -74,35 +78,49 @@ def test_the_trial_is_off_without_judges_off_the_streaming_path_and_skips_a_judg
         (
             "jev",
             ShadowTune(judges=("jev",), openrouter_key="or-key"),
-            "https://openrouter.ai/api/v1/systemone",
-            "typesafe/jev",
+            _DECISIONS,
+            "typesafe/jev-1.14",
             "or-key",
         ),
         (
             "clef",
-            ShadowTune(judges=("clef",), cloudflare_account="acct", cloudflare_token="cf-key"),
-            "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/cloudflare/clef-2",
-            "clef-2",
-            "cf-key",
+            ShadowTune(judges=("clef",), openrouter_key="or-key"),
+            _DECISIONS,
+            "cloudflare/clef-2",
+            "or-key",
         ),
         (
             "d1.2",
-            ShadowTune(judges=("d1.2",), liquid_key="lq-key"),
-            "https://api.liquid.ai/decisions/v1/systemone",
-            "d1.2",
-            "lq-key",
+            ShadowTune(judges=("d1.2",), openrouter_key="or-key"),
+            _DECISIONS,
+            "liquid/d1.2",
+            "or-key",
+        ),
+        (
+            "pplx",
+            ShadowTune(judges=("pplx",), openrouter_key="or-key"),
+            _DECISIONS,
+            "perplexity/pplx-decider-flash-v1.3:free",
+            "or-key",
+        ),
+        (
+            "local",
+            ShadowTune(judges=("local",), local_url="http://box:11434/", local_model="d1-omni"),
+            "http://box:11434/v1/systemone",
+            "d1-omni",
+            None,
         ),
     ],
 )
 def test_a_hosted_judge_asks_the_done_question_with_the_words_and_the_last_reply(
-    name: ShadowJudgeName, tune: ShadowTune, url: str, model: str, key: str
+    name: ShadowJudgeName, tune: ShadowTune, url: str, model: str, key: str | None
 ) -> None:
     seen: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         body: dict[str, Any] = {"answers": {"done": {"type": "noul", "noul": 0.9}}}
-        return httpx.Response(200, json={"result": body} if name == "clef" else body)
+        return httpx.Response(200, json=body)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
     judge = shadow_judge._judge(name, tune, client)  # pyright: ignore[reportPrivateUsage]
@@ -117,7 +135,7 @@ def test_a_hosted_judge_asks_the_done_question_with_the_words_and_the_last_reply
     assert asyncio.run(ask()) == 0.9
     (request,) = seen
     assert str(request.url) == url
-    assert request.headers["authorization"] == f"Bearer {key}"
+    assert request.headers.get("authorization") == (None if key is None else f"Bearer {key}")
     sent = json.loads(request.content)
     assert sent["model"] == model
     assert sent["state"] == {
