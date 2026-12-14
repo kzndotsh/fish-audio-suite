@@ -245,7 +245,10 @@ def unsaid_lines(
         None when what Fish knows is not all in the conversation: ``told`` no longer leads up
         to ``wanted`` (an edit, a delete or a new chat), or a line Fish heard is not in it (a
         chat switched or a turn deleted before the next sync, or a line the chat skipped,
-        such as an "mm-hmm"). Fish then has to be told again from the start.
+        such as an "mm-hmm"). Fish then has to be told again from the start. A user line
+        may be several turns Fish heard, joined in order, as when a turn that trailed off was
+        held open for the rest. While a conversation Fish was told has no new line, the turns
+        Fish heard are not judged yet: they may still be joined into the line being heard.
 
     Examples
     --------
@@ -254,19 +257,40 @@ def unsaid_lines(
     [ContextLine(role='assistant', text='hello')]
     >>> unsaid_lines([user], [], [ContextLine("user", "edited")]) is None
     True
-    >>> unsaid_lines([], [user], []) is None
-    True
+    >>> unsaid_lines([bot], [user], [bot])
+    []
+    >>> held = [ContextLine("user", "I mean..."), ContextLine("user", "it works.")]
+    >>> unsaid_lines([], held, [ContextLine("user", "I mean... it works.")])
+    []
     """
     if list(wanted[: len(told)]) != list(told):
         return None
+    if told and len(wanted) == len(told):
+        return []
     left = list(heard)
-    unsaid: list[ContextLine] = []
-    for line in wanted[len(told) :]:
-        if line.role == "user" and line in left:
-            left.remove(line)
-        else:
-            unsaid.append(line)
+    # In order: each user line takes the turns Fish heard that make it up out of ``left``.
+    unsaid = [
+        line
+        for line in wanted[len(told) :]
+        if not (line.role == "user" and _take_heard(left, line.text))
+    ]
     return None if left else unsaid
+
+
+def _take_heard(left: list[ContextLine], text: str) -> bool:
+    """Remove the turns Fish heard that make up ``text``, alone or joined in order."""
+    want = " ".join(text.split())
+    for start in range(len(left)):
+        joined = ""
+        for end in range(start, len(left)):
+            joined = f"{joined} {left[end].text}".strip()
+            said = " ".join(joined.split())
+            if said == want:
+                del left[start : end + 1]
+                return True
+            if not want.startswith(said):
+                break
+    return False
 
 
 def _committed(message: dict[str, Any]) -> TurnMessage:
@@ -706,6 +730,8 @@ class FishRealtimeSession:
         if unsaid is None:
             await self._drop("the conversation changed under it")
             return
+        if self._told and len(wanted) == len(self._told):
+            return  # nothing new: the turns Fish heard may still join the line being heard
         self._heard = []
         for start in range(0, len(unsaid), _CONTEXT_LINES):
             batch = unsaid[start : start + _CONTEXT_LINES]

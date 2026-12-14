@@ -434,6 +434,19 @@ def test_unsaid_lines_skips_what_fish_heard_and_spots_any_change_to_what_it_was_
     assert unsaid_lines([USER, BOT], [], [USER]) is None  # the reply was deleted
     assert unsaid_lines([BOT], [], [ContextLine("assistant", "edited")]) is None
     assert unsaid_lines([USER], [], [ContextLine("user", "edited")]) is None  # a user line too
+
+
+def test_unsaid_lines_matches_a_held_turn_fish_heard_in_parts() -> None:
+    parts = [ContextLine("user", "I mean..."), ContextLine("user", "it works.")]
+    joined = ContextLine("user", "I mean... it works.")
+    # While the turn is held open the conversation has no new line: nothing to judge yet.
+    assert unsaid_lines([USER, BOT], parts[:1], [USER, BOT]) == []
+    # Once it is the line, the parts Fish heard make it up.
+    assert unsaid_lines([USER, BOT], parts, [USER, BOT, joined, BOT]) == [BOT]
+    # Parts out of order, or a skipped "mm-hmm", still mean Fish must be told again.
+    assert unsaid_lines([USER, BOT], parts[::-1], [USER, BOT, joined]) is None
+    skipped = [ContextLine("user", "mm-hmm")]
+    assert unsaid_lines([USER, BOT], skipped, [USER, BOT, ContextLine("user", "next"), BOT]) is None
     assert unsaid_lines([USER], [], []) is None  # a new chat
 
 
