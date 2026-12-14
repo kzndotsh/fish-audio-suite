@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 import functools
 import time
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Final
 
-from fish_audio_suite_kit import is_asr_hallucination, is_same_utterance, split_cues
+from fish_audio_suite_kit import is_asr_hallucination, is_same_utterance, judge_turn, split_cues
 from fish_audio_suite_voice.asr.backends import recogniser
 from fish_audio_suite_voice.asr.outcome import Circumstances, HeardLine, heard_line
 from fish_audio_suite_voice.asr.result import (
@@ -57,6 +59,10 @@ from fish_audio_suite_voice.session.events import EVENTS, Listening
 from fish_audio_suite_voice.session.state import DuplexContext
 
 __all__ = ["hear_line", "open_shared_turns", "spoken_lines"]
+
+# How many times one turn is held open for the rest of words that trailed off. A third
+# trail-off is sent as it is, so a speaker who keeps stopping short is still answered.
+_MAX_HOLDS: Final = 2
 
 
 async def hear_line(
@@ -119,7 +125,8 @@ async def hear_line(
             outcome = streamed
             if isinstance(outcome, Transcript) and not quit_requested.is_set():
                 mark_turn()
-    if outcome is None:
+    batch = outcome is None
+    if batch:
         drop_speculation(ctx.chat)
         outcome, ended = await _hear_batch(
             ctx, carried, stopper if wrap_up is None else any_of(stopper, wrap_up)
@@ -129,6 +136,12 @@ async def hear_line(
         # first, so none is lost or answered on its own later.
         held = " ".join(words for words in (unread, _take_unread(ctx)) if words)
         outcome, only_unread = _with_unread(held, outcome)
+    # The Fish ASR path has its own end-of-turn check; this one is for the streaming path.
+    if isinstance(outcome, Transcript) and not batch:
+        outcome, more = await _hold_open(ctx, outcome, stopper, wrap_up)
+        if more:
+            only_unread = False
+            ended = time.monotonic()
     line = heard_line(
         outcome,
         Circumstances(
@@ -250,11 +263,27 @@ def open_shared_turns(ctx: DuplexContext) -> SharedTurns | None:
 
 
 async def _hear_streaming(
-    ctx: DuplexContext, barge: BargeIn | None, stop: StopFlag, wrap_up: StopFlag | None
+    ctx: DuplexContext,
+    barge: BargeIn | None,
+    stop: StopFlag,
+    wrap_up: StopFlag | None,
+    *,
+    before: Transcript | None = None,
+    give_up_frames: int | None = None,
 ) -> Recognised:
-    """Hear one turn through the streaming recogniser, from the barge-in clip if there is one."""
+    """Hear one turn through the streaming recogniser, from the barge-in clip if there is one.
+
+    ``before`` is the part of the turn already heard when this listen is for the rest of it:
+    a reply started early is then for the whole turn. ``give_up_frames`` ends the listen when
+    speech has not started within that many frames.
+    """
     eager = ctx.config.stt.eager
     shared = ctx.stt_turns
+    on_eager: Callable[[str, tuple[str, ...]], None] | None = None
+    if eager:
+        on_eager = functools.partial(start_reply_early, ctx)
+        if before is not None:
+            on_eager = functools.partial(_early_for_whole_turn, on_eager, before)
     return await stream_turn(
         settings=_recogniser_settings(ctx),
         listen=ctx.config.listen,
@@ -263,12 +292,84 @@ async def _hear_streaming(
         stop=stop,
         wrap_up=wrap_up,
         carried=barge,
-        on_eager=functools.partial(start_reply_early, ctx) if eager else None,
+        on_eager=on_eager,
         on_resumed=functools.partial(drop_speculation, ctx.chat) if eager else None,
         held=ctx.turn_input.typing,
         make_stream=(lambda _url, _key: shared.turn()) if shared is not None else None,
         shadow=ctx.shadow.turn(_last_reply(ctx.chat.history)) if ctx.shadow is not None else None,
+        give_up_frames=give_up_frames,
     )
+
+
+def _early_for_whole_turn(
+    start: Callable[[str, tuple[str, ...]], None],
+    before: Transcript,
+    text: str,
+    tone: tuple[str, ...] = (),
+) -> None:
+    """Start a reply early for the words already heard and the rest so far, as one turn."""
+    start(_joined(before.text, text), join_tones(before.tone, tone))
+
+
+def _joined(first: str, rest: str) -> str:
+    return f"{first.rstrip()} {rest.lstrip()}".strip()
+
+
+async def _hold_open(
+    ctx: DuplexContext, heard: Transcript, stop: StopFlag, wrap_up: StopFlag | None
+) -> tuple[Transcript, bool]:
+    """Keep listening when the recogniser ended a turn on words that trail off.
+
+    A streaming recogniser can end a turn on "I mean..." or "so, um" because the speaker
+    paused. Speakers pause after such words to go on, not to stop, so the turn is held open
+    for ``SttTune.hold_ms`` and speech in that time joins it. With none, the words are sent
+    as they were. The words are judged by ``judge_turn``, as the Fish ASR path's check does.
+
+    Returns
+    -------
+    tuple of Transcript and bool
+        The turn, and whether more was joined on.
+    """
+    hold_ms = ctx.config.stt.hold_ms
+    joined = False
+    for _ in range(_MAX_HOLDS):
+        judgement = judge_turn(heard.text)
+        if judgement.finished or hold_ms <= 0:
+            break
+        if stop.is_set() or (wrap_up is not None and wrap_up.is_set()) or ctx.turn_input.muted():
+            break
+        debug(
+            "stt.hold {} {!r}, listening {} ms for the rest",
+            judgement.reason,
+            heard.text[-60:],
+            hold_ms,
+        )
+        # A reply started early answers the words so far, which are not the turn.
+        drop_speculation(ctx.chat)
+        more = await _hear_streaming(
+            ctx, None, stop, wrap_up, before=heard, give_up_frames=max(1, hold_ms // FRAME_MS)
+        )
+        # Words Fish committed while no listen was open came between the two.
+        between, between_tone = split_sound_tags(_take_unread(ctx))
+        if not isinstance(more, Transcript) or is_asr_hallucination(more.text):
+            if between:
+                heard = replace(
+                    heard,
+                    text=_joined(heard.text, between),
+                    tone=join_tones(heard.tone, between_tone),
+                )
+                joined = True
+            debug("stt.hold nothing more came, the turn is {!r}", heard.text[-60:])
+            break
+        rest = _joined(between, more.text)
+        debug("stt.hold the speaker went on: {!r}", rest[-60:])
+        heard = replace(
+            more,
+            text=_joined(heard.text, rest),
+            tone=join_tones(heard.tone, between_tone, more.tone),
+        )
+        joined = True
+    return heard, joined
 
 
 def _last_reply(conversation: Conversation) -> str:

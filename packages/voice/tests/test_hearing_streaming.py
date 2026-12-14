@@ -392,3 +392,90 @@ def test_a_sound_heard_over_the_reply_is_the_turns_tone_not_its_words(
     # A sound alone over the reply is no turn: the listen goes on as usual.
     only = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("[laughs]"))
     assert asyncio.run(hear_line(only, "")).text == "what is the weather"
+
+
+def _stream_in_turn(monkeypatch: pytest.MonkeyPatch, *outcomes: object) -> list[dict[str, Any]]:
+    """Make each listen return the next outcome, and keep what each was asked."""
+    calls: list[dict[str, Any]] = []
+    left = list(outcomes)
+
+    async def fake(**kwargs: Any) -> object:
+        calls.append(kwargs)
+        return left.pop(0)
+
+    monkeypatch.setattr("fish_audio_suite_voice.asr.pipeline.stream_turn", fake)
+    return calls
+
+
+def test_a_turn_that_trails_off_waits_for_the_rest_and_joins_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("I mean..."), _turn("it works so far."))
+    heard = asyncio.run(hear_line(_ctx(), ""))
+    assert (heard.kind, heard.text) == ("line", "I mean... it works so far.")
+    assert calls[0]["give_up_frames"] is None  # a fresh turn waits for speech
+    # 1200 ms of 30 ms frames for the rest.
+    assert calls[1]["give_up_frames"] == 40
+
+
+def test_a_turn_that_trails_off_is_sent_as_it_was_when_nothing_more_comes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("so, um"), NoTurn("stopped"))
+    heard = asyncio.run(hear_line(_ctx(), ""))
+    assert (heard.kind, heard.text) == ("line", "so, um")
+    assert len(calls) == 2
+
+
+def test_a_finished_turn_is_not_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("I mean it works."))
+    assert asyncio.run(hear_line(_ctx(), "")).text == "I mean it works."
+    assert len(calls) == 1
+
+
+def test_a_turn_is_held_at_most_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("I'm..."), _turn("I think..."), _turn("and..."))
+    assert asyncio.run(hear_line(_ctx(), "")).text == "I'm... I think... and..."
+    assert len(calls) == 3
+
+
+def test_a_hold_of_zero_sends_trailing_words_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("I mean..."))
+    ctx = _ctx()
+    ctx = replace(ctx, config=replace(ctx.config, stt=replace(ctx.config.stt, hold_ms=0)))
+    assert asyncio.run(hear_line(ctx, "")).text == "I mean..."
+    assert len(calls) == 1
+
+
+def test_words_heard_over_the_reply_that_trail_off_wait_for_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _stream_in_turn(monkeypatch, _turn("why does it lag?"))
+    ctx = replace(_ctx(provider="fish-realtime"), stt_turns=_SharedWithUnread("okay, so then..."))
+    heard = asyncio.run(hear_line(ctx, ""))
+    assert (heard.kind, heard.text) == ("line", "okay, so then... why does it lag?")
+    assert calls[0]["give_up_frames"] == 40
+
+
+def test_a_reply_started_early_while_holding_is_for_the_whole_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _eager_ctx()
+    seen: dict[str, Any] = {}
+
+    async def fake(**kwargs: Any) -> object:
+        if kwargs["give_up_frames"] is None:
+            kwargs["on_eager"]("I mean...", ())
+            seen["first"] = ctx.chat.speculation
+            return _turn("I mean...")
+        seen["dropped"] = ctx.chat.speculation is None
+        kwargs["on_eager"]("it works.", ())
+        return _turn("it works.")
+
+    monkeypatch.setattr("fish_audio_suite_voice.asr.pipeline.stream_turn", fake)
+    heard = asyncio.run(hear_line(ctx, ""))
+    assert heard.text == "I mean... it works."
+    assert seen["first"] is not None
+    assert seen["dropped"]  # the reply to "I mean..." was thrown away before listening on
+    assert ctx.chat.speculation is not None
+    assert ctx.chat.speculation.text == "I mean... it works."

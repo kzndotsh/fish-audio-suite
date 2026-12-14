@@ -40,6 +40,7 @@ __all__ = [
     "DEFAULT_MIN_VOICED_FRAMES",
     "DEFAULT_NOISE_SUPPRESSION_DB",
     "DEFAULT_POST_SPEAK_COOLDOWN_S",
+    "DEFAULT_STT_HOLD_MS",
     "DEFAULT_STT_IDLE_S",
     "DEFAULT_TURN_EXTENSIONS",
     "DEFAULT_TURN_SILENCE_FRAMES",
@@ -88,6 +89,13 @@ DEFAULT_STT_IDLE_S: Final = 120
 # FISH_VOICE_EAGER_PLAY, an experiment: the reply spoken early plays at once, not held.
 DEFAULT_EAGER_PLAY: Final = False
 _STT_IDLE_HI: Final = 3000
+# When a streaming recogniser ends a turn on words that trail off ("I mean...", "and",
+# "um"), the turn stays open this long for the rest. Turn-holding cues in the literature:
+# 9.4% of pauses where the speaker went on followed a filled pause against 1% where they
+# yielded (Gravano and Hirschberg 2009). AssemblyAI holds such a turn to 1280 ms of silence.
+# 0 sends the words at once.
+DEFAULT_STT_HOLD_MS: Final = 1200
+_STT_HOLD_HI: Final = 3000
 # Words to listen out for: Fish takes at most 100, each at most 32 characters, and closes a
 # session whose settings break either.
 STT_TERMS_MAX: Final = 100
@@ -234,6 +242,7 @@ _STT: Final[ChoiceSetting[SttProvider]] = ChoiceSetting(
     "FISH_VOICE_STT", DEFAULT_STT, STT_PROVIDERS
 )
 _STT_IDLE = IntSetting("FISH_VOICE_STT_IDLE", DEFAULT_STT_IDLE_S, lo=0, hi=_STT_IDLE_HI)
+_STT_HOLD = IntSetting("FISH_VOICE_STT_HOLD_MS", DEFAULT_STT_HOLD_MS, lo=0, hi=_STT_HOLD_HI)
 _SHADOW_PAUSE = IntSetting("FISH_VOICE_SHADOW_PAUSE_MS", DEFAULT_SHADOW_PAUSE_MS, lo=100, hi=1000)
 
 
@@ -595,12 +604,18 @@ class SttTune:
         Off by default, and an experiment. With ``eager_tts`` on, the reply spoken early
         plays at once instead of being held until the turn is confirmed. It is cut when
         Fish hears the user carry on, or when the confirmed words differ.
+    hold_ms : int
+        When the streaming recogniser ends a turn on words that trail off ("I mean...",
+        "and", "um"), how long to keep listening for the rest, 0 to 3000 ms. 1200 by
+        default. Speech in that time joins the turn; none sends the words as they were. 0
+        sends them at once.
 
     Raises
     ------
     ValueError
         When the provider is unknown, the early threshold is neither 0 nor in its range, a
-        term is blank or too long, there are too many, or ``idle_s`` is out of range.
+        term is blank or too long, there are too many, or ``idle_s`` or ``hold_ms`` is out
+        of range.
     """
 
     provider: SttProvider = DEFAULT_STT
@@ -610,6 +625,7 @@ class SttTune:
     terms: tuple[str, ...] = ()
     idle_s: int = DEFAULT_STT_IDLE_S
     eager_play: bool = DEFAULT_EAGER_PLAY
+    hold_ms: int = DEFAULT_STT_HOLD_MS
 
     def __post_init__(self) -> None:
         """Reject an unknown recogniser or an early threshold ``from_env`` would not give.
@@ -628,6 +644,7 @@ class SttTune:
                 hi=_EAGER_EOT_HI,
             )
         _STT_IDLE.check("SttTune.idle_s", self.idle_s)
+        _STT_HOLD.check("SttTune.hold_ms", self.hold_ms)
         if len(self.terms) > STT_TERMS_MAX:
             msg = f"SttTune.terms has {len(self.terms)} terms, at most {STT_TERMS_MAX}"
             raise ValueError(msg)
@@ -658,6 +675,7 @@ class SttTune:
             save_dir=read_text("FISH_VOICE_STT_SAVE_DIR"),
             terms=_terms(),
             idle_s=_STT_IDLE.read(),
+            hold_ms=_STT_HOLD.read(),
         )
 
 
