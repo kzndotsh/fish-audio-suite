@@ -203,7 +203,9 @@ def judge_prosody(
     cues: list[bool] = []
     loud_z = baseline.loudness.z(float(np.mean([f.db for f in voiced])))
     cues.append(loud_z < _QUIET_Z)
-    fade = _slope([(f.at, f.db) for f in voiced[-_SLOPE_FRAMES:]])
+    # The slopes take the last 300 ms by time, so a gap in the speech pulls in no older audio.
+    since = voice_at - _SLOPE_FRAMES * FRAME_MS / 1000
+    fade = _slope([(f.at, f.db) for f in voiced if f.at >= since])
     if fade is not None:
         cues.append(fade < _FADE_DB_S)
     pitch_z = move = None
@@ -211,7 +213,7 @@ def judge_prosody(
     if pitched and baseline.pitch.count >= _MIN_PITCHED:
         pitch_z = baseline.pitch.z(float(np.median([f.semitones or 0.0 for f in pitched])))
         cues.append(pitch_z < _LOW_PITCH_Z)
-        move = _slope([(f.at, f.semitones or 0.0) for f in pitched[-_SLOPE_FRAMES:]])
+        move = _slope([(f.at, f.semitones or 0.0) for f in pitched if f.at >= since])
         if move is not None:
             cues.append(abs(move) > _MOVE_ST_S)
     present = sum(cues)
