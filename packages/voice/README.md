@@ -634,10 +634,10 @@ Speech recognition. See [Streaming speech recognition](#streaming-speech-recogni
 | `FISH_VOICE_STT_TERMS` | unset | `fish-realtime` only. Comma-separated words to listen out for, such as names. At most 100, each at most 32 characters; others are dropped with a warning |
 | `FISH_VOICE_STT_IDLE` | `120` | `fish-realtime` only. Seconds without a turn before the connection kept open between turns is closed, since Fish bills it while open. `0` closes it after every turn. 0 to 3000 |
 | `FISH_VOICE_STT_SAVE_DIR` | unset | A folder. Each streamed turn's audio, as the recogniser was sent it, is saved there as a 16 kHz WAV, to find out why it heard nothing. Only for debugging: it writes your voice to disk |
-| `FISH_VOICE_SHADOW_JUDGES` | unset | `fish-realtime` only. A trial that never changes when a turn ends. Comma-separated end-of-turn judges to ask at each pause: `words` (the local check on the words), `jev` (TypeSafe's Jev through OpenRouter, on `OPENROUTER_API_KEY`), `clef` (Cloudflare's Clef 2) and `d1.2` (Liquid AI). Each answer is logged with how sure it was and how long it took. The hosted ones are sent your words so far and the bot's last line. Score them with `scripts/shadow_report.py` |
+| `FISH_VOICE_SHADOW_JUDGES` | unset | `fish-realtime` only. A trial that never changes when a turn ends. Comma-separated end-of-turn judges to ask at each pause: `words` (the local check on the words), `local` (an open decision model on this machine, served by [Ollaya](https://github.com/ollaya-dev/ollaya) or Ollama, no key), and on `OPENROUTER_API_KEY`: `jev` (TypeSafe's Jev 1.14), `clef` (Cloudflare's Clef 2), `d1.2` (Liquid AI) and `pplx` (Perplexity's Decider Flash, free on OpenRouter). Each answer is logged with how sure it was and how long it took. The decision models are sent your words so far and the bot's last line. Score them with `scripts/shadow_report.py` |
 | `FISH_VOICE_SHADOW_PAUSE_MS` | `250` | How long you are quiet before the judges are asked. 100 to 1000 |
-| `FISH_VOICE_CLOUDFLARE_ACCOUNT`, `FISH_VOICE_CLOUDFLARE_TOKEN` | unset | The Cloudflare account id and Workers AI token for the `clef` judge |
-| `FISH_VOICE_LIQUID_KEY` | unset | The Liquid AI key for the `d1.2` judge |
+| `FISH_VOICE_SHADOW_LOCAL_URL` | `http://localhost:11435` | Where the `local` judge's Jev-compatible server listens (Ollaya's port; Ollama's is `http://localhost:11434`). It is sent `POST /v1/systemone` |
+| `FISH_VOICE_SHADOW_LOCAL_MODEL` | `pplx-decider` | The decision model the `local` judge asks. Without an NVIDIA or Apple GPU a 4B model may answer too late to help; try a small encoder such as Ollaya's `laya:en` |
 
 Sounding more human. All off by default. See [Sounding more human](#sounding-more-human-opt-in).
 

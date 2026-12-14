@@ -94,9 +94,21 @@ STT_TERMS_MAX: Final = 100
 STT_TERM_CHARS: Final = 32
 
 # The end-of-turn judges the shadow trial can ask, none by default: ``words`` is the local
-# check on the words (kit's ``judge_turn``), the rest are hosted decision models.
-ShadowJudgeName = Literal["words", "jev", "clef", "d1.2"]
-SHADOW_JUDGES: Final[tuple[ShadowJudgeName, ...]] = ("words", "jev", "clef", "d1.2")
+# check on the words (kit's ``judge_turn``), ``local`` a decision model served on this
+# machine, the rest decision models on OpenRouter.
+ShadowJudgeName = Literal["words", "local", "jev", "clef", "d1.2", "pplx"]
+SHADOW_JUDGES: Final[tuple[ShadowJudgeName, ...]] = (
+    "words",
+    "local",
+    "jev",
+    "clef",
+    "d1.2",
+    "pplx",
+)
+# Where the ``local`` judge's Jev-compatible server listens (Ollaya's default port) and the
+# model it asks.
+DEFAULT_SHADOW_LOCAL_URL: Final = "http://localhost:11435"
+DEFAULT_SHADOW_LOCAL_MODEL: Final = "pplx-decider"
 # The quiet after the user's last voiced audio before the judges are asked.
 DEFAULT_SHADOW_PAUSE_MS: Final = 250
 
@@ -673,11 +685,12 @@ class ShadowTune:
     pause_ms : int
         Quiet after the last voiced audio before the judges are asked, 100 to 1000.
     openrouter_key : str
-        The OpenRouter key the ``jev`` judge is sent through.
-    cloudflare_account, cloudflare_token : str
-        The Cloudflare account id and API token for the ``clef`` judge.
-    liquid_key : str
-        The Liquid AI key for the ``d1.2`` judge.
+        The OpenRouter key the ``jev``, ``clef``, ``d1.2`` and ``pplx`` judges are sent
+        through.
+    local_url : str
+        Where the ``local`` judge's Jev-compatible server (Ollaya, Ollama) listens.
+    local_model : str
+        The model the ``local`` judge asks there.
 
     Raises
     ------
@@ -688,9 +701,8 @@ class ShadowTune:
     judges: tuple[ShadowJudgeName, ...] = ()
     pause_ms: int = DEFAULT_SHADOW_PAUSE_MS
     openrouter_key: str = field(default="", repr=False)
-    cloudflare_account: str = ""
-    cloudflare_token: str = field(default="", repr=False)
-    liquid_key: str = field(default="", repr=False)
+    local_url: str = DEFAULT_SHADOW_LOCAL_URL
+    local_model: str = DEFAULT_SHADOW_LOCAL_MODEL
 
     def __post_init__(self) -> None:
         """Reject an unknown judge or a pause ``from_env`` would not give.
@@ -719,9 +731,10 @@ class ShadowTune:
             judges=_shadow_judges(),
             pause_ms=_SHADOW_PAUSE.read(),
             openrouter_key=read_text("OPENROUTER_API_KEY"),
-            cloudflare_account=read_text("FISH_VOICE_CLOUDFLARE_ACCOUNT"),
-            cloudflare_token=read_text("FISH_VOICE_CLOUDFLARE_TOKEN"),
-            liquid_key=read_text("FISH_VOICE_LIQUID_KEY"),
+            local_url=read_text("FISH_VOICE_SHADOW_LOCAL_URL", DEFAULT_SHADOW_LOCAL_URL)
+            or DEFAULT_SHADOW_LOCAL_URL,
+            local_model=read_text("FISH_VOICE_SHADOW_LOCAL_MODEL", DEFAULT_SHADOW_LOCAL_MODEL)
+            or DEFAULT_SHADOW_LOCAL_MODEL,
         )
 
 

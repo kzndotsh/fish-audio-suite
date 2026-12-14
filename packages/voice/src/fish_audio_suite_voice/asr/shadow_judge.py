@@ -9,10 +9,12 @@ took to end from that last voice. Nothing here changes when a turn ends:
 ``scripts/shadow_report.py`` reads the logs and says whether a judge would have ended turns
 sooner without cutting anyone off.
 
-The judges are the local words check (kit's ``judge_turn``, 1 or 0) and hosted decision
-models that answer a yes/no question with a probability: TypeSafe's Jev through
-OpenRouter, Cloudflare's Clef 2 on Workers AI, and Liquid AI's d1.2. Each hosted judge
-is sent the words and the bot's last line, nothing else.
+The judges are the local words check (kit's ``judge_turn``, 1 or 0) and decision models
+that answer a yes/no question with a probability: TypeSafe's Jev, Cloudflare's Clef 2,
+Liquid AI's d1.2 and Perplexity's free Decider Flash, all through OpenRouter's Decisions
+API on one key, and ``local``, any open decision model served on this machine by a
+Jev-compatible server such as Ollaya or Ollama, with no key. Each model is sent the words
+and the bot's last line, nothing else.
 """
 
 from __future__ import annotations
@@ -60,11 +62,14 @@ DONE_QUESTION: Final[dict[str, Any]] = {
         "false": "The user is mid-thought, pausing to think, or trailing off, and will go on.",
     },
 }
-_OPENROUTER_URL: Final = "https://openrouter.ai/api/v1/systemone"
-_CLOUDFLARE_URL: Final = (
-    "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/cloudflare/clef-2"
-)
-_LIQUID_URL: Final = "https://api.liquid.ai/decisions/v1/systemone"
+_OPENROUTER_URL: Final = "https://openrouter.ai/api/v1/decisions"
+# The OpenRouter model each hosted judge asks.
+_OPENROUTER_MODELS: Final[Mapping[str, str]] = {
+    "jev": "typesafe/jev-1.14",
+    "clef": "cloudflare/clef-2",
+    "d1.2": "liquid/d1.2",
+    "pplx": "perplexity/pplx-decider-flash-v1.3:free",
+}
 
 
 class _Judge(Protocol):
@@ -111,7 +116,7 @@ def decision_probability(body: object) -> float:
     Parameters
     ----------
     body : object
-        The JSON answer. Cloudflare wraps it in ``result``; OpenRouter and Liquid do not.
+        The JSON answer, from OpenRouter or a Jev-compatible server.
 
     Returns
     -------
@@ -127,11 +132,7 @@ def decision_probability(body: object) -> float:
     --------
     >>> decision_probability({"answers": {"done": {"type": "noul", "noul": 0.96}}})
     0.96
-    >>> decision_probability({"result": {"answers": {"done": {"noul": 0.1}}}, "success": True})
-    0.1
     """
-    if isinstance(body, dict) and isinstance(body.get("result"), dict):
-        body = body["result"]
     answers = body.get("answers") if isinstance(body, dict) else None
     answer = answers.get(_QUESTION) if isinstance(answers, dict) else None
     value = answer.get("noul") if isinstance(answer, dict) else None
@@ -145,21 +146,14 @@ def _judge(name: ShadowJudgeName, tune: ShadowTune, client: httpx.AsyncClient) -
     """Build one judge, or None with a warning when its key is missing."""
     if name == "words":
         return _WordsJudge()
-    hosted = {
-        "jev": (tune.openrouter_key, _OPENROUTER_URL, "typesafe/jev", "OPENROUTER_API_KEY"),
-        "clef": (
-            tune.cloudflare_token if tune.cloudflare_account else "",
-            _CLOUDFLARE_URL.format(account=tune.cloudflare_account),
-            "clef-2",
-            "FISH_VOICE_CLOUDFLARE_ACCOUNT and FISH_VOICE_CLOUDFLARE_TOKEN",
-        ),
-        "d1.2": (tune.liquid_key, _LIQUID_URL, "d1.2", "FISH_VOICE_LIQUID_KEY"),
-    }
-    key, url, model, needs = hosted[name]
-    if not key:
-        warn(f"fish-voice: the {name} shadow judge needs {needs}, leaving it out")
+    if name == "local":
+        url = tune.local_url.rstrip("/") + "/v1/systemone"
+        return _DecisionJudge(name, url, tune.local_model, {}, client)
+    if not tune.openrouter_key:
+        warn(f"fish-voice: the {name} shadow judge needs OPENROUTER_API_KEY, leaving it out")
         return None
-    return _DecisionJudge(name, url, model, {"Authorization": f"Bearer {key}"}, client)
+    headers = {"Authorization": f"Bearer {tune.openrouter_key}"}
+    return _DecisionJudge(name, _OPENROUTER_URL, _OPENROUTER_MODELS[name], headers, client)
 
 
 def open_shadow_judges(tune: ShadowTune, stt_provider: str) -> ShadowJudges | None:
