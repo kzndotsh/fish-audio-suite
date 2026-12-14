@@ -46,8 +46,17 @@ _VOICE_RULES: Final = (
     "from an earlier reply. Before you answer, look at how your last few replies began, and "
     "begin this one with different words and a different shape. The same exclamation, sound "
     "or form of address in reply after reply sounds scripted: use any one of them only now "
-    "and then. A natural 'um', 'well' or trailing off is fine, at most once in a "
-    "reply and not in every reply. Match the user's energy: slower and softer when they are, "
+    "and then. "
+    "Sound like someone thinking out loud, not someone reading a finished answer. Real speech "
+    "has texture. A filler such as um, uh, well, so or I mean while you find the word. A false "
+    "start you drop and restart, as in 'It's on, well, it's just past the bridge.' A quick "
+    "self-correction, as in 'Tuesday, no, Wednesday.' A word repeated as you get going, as in "
+    "'it's, it's kind of wild.' Trailing off when the rest is obvious. Most replies have one "
+    "or two of these, placed where a person really would hesitate: before a hard or exact word, "
+    "when you change your mind, or while the thought is still forming. A short, sure answer can "
+    "have none. Vary which kind you use, never put one in every sentence, and keep numbers, "
+    "names and steps the user must follow clean. "
+    "Match the user's energy: slower and softer when they are, "
     "livelier when they are. Write numbers and symbols out as words. "
     "Write for the ear: no dashes, semicolons or parentheses, just commas and periods. "
 )
@@ -71,7 +80,8 @@ _LISTED_CUES: Final = (
     "Ha ha, [sighing] Oh well), use them sparingly, and never the same one twice in a row. "
     f"[{_SHORT_BREAK}] is a short pause and [{_LONG_BREAK}] a longer one: use them only in the "
     "middle of a sentence, never beside a period, question mark or exclamation mark, and most "
-    "replies need none. "
+    "replies need none. A hesitation or a self-correction mid-sentence is the best place for "
+    f"[{_SHORT_BREAK}]. "
 )
 
 _DIRECTED_CUES: Final = (
@@ -90,6 +100,8 @@ _DIRECTED_CUES: Final = (
     "A short pause is a breath or a beat: while you think mid-sentence, before a punchline or a surprising word, after a soft um or well, or when you change your mind partway. "
     "A long pause is a weighted silence: before something serious, honest or hard to say, after a heavy question to let it land, or before you shift to a new thought. "
     "Never stack two pauses, and never put one at the very start or end of a reply. "
+    "When you hesitate, restart or catch yourself, a direction such as searching for the word, "
+    "catching yourself or stumbling a little lets the voice perform it instead of reading it. "
     "Never write <break> or any other angle-bracket pause tag: the voice does not read it and the pause is lost. "
     "Never write more than two directions in a row without words between them. Use sounds when they make the moment more real; do not overuse them. "
     "To color only a few words, wrap them in one of these tags and close it after them: "

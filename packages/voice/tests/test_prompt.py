@@ -102,3 +102,11 @@ def test_every_sound_and_pause_the_default_prompt_names_is_a_fish_cue() -> None:
     for pause in FISH_BREAKS:
         assert f"[{pause}]" in DEFAULT_SYSTEM_PROMPT
         assert _official_keeps(pause)
+
+
+@pytest.mark.parametrize("model", ["s3-pro", "drama-3", "s2.1-pro"])
+def test_every_prompt_asks_for_spoken_texture(model: str) -> None:
+    prompt = default_system_prompt(model)
+    assert "false start" in prompt
+    assert "self-correction" in prompt
+    assert "at most once in a reply" not in prompt
