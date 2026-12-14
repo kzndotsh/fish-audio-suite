@@ -47,8 +47,9 @@ def test_the_directed_prompt_asks_for_pauses_as_directions_and_never_a_break_tag
     # Drama 3 takes a pause as a free direction where it falls; <break> is scrubbed as HTML.
     rule = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if s.startswith("A pause"))
     assert "short pause or long pause" in rule
-    # Pauses add nuance to a call, so they are asked for often, each with when it fits.
-    assert "use them often" in DIRECTED_SYSTEM_PROMPT
+    # A pause goes only where a person would stop: "use them often" stamped one after every first sentence.
+    assert "many replies need none" in DIRECTED_SYSTEM_PROMPT
+    assert "use them often" not in DIRECTED_SYSTEM_PROMPT
     assert any(s.startswith("A short pause is") for s in DIRECTED_SYSTEM_PROMPT.split(". "))
     assert any(s.startswith("A long pause is") for s in DIRECTED_SYSTEM_PROMPT.split(". "))
     never = next(s for s in DIRECTED_SYSTEM_PROMPT.split(". ") if "<break>" in s)
