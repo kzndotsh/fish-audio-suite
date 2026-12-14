@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from session_fakes import FakeBackend, ScriptedAsr, ScriptedRecordings, barge_clip, make_ctx
@@ -418,10 +418,12 @@ def test_a_turn_that_trails_off_waits_for_the_rest_and_joins_it(
     assert calls[1]["give_up_frames"] == 40
 
 
+@pytest.mark.parametrize("nothing", ["stopped", "noise"])
 def test_a_turn_that_trails_off_is_sent_as_it_was_when_nothing_more_comes(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, nothing: Literal["stopped", "noise"]
 ) -> None:
-    calls = _stream_in_turn(monkeypatch, _turn("so, um"), NoTurn("stopped"))
+    # ``stopped`` is the listen giving up with no speech; ``noise`` a sound that was not.
+    calls = _stream_in_turn(monkeypatch, _turn("so, um"), NoTurn(nothing))
     heard = asyncio.run(hear_line(_ctx(), ""))
     assert (heard.kind, heard.text) == ("line", "so, um")
     assert len(calls) == 2
@@ -479,3 +481,14 @@ def test_a_reply_started_early_while_holding_is_for_the_whole_turn(
     assert seen["dropped"]  # the reply to "I mean..." was thrown away before listening on
     assert ctx.chat.speculation is not None
     assert ctx.chat.speculation.text == "I mean... it works."
+
+
+def test_the_rest_of_a_turn_is_heard_the_usual_way_when_the_stream_fails_during_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rest = StreamFallback(((b"\x05\x00" * 480, True),), since=77)
+    _stream_in_turn(monkeypatch, _turn("I mean..."), rest)
+    recordings = ScriptedRecordings(monkeypatch, b"wav")
+    heard = asyncio.run(hear_line(_ctx(ScriptedAsr(monkeypatch, "it works so far.")), ""))
+    assert (heard.kind, heard.text) == ("line", "I mean... it works so far.")
+    assert recordings.calls[0]["carried"] is rest  # the speech so far is not lost
