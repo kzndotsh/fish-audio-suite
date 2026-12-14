@@ -270,12 +270,16 @@ class ShadowTurn:
     def __init__(self, owner: ShadowJudges, reply: str) -> None:
         self._owner = owner
         self._reply: str = reply
-        self.id: str = "t" + secrets.token_hex(
-            4
-        )  # a letter first, so the log never reads it as a number
+        # A letter first, so the log never reads the id as a number.
+        self.id: str = "t" + secrets.token_hex(4)
         self.pauses: list[_Pause] = []
 
-    async def watch(self, words: Callable[[], str], last_voice: Callable[[], float]) -> None:
+    async def watch(
+        self,
+        words: Callable[[], str],
+        last_voice: Callable[[], float],
+        caught_up: Callable[[], bool] = lambda: True,
+    ) -> None:
         """Ask the judges at every pause until cancelled.
 
         Parameters
@@ -284,10 +288,16 @@ class ShadowTurn:
             The words heard so far.
         last_voice : Callable
             When the last voiced frame was heard, on the owner's clock; 0 before any.
+        caught_up : Callable, optional
+            Whether every frame the mic captured has been read. While frames wait unread,
+            one of them may be voiced, so ``last_voice`` is not yet the last and no pause is
+            judged.
         """
         owner = self._owner
         while True:
             await asyncio.sleep(_POLL_S)
+            if not caught_up():
+                continue
             voice_at = last_voice()
             text = words().strip()
             if not voice_at or not text:
@@ -307,7 +317,7 @@ class ShadowTurn:
         tag = f"{self.id}.{pause.number}"
         try:
             p = await asyncio.wait_for(judge(self._reply, pause.words), _JUDGE_TIMEOUT_S)
-        except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+        except Exception as exc:  # noqa: BLE001 - a judge that fails is logged and the trial goes on
             debug(
                 "shadow.judge pause={} judge={} error={} judge_ms={:.0f}",
                 tag,
@@ -354,13 +364,16 @@ class ShadowTurn:
 
 @contextlib.asynccontextmanager
 async def watching(
-    shadow: ShadowTurn | None, words: Callable[[], str], last_voice: Callable[[], float]
+    shadow: ShadowTurn | None,
+    words: Callable[[], str],
+    last_voice: Callable[[], float],
+    caught_up: Callable[[], bool],
 ) -> AsyncGenerator[None]:
     """Run ``shadow.watch`` for the body of the block, when there is a shadow turn."""
     if shadow is None:
         yield
         return
-    task = asyncio.create_task(shadow.watch(words, last_voice), name="shadow-watch")
+    task = asyncio.create_task(shadow.watch(words, last_voice, caught_up), name="shadow-watch")
     try:
         yield
     finally:
