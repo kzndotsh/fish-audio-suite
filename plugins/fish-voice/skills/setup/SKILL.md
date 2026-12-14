@@ -25,7 +25,8 @@ The daemon opens the microphone and speaker through PortAudio. Windows and macOS
 on Linux it is a system package: `sudo apt install libportaudio2` (Debian, Ubuntu),
 `sudo dnf install portaudio` (Fedora). On NixOS the plugin finds it through nix-ld: set `programs.nix-ld.enable = true`, add
 `portaudio` to `programs.nix-ld.libraries`, and have `binutils` or `gcc` installed (Python finds the library
-through `ld`). Step 3 reports whether it loads.
+through `ld`), then rebuild and log in again so Claude Code sees `NIX_LD_LIBRARY_PATH`. Step 3
+reports whether it loads.
 
 ## 3. The doctor
 
