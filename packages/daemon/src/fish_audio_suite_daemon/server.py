@@ -9,7 +9,7 @@ import logging
 import math
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Final
+from typing import Any, Final, cast
 from urllib.parse import parse_qs
 
 from fish_audio_suite_daemon.protocol import KEEPALIVE_S, MAX_BODY_BYTES, PROTOCOL
@@ -100,6 +100,19 @@ def _speak_stream(service: DaemonService, body: Body) -> tuple[int, Body]:
     )
 
 
+def _working(service: DaemonService, body: Body) -> tuple[int, Body]:
+    found = body.get("input")
+    if found is not None and not isinstance(found, dict):
+        raise ServiceError(400, "bad_request", "input must be an object")
+    tool_input = cast("dict[str, object] | None", found)
+    return 200, service.working(
+        _text(body, "session"),
+        tool=_opt_text(body, "tool"),
+        tool_input=tool_input,
+        done=_flag(body, "done", default=False),
+    )
+
+
 def _mod(service: DaemonService, body: Body) -> tuple[int, Body]:
     if "attached" not in body:
         raise ServiceError(400, "bad_request", "attached must be true or false")
@@ -117,6 +130,7 @@ ROUTES: Final[dict[tuple[str, str], Route]] = {
     ("POST", "/v1/converse"): _converse,
     ("POST", "/v1/speak/stream"): _speak_stream,
     ("POST", "/v1/mod"): _mod,
+    ("POST", "/v1/working"): _working,
     ("POST", "/v1/play"): lambda s, b: (202, s.play(_text(b, "sound"))),
     ("POST", "/v1/stop"): lambda s, b: (200, s.stop(session=_opt_text(b, "session"))),
     ("POST", "/v1/mute"): _mute,

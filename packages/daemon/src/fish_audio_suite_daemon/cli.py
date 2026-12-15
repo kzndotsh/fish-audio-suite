@@ -26,6 +26,7 @@ from fish_audio_suite_daemon.config import (
 )
 from fish_audio_suite_daemon.doctor import run_checks
 from fish_audio_suite_daemon.earcons import EARCONS
+from fish_audio_suite_daemon.holding import tool_input_summary
 from fish_audio_suite_daemon.launch import start_background
 from fish_audio_suite_daemon.protocol import LISTEN_MODES
 from fish_audio_suite_daemon.state import (
@@ -83,6 +84,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read the session from a Claude Code hook's JSON on stdin (session_id); "
         "everything when it has none",
+    )
+    sub.add_parser(
+        "working",
+        help="for a Claude Code hook: read its JSON on stdin and tell the daemon which tool "
+        "runs (PreToolUse) or that the turn is over (Stop), for the holding phrases",
     )
     play = sub.add_parser("play", help="play an earcon through the daemon, silently if none runs")
     play.add_argument("sound", choices=sorted(EARCONS))
@@ -187,12 +193,11 @@ def _stop(directory: Path) -> int:
     return 1
 
 
-def _hook_session(stream: TextIO | None) -> str | None:
-    """Return ``session_id`` from a hook's JSON input, or None for anything else.
+def _hook_event(stream: TextIO | None) -> dict[str, object] | None:
+    """Return a hook's JSON input as a dict, or None for anything else.
 
-    The read runs on a daemon thread with a deadline, so a hook whose stdin never closes still
-    hushes (everything) at once. Input that is not JSON, too long, or has no usable
-    ``session_id`` is None too: a hook must never fail.
+    The read runs on a daemon thread with a deadline, so a hook whose stdin never closes does
+    not wait. Input that is not a JSON object, or is too long, is None: a hook must never fail.
     """
     box: list[bytes] = []
 
@@ -213,10 +218,43 @@ def _hook_session(stream: TextIO | None) -> str | None:
         return None
     if not isinstance(event, dict):
         return None
-    found: object = cast("dict[str, object]", event).get("session_id")
+    return cast("dict[str, object]", event)
+
+
+def _hook_session(stream: TextIO | None) -> str | None:
+    """Return ``session_id`` from a hook's JSON input, or None for anything else.
+
+    A hook whose stdin never closes still hushes (everything) at once, and input with no
+    usable ``session_id`` is None too.
+    """
+    return _event_session(_hook_event(stream))
+
+
+def _event_session(event: dict[str, object] | None) -> str | None:
+    found = None if event is None else event.get("session_id")
     if not isinstance(found, str):
         return None
     return found.strip() or None
+
+
+def _working(directory: Path, event: dict[str, object] | None) -> int:
+    """Pass a ``PreToolUse`` or ``Stop`` hook on to the daemon: quick, silent, and 0 always."""
+    session = _event_session(event)
+    if event is None or session is None:
+        return 0
+    name = event.get("hook_event_name")
+    tool = event.get("tool_name")
+    try:
+        client = DaemonClient.from_state(directory, timeout_s=_HOOK_TIMEOUT_S)
+        if name == "PreToolUse" and isinstance(tool, str) and tool.strip():
+            client.working(
+                session, tool=tool, tool_input=tool_input_summary(event.get("tool_input"))
+            )
+        elif name in ("Stop", "StopFailure", "SessionEnd"):
+            client.working(session, done=True)
+    except (DaemonError, OSError, ValueError):
+        pass  # no daemon, an unsafe folder, a slow or garbled reply: a hook must never fail or wait
+    return 0
 
 
 def _hook(directory: Path, command: str, sound: str | None, session: str | None = None) -> int:
@@ -304,6 +342,8 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
         if session is None and getattr(args, "hook_stdin", False):
             session = _hook_session(sys.stdin)
         return _hook(directory, command, getattr(args, "sound", None), session)
+    if command == "working":
+        return _working(directory, _hook_event(sys.stdin))
     if command == "start":
         return _start(args, directory)
     if command == "stop":

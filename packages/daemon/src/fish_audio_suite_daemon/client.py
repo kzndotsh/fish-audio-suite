@@ -276,6 +276,39 @@ class DaemonClient:
         body: Json = {"session": session, "attached": attached, "speak_mode": speak_mode}
         return self._post("/v1/mod", body)
 
+    def working(
+        self,
+        session: str,
+        *,
+        tool: str | None = None,
+        tool_input: dict[str, str] | None = None,
+        done: bool = False,
+    ) -> Json:
+        """Tell the daemon what a session's Claude is doing, for its holding phrases.
+
+        Parameters
+        ----------
+        session : str
+            The Claude Code session.
+        tool : str or None, optional
+            The tool that is starting.
+        tool_input : dict or None, optional
+            Short fields of its input (``holding.tool_input_summary``).
+        done : bool, optional
+            The turn is over.
+
+        Returns
+        -------
+        dict
+            ``holding``: whether phrases may be said for the turn.
+        """
+        body: Json = {"session": session, "done": done}
+        if tool is not None:
+            body["tool"] = tool
+        if tool_input:
+            body["input"] = tool_input
+        return self._post("/v1/working", body)
+
     def poll_events(self, after: int | None = None, *, timeout_s: float = 20.0) -> Json:
         """Wait for events after one already seen, without holding a stream open.
 

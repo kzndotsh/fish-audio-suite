@@ -18,6 +18,7 @@ from fish_audio_suite_daemon._version import read_version
 from fish_audio_suite_daemon.config import DaemonConfig
 from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
+from fish_audio_suite_daemon.holding import HoldingTimer, PhrasePicker, describe
 from fish_audio_suite_daemon.hub import EventHub
 from fish_audio_suite_daemon.protocol import LISTEN_MODES, PROTOCOL, DaemonState
 from fish_audio_suite_daemon.spoken_forms import SpokenStream, spoken_form
@@ -59,6 +60,8 @@ _MAX_STREAM_ID: Final = 200
 MOD_TTL_S: Final = 120.0
 """How long a mod counts as attached after it last said so. It repeats the call as it polls."""
 SPEAK_MODES: Final = ("all", "final", "off")
+HOLDING_TICK_S: Final = 0.25
+"""How often the daemon checks whether a holding phrase is due."""
 
 type Result = dict[str, Any]
 
@@ -187,6 +190,10 @@ class DaemonService:
         Monotonic seconds. Tests pass their own.
     stream_idle_s : float, optional
         How long a speech stream waits for its next piece before it ends.
+    holding : HoldingTimer or None, optional
+        When holding phrases are due. Tests pass one with short waits.
+    holding_tick_s : float, optional
+        How often the daemon checks whether a holding phrase is due.
 
     Notes
     -----
@@ -204,6 +211,8 @@ class DaemonService:
         hub: EventHub | None = None,
         clock: Callable[[], float] = time.monotonic,
         stream_idle_s: float = STREAM_IDLE_S,
+        holding: HoldingTimer | None = None,
+        holding_tick_s: float = HOLDING_TICK_S,
     ) -> None:
         self.hub: EventHub = hub or EventHub()
         self._stream_idle_s = stream_idle_s
@@ -227,6 +236,11 @@ class DaemonService:
         self._worker: _Worker | None = None
         self._last_state: DaemonState | None = None
         self._last_activity = clock()
+        self._holding = holding or HoldingTimer()
+        self._picker = PhrasePicker()
+        self._holding_tick_s = holding_tick_s
+        self._holding_thread: threading.Thread | None = None
+        self._closed = threading.Event()
         self._unsubscribe = engine.subscribe(self._on_engine_event)
 
     # -- reading -------------------------------------------------------------------------
@@ -277,6 +291,9 @@ class DaemonService:
             self.hub.publish("state", state=state)
 
     def _on_engine_event(self, event: Event) -> None:
+        if isinstance(event, Speaking | Interim):
+            with self._cond:
+                self._holding.heard(self._clock())
         if isinstance(event, Listening):
             self._refresh_state()
             self.hub.publish("listening")
@@ -877,6 +894,101 @@ class DaemonService:
                 heard = self._listen(timeout_s, call)
             return {"speak": spoken, "listen": heard}
 
+    # -- holding phrases -----------------------------------------------------------------
+
+    def working(
+        self,
+        session: str,
+        *,
+        tool: str | None = None,
+        tool_input: dict[str, object] | None = None,
+        done: bool = False,
+    ) -> Result:
+        """Note what a session's Claude is doing, for the holding phrases.
+
+        Parameters
+        ----------
+        session : str
+            The Claude Code session.
+        tool : str or None, optional
+            The tool that is starting (the plugin's ``PreToolUse`` hook).
+        tool_input : dict or None, optional
+            The few short fields of its input that a phrase can name (file, command, pattern).
+        done : bool, optional
+            The turn is over (the ``Stop`` hook): no more phrases for it.
+
+        Returns
+        -------
+        dict
+            ``holding``: True while phrases may be said for the turn. They are only said for
+            a session with a hands-free mod attached that speaks (``speak_mode`` not ``off``).
+
+        Raises
+        ------
+        ServiceError
+            400 for a blank session.
+        """
+        cleaned = self._session(session)
+        if cleaned is None:
+            raise ServiceError(400, "bad_request", "session must be 1 to 200 characters")
+        activity = None if done or tool is None else describe(tool, tool_input)
+        with self._cond:
+            if done or not self._mod_voices(cleaned):
+                self._holding.done(cleaned)
+                return {"holding": False}
+            if activity is None:  # the voice tools speak for themselves
+                return {"holding": cleaned in self._holding.sessions}
+            self._holding.tool(cleaned, activity, self._clock())
+            if self._holding_thread is None and not self._closed.is_set():
+                self._holding_thread = threading.Thread(
+                    target=self._holding_loop, name="daemon-holding", daemon=True
+                )
+                self._holding_thread.start()
+        return {"holding": True}
+
+    def _mod_voices(self, session: str) -> bool:
+        """Say whether a mod that speaks is attached to ``session``. Holds ``_cond``."""
+        self._live_mods()
+        mod = self._mods.get(session)
+        return mod is not None and mod[0] != "off"
+
+    def _holding_loop(self) -> None:
+        while not self._closed.wait(self._holding_tick_s):
+            now = self._clock()
+            with self._cond:
+                # Speech, a foreground listen, or a reply still streaming in is not silence.
+                # The always-on loop's own listen is.
+                busy = (
+                    self._engine.state == "speaking"
+                    or self._foreground > 0
+                    or any(owner in self._holding.sessions for owner, _ in self._streams)
+                )
+                if busy:
+                    self._holding.heard(now)
+                    continue
+                due = self._holding.due(now)
+                if due is None:
+                    continue
+                session, activity, level = due
+                self._holding.said(session, now)
+                if not self._mod_voices(session):
+                    self._holding.done(session)
+                    continue
+                phrase = self._picker.pick(activity, level)
+            self._say_holding(session, phrase)
+
+    def _say_holding(self, session: str, phrase: str) -> None:
+        """Say a holding phrase for ``session``. It never counts as the session having spoken."""
+        try:
+            with self._foreground_call(session) as call:
+                self._speak(phrase, call)
+        except ServiceError as e:
+            _log.info("holding phrase not said: %s", e)
+        else:
+            self.hub.publish("holding", session=session, text=phrase)
+        with self._cond:
+            self._holding.heard(self._clock())
+
     def play(self, sound: str) -> Result:
         """Play an earcon through the engine, so the echo canceller hears it.
 
@@ -936,8 +1048,8 @@ class DaemonService:
         -------
         dict
             ``stopped``: True. An always-on loop stays armed. It also ends the speech streams
-            stopped, and forgets which sessions spoke, since a stop (the plugin's Interrupt
-            hook) ends a turn that has no Stop.
+            stopped and their sessions' holding phrases, and forgets which sessions spoke,
+            since a stop (the plugin's Interrupt hook) ends a turn that has no Stop.
 
         Raises
         ------
@@ -946,6 +1058,7 @@ class DaemonService:
         """
         cleaned = self._session(session)
         with self._cond:
+            self._holding.done(cleaned)
             if cleaned is None:
                 self._spoke.clear()
             else:
@@ -1071,7 +1184,8 @@ class DaemonService:
         return {"shutting_down": True}
 
     def close(self) -> None:
-        """Stop the background listen and the subscription to the engine's events."""
+        """Stop the background listen, the holding phrases and the subscription to events."""
+        self._closed.set()
         self.disarm()
         self._unsubscribe()
 
