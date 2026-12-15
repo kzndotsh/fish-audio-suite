@@ -448,3 +448,13 @@ def test_the_fake_engine_raises_what_a_failing_stream_raised(running: Running) -
 
     with pytest.raises(ValueError, match="the pieces broke"):
         running.engine.speak(pieces())
+
+
+def test_a_reply_cut_off_again_and_again_with_no_words_ends(running: Running) -> None:
+    for _ in range(4):  # the speaker's own echo, say, trips the barge-in every time
+        running.engine.spoken.put(SpeakResult(False, "", "barge_in"))
+        running.engine.heard.put(None)
+    running.client.speak_stream(session="s1", stream="t:0", text="Hello there. ", end=True)
+    eventually(lambda: len(_events(running, "resumed")) == 2)
+    eventually(lambda: running.daemon.service.status()["state"] == "idle")
+    assert len(running.engine.speak_calls) == 3  # the reply, then two resumes, no more
