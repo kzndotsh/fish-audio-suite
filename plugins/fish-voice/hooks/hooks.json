@@ -118,6 +118,18 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "UV_OFFLINE=1 sh \"${CLAUDE_PLUGIN_ROOT}/scripts/fish-voice-daemon.sh\" working >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
