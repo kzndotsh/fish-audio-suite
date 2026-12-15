@@ -10,7 +10,7 @@ from itertools import pairwise
 from typing import cast
 
 import pytest
-from daemon_helpers import FakeEngine, Running, eventually
+from daemon_helpers import FakeEngine, Running, eventually, said
 
 from fish_audio_suite_daemon import DaemonConfig
 from fish_audio_suite_daemon import cli as cli_module
@@ -22,6 +22,7 @@ from fish_audio_suite_daemon.holding import (
     tool_input_summary,
 )
 from fish_audio_suite_daemon.service import DaemonService
+from fish_audio_suite_voice import SpeakResult
 
 # -- describe ------------------------------------------------------------------------------
 
@@ -208,7 +209,7 @@ def test_the_working_route_and_the_hook_command(
     }
     monkeypatch.setattr("sys.stdin", cast("io.TextIOWrapper", Stdin(json.dumps(hook))))
     assert cli_module.main(["--state-dir", str(running.directory), "working"]) == 0
-    assert running.daemon.service.working("s1", tool="Read") == {"holding": True}
+    assert running.daemon.service.working("s1") == {"holding": True}  # a query starts nothing
     monkeypatch.setattr("sys.stdin", cast("io.TextIOWrapper", Stdin("not json")))
     assert cli_module.main(["--state-dir", str(running.directory), "working"]) == 0
 
@@ -230,5 +231,44 @@ def test_a_blank_tool_name_starts_nothing(engine: FakeEngine) -> None:
     try:
         service.set_mod("s1", attached=True)
         assert service.working("s1", tool="  ") == {"holding": False}
+    finally:
+        service.close()
+
+
+def test_a_late_tool_from_an_ended_turn_starts_nothing() -> None:
+    timer = HoldingTimer(first_s=1)
+    timer.done("s", at=100.0)
+    assert not timer.tool("s", Activity("read"), now=0, at=99.0)  # its hook started first
+    assert timer.sessions == []
+    assert timer.tool("s", Activity("read"), now=0, at=101.0)
+
+
+def test_a_late_end_from_an_earlier_turn_ends_nothing() -> None:
+    timer = HoldingTimer(first_s=1)
+    timer.tool("s", Activity("read"), now=0, at=200.0)
+    timer.done("s", at=150.0)
+    assert timer.sessions == ["s"]
+
+
+def test_a_turn_with_no_tool_for_long_is_dropped_and_gaps_never_overflow() -> None:
+    timer = HoldingTimer(first_s=1, idle_s=600)
+    timer.tool("s", Activity("read"), now=0)
+    assert timer.due(700) is None
+    assert timer.sessions == []
+    assert timer.gap(5000) == timer.max_gap_s
+
+
+def test_words_said_over_a_phrase_are_heard(engine: FakeEngine) -> None:
+    engine.spoken.put(SpeakResult(completed=False, heard="One", interrupted_by="barge_in"))
+    engine.heard.put(said("wait, use the other file"))
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Read")
+        events = eventually(
+            lambda: [e for e in service.hub.poll(0, 0)[0] if e["type"] == "utterance"]
+        )
+        assert events[0]["text"] == "wait, use the other file"
+        assert events[0]["barge_in"] is True
     finally:
         service.close()

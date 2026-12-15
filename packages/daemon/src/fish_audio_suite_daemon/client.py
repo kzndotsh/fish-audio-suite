@@ -283,6 +283,7 @@ class DaemonClient:
         tool: str | None = None,
         tool_input: dict[str, str] | None = None,
         done: bool = False,
+        at: float | None = None,
     ) -> Json:
         """Tell the daemon what a session's Claude is doing, for its holding phrases.
 
@@ -296,6 +297,9 @@ class DaemonClient:
             Short fields of its input (``holding.tool_input_summary``).
         done : bool, optional
             The turn is over.
+        at : float or None, optional
+            When the hook started, in epoch seconds, so the daemon can put late requests in
+            order.
 
         Returns
         -------
@@ -303,6 +307,8 @@ class DaemonClient:
             ``holding``: whether phrases may be said for the turn.
         """
         body: Json = {"session": session, "done": done}
+        if at is not None:
+            body["at"] = at
         if tool is not None:
             body["tool"] = tool
         if tool_input:

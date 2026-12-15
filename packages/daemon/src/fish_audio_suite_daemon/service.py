@@ -906,6 +906,7 @@ class DaemonService:
         tool: str | None = None,
         tool_input: dict[str, object] | None = None,
         done: bool = False,
+        at: float | None = None,
     ) -> Result:
         """Note what a session's Claude is doing, for the holding phrases.
 
@@ -919,6 +920,9 @@ class DaemonService:
             The few short fields of its input that a phrase can name (file, command, pattern).
         done : bool, optional
             The turn is over (the ``Stop`` hook): no more phrases for it.
+        at : float or None, optional
+            When the hook started, in epoch seconds. Hooks run in the background, so a tool
+            from before the turn's end, or an end from before its latest tool, is ignored.
 
         Returns
         -------
@@ -938,11 +942,15 @@ class DaemonService:
         activity = None if done or tool is None else describe(tool, tool_input)
         with self._cond:
             if done or not self._mod_voices(cleaned):
-                self._holding.done(cleaned)
-                return {"holding": False}
+                if not done:
+                    _log.info("holding: no speaking mod for %s, so no phrases", cleaned)
+                self._holding.done(cleaned, at)
+                return {"holding": cleaned in self._holding.sessions}
             if activity is None:  # the voice tools speak for themselves
                 return {"holding": cleaned in self._holding.sessions}
-            self._holding.tool(cleaned, activity, self._clock())
+            if not self._holding.tool(cleaned, activity, self._clock(), at):
+                _log.info("holding: ignored a late %s for %s", tool, cleaned)
+                return {"holding": False}
             if self._holding_thread is None and not self._closed.is_set():
                 self._holding_thread = threading.Thread(
                     target=self._holding_loop, name="daemon-holding", daemon=True
@@ -992,7 +1000,12 @@ class DaemonService:
                 with self._cond:
                     if session not in self._holding.sessions:
                         return
-                done = self._speak(phrase, call)
+                done = self._speak(phrase, call, then_listen=True)
+                # Words said over the phrase are taken now, in the same call, as a streamed
+                # reply's are, so the next speech cannot drop them.
+                if done["interrupted_by"] == "barge_in":
+                    self._hear_interruption(call)
+            _log.info("holding phrase for %s: %r, heard %r", session, phrase, done["heard"])
             if done["heard"]:
                 self.hub.publish("holding", session=session, text=phrase)
         except Exception as e:  # noqa: BLE001 - one failed phrase must not end the holding loop
@@ -1070,7 +1083,7 @@ class DaemonService:
         """
         cleaned = self._session(session)
         with self._cond:
-            self._holding.done(cleaned)
+            self._holding.done(cleaned, None if cleaned is None else time.time())
             if cleaned is None:
                 self._spoke.clear()
             else:
