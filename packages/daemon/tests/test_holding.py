@@ -37,6 +37,10 @@ from fish_audio_suite_daemon.service import DaemonService
         ("Bash", {"command": "uv run ruff check ."}, Activity("lint")),
         ("Bash", {"command": "npm install left-pad"}, Activity("install")),
         ("Bash", {"command": "ls -la"}, Activity("run")),
+        ("Bash", {"command": "git commit -m 'make it faster'"}, Activity("git")),
+        ("Bash", {"command": "cd packages && python -m pytest -q"}, Activity("test")),
+        ("Bash", {"command": "echo pytest"}, Activity("run")),
+        ("Bash", {"command": "make wheel"}, Activity("build")),
         ("Grep", {"pattern": "barge_in"}, Activity("search", "barge_in")),
         ("Grep", {"pattern": r"def \w+\("}, Activity("search", None)),
         ("WebFetch", {"url": "https://www.fish.audio/docs/x"}, Activity("web", "fish.audio")),
@@ -62,6 +66,8 @@ def test_the_hook_sends_only_short_known_fields() -> None:
     assert set(summary) == {"file_path", "command"}
     assert len(summary["command"]) == 300
     assert tool_input_summary("not a dict") == {}
+    long_path = "/deep" * 100 + "/engine.py"
+    assert tool_input_summary({"file_path": long_path})["file_path"].endswith("/engine.py")
 
 
 # -- the picker ----------------------------------------------------------------------------
@@ -205,3 +211,24 @@ def test_the_working_route_and_the_hook_command(
     assert running.daemon.service.working("s1", tool="Read") == {"holding": True}
     monkeypatch.setattr("sys.stdin", cast("io.TextIOWrapper", Stdin("not json")))
     assert cli_module.main(["--state-dir", str(running.directory), "working"]) == 0
+
+
+def test_a_phrase_does_not_take_the_floor(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.claim_floor("talking")
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Read")
+        eventually(lambda: engine.speak_calls)
+        assert service.status()["floor"] == "talking"
+    finally:
+        service.close()
+
+
+def test_a_blank_tool_name_starts_nothing(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        assert service.working("s1", tool="  ") == {"holding": False}
+    finally:
+        service.close()

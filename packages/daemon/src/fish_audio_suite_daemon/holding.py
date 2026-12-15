@@ -50,17 +50,25 @@ _INPUT_KEYS: Final = (
 """The tool input fields a phrase can use; the rest of the input is never sent."""
 _MAX_INPUT_CHARS: Final = 300
 
+# Each pattern is matched at the start of one command of a line ("cd x && uv run pytest"), so
+# words inside arguments ("git commit -m 'make it faster'") do not count.
+_RUNNER = r"((uv|poetry|pdm|hatch) run |python3? -m |npx |bunx |uvx )?"
 _TESTS = re.compile(
-    r"\b(pytest|vitest|jest|unittest|tox|nox|cargo test|go test|(npm|pnpm|yarn|bun|uv run|just) (run )?test)\b"
+    _RUNNER + r"(pytest|vitest|jest|unittest|tox|nox|cargo test|go test|"
+    r"(npm|pnpm|yarn|bun|just) (run )?test)\b"
 )
 _BUILD = re.compile(
-    r"\b(make|cargo build|tsc|vite build|(npm|pnpm|yarn|bun) (run )?build|uv build)\b"
+    _RUNNER + r"(make|cargo build|tsc|vite build|(npm|pnpm|yarn|bun) (run )?build|uv build)\b"
 )
 _INSTALL = re.compile(
-    r"\b(pip install|uv (sync|add|pip)|(npm|pnpm|yarn|bun) (i|install|add)|cargo add)\b"
+    r"(pip3? install|uv (sync|add|pip)|(npm|pnpm|yarn|bun) (i|install|add)|cargo add)\b"
 )
-_LINT = re.compile(r"\b(ruff|mypy|pyright|eslint|biome|prettier|clippy)\b")
-_GIT = re.compile(r"^\s*(git|gh)\b")
+_LINT = re.compile(
+    _RUNNER
+    + r"(ruff|mypy|pyright|basedpyright|eslint|biome|prettier|cargo clippy|just (lint|check))\b"
+)
+_GIT = re.compile(r"(git|gh)\b")
+_COMMANDS = re.compile(r"\s*(?:&&|\|\||[;|\n])\s*")
 _PLAIN = re.compile(r"^[\w][\w .:/-]*$")
 
 
@@ -90,6 +98,7 @@ def _file_name(path: object) -> str | None:
 
 
 def _command_kind(command: str) -> str:
+    parts = [part.strip() for part in _COMMANDS.split(command) if part.strip()]
     for kind, pattern in (
         ("test", _TESTS),
         ("lint", _LINT),
@@ -97,7 +106,7 @@ def _command_kind(command: str) -> str:
         ("install", _INSTALL),
         ("git", _GIT),
     ):
-        if pattern.search(command):
+        if any(pattern.match(part) for part in parts):
             return kind
     return "run"
 
@@ -157,7 +166,9 @@ def tool_input_summary(tool_input: object) -> dict[str, str]:
     for key in _INPUT_KEYS:
         value = fields.get(key)
         if isinstance(value, str) and value.strip():
-            kept[key] = value[:_MAX_INPUT_CHARS]
+            # A path keeps its end, where the file name is; anything else keeps its start.
+            path = key in ("file_path", "notebook_path", "path")
+            kept[key] = value[-_MAX_INPUT_CHARS:] if path else value[:_MAX_INPUT_CHARS]
     return kept
 
 

@@ -373,14 +373,17 @@ class DaemonService:
     # -- foreground calls ----------------------------------------------------------------
 
     @contextlib.contextmanager
-    def _foreground_call(self, session: str | None) -> Generator[_Call]:
+    def _foreground_call(self, session: str | None, *, claim: bool = True) -> Generator[_Call]:
         """Run a call with the mic to itself, and yield it.
 
         The call's ``session`` is whom its events name: the calling session, or the floor
-        holder when the call named none. A stop for that session ends the call.
+        holder when the call named none. A stop for that session ends the call. With ``claim``
+        False the session does not take the floor (a holding phrase is not the user talking to
+        that session).
         """
         cleaned = self._session(session)
-        self._claim(cleaned)
+        if claim:
+            self._claim(cleaned)
         with self._cond:
             self._foreground += 1
             call = _Call(CallHandle(), cleaned if cleaned is not None else self._floor)
@@ -931,6 +934,7 @@ class DaemonService:
         cleaned = self._session(session)
         if cleaned is None:
             raise ServiceError(400, "bad_request", "session must be 1 to 200 characters")
+        tool = (tool or "").strip() or None  # a blank tool name is no tool
         activity = None if done or tool is None else describe(tool, tool_input)
         with self._cond:
             if done or not self._mod_voices(cleaned):
@@ -978,16 +982,24 @@ class DaemonService:
             self._say_holding(session, phrase)
 
     def _say_holding(self, session: str, phrase: str) -> None:
-        """Say a holding phrase for ``session``. It never counts as the session having spoken."""
+        """Say a holding phrase for ``session``. It never counts as the session having spoken.
+
+        The turn is checked again once the call is registered: a stop that came before then
+        has ended the turn, and one that comes after it stops the call.
+        """
         try:
-            with self._foreground_call(session) as call:
-                self._speak(phrase, call)
-        except ServiceError as e:
+            with self._foreground_call(session, claim=False) as call:
+                with self._cond:
+                    if session not in self._holding.sessions:
+                        return
+                done = self._speak(phrase, call)
+            if done["heard"]:
+                self.hub.publish("holding", session=session, text=phrase)
+        except Exception as e:  # noqa: BLE001 - one failed phrase must not end the holding loop
             _log.info("holding phrase not said: %s", e)
-        else:
-            self.hub.publish("holding", session=session, text=phrase)
-        with self._cond:
-            self._holding.heard(self._clock())
+        finally:
+            with self._cond:
+                self._holding.heard(self._clock())
 
     def play(self, sound: str) -> Result:
         """Play an earcon through the engine, so the echo canceller hears it.
