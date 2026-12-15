@@ -1,0 +1,207 @@
+"""Holding phrases: what they say, that they vary, and when the daemon says them."""
+
+from __future__ import annotations
+
+import io
+import json
+import random
+from collections.abc import Callable
+from itertools import pairwise
+from typing import cast
+
+import pytest
+from daemon_helpers import FakeEngine, Running, eventually
+
+from fish_audio_suite_daemon import DaemonConfig
+from fish_audio_suite_daemon import cli as cli_module
+from fish_audio_suite_daemon.holding import (
+    Activity,
+    HoldingTimer,
+    PhrasePicker,
+    describe,
+    tool_input_summary,
+)
+from fish_audio_suite_daemon.service import DaemonService
+
+# -- describe ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "expected"),
+    [
+        ("Read", {"file_path": "/repo/src/engine.py"}, Activity("read", "engine.py")),
+        ("Edit", {"file_path": "C:\\repo\\notes.md"}, Activity("edit", "notes.md")),
+        ("Write", {}, Activity("edit", None)),
+        ("Bash", {"command": "uv run pytest packages/daemon -q"}, Activity("test")),
+        ("Bash", {"command": "git status"}, Activity("git")),
+        ("Bash", {"command": "uv run ruff check ."}, Activity("lint")),
+        ("Bash", {"command": "npm install left-pad"}, Activity("install")),
+        ("Bash", {"command": "ls -la"}, Activity("run")),
+        ("Grep", {"pattern": "barge_in"}, Activity("search", "barge_in")),
+        ("Grep", {"pattern": r"def \w+\("}, Activity("search", None)),
+        ("WebFetch", {"url": "https://www.fish.audio/docs/x"}, Activity("web", "fish.audio")),
+        ("Agent", {"description": "audit the tests"}, Activity("agent", "audit the tests")),
+        ("TodoWrite", {}, Activity("plan")),
+        ("mcp__github__get_issue", {}, Activity("work")),
+    ],
+)
+def test_describe_names_the_work_and_its_target(
+    tool: str, tool_input: dict[str, object], expected: Activity
+) -> None:
+    assert describe(tool, tool_input) == expected
+
+
+def test_the_voice_plugins_own_tools_get_no_phrase() -> None:
+    assert describe("mcp__plugin_fish-voice_fish-voice__speak", {}) is None
+
+
+def test_the_hook_sends_only_short_known_fields() -> None:
+    summary = tool_input_summary(
+        {"file_path": "a.py", "content": "x" * 10_000, "command": "y" * 1000, "n": 3}
+    )
+    assert set(summary) == {"file_path", "command"}
+    assert len(summary["command"]) == 300
+    assert tool_input_summary("not a dict") == {}
+
+
+# -- the picker ----------------------------------------------------------------------------
+
+
+def _rng(seed: int) -> random.Random:
+    return random.Random(seed)  # noqa: S311 - seeded for repeatable choices, not secrets
+
+
+def test_a_phrase_names_the_target() -> None:
+    phrase = PhrasePicker(_rng(1)).pick(Activity("read", "engine.py"), 0)
+    assert "engine.py" in phrase
+
+
+def test_the_same_wording_never_comes_twice_in_a_row() -> None:
+    picker = PhrasePicker(_rng(7))
+    phrases = [picker.pick(Activity("test"), 0) for _ in range(50)]
+    assert all(a != b for a, b in pairwise(phrases))
+    assert len(set(phrases)) > 1
+
+
+def test_a_long_wait_says_it_is_still_at_it() -> None:
+    picker = PhrasePicker(_rng(3))
+    phrase = picker.pick(Activity("test"), 1)
+    assert "still" in phrase.lower()
+    assert "running the tests" in phrase
+
+
+def test_an_unknown_kind_falls_back_to_a_plain_phrase() -> None:
+    assert PhrasePicker(_rng(0)).pick(Activity("teleport", "mars"), 0)
+
+
+# -- the timer -----------------------------------------------------------------------------
+
+
+def test_the_first_phrase_waits_for_silence_and_later_ones_wait_longer() -> None:
+    timer = HoldingTimer(first_s=4, next_s=12, max_gap_s=60)
+    timer.tool("s", Activity("read", "a.py"), now=0)
+    assert timer.due(3.9) is None
+    assert timer.due(4.0) == ("s", Activity("read", "a.py"), 0)
+    timer.said("s", 4.0)
+    assert timer.due(15.0) is None
+    assert timer.due(16.0) == ("s", Activity("read", "a.py"), 1)
+    assert [timer.gap(n) for n in range(5)] == [4, 12, 24, 48, 60]
+
+
+def test_speech_ends_the_silence_and_a_new_tool_keeps_it() -> None:
+    timer = HoldingTimer(first_s=4)
+    timer.tool("s", Activity("read"), now=0)
+    timer.heard(3)
+    timer.tool("s", Activity("test"), now=5)  # the same turn: the silence began at 3
+    assert timer.due(6.9) is None
+    assert timer.due(7) == ("s", Activity("test"), 0)
+
+
+def test_a_finished_turn_says_nothing_more() -> None:
+    timer = HoldingTimer(first_s=1)
+    timer.tool("s", Activity("read"), now=0)
+    timer.done("s")
+    assert timer.due(100) is None
+
+
+# -- the daemon ----------------------------------------------------------------------------
+
+
+def _service(engine: FakeEngine) -> DaemonService:
+    return DaemonService(
+        engine, DaemonConfig(), holding=HoldingTimer(first_s=0.05, next_s=10), holding_tick_s=0.01
+    )
+
+
+def test_the_daemon_says_a_phrase_for_a_session_with_a_mod(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        assert service.working("s1", tool="Read", tool_input={"file_path": "x/engine.py"}) == {
+            "holding": True
+        }
+        eventually(lambda: engine.speak_calls)
+        assert "engine dot pie" in engine.speak_calls[0]  # said as a path is read aloud
+        assert len(engine.speak_calls) == 1  # the next one waits much longer
+    finally:
+        service.close()
+
+
+def test_without_a_speaking_mod_nothing_is_said(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        assert service.working("s1", tool="Read") == {"holding": False}
+        service.set_mod("s2", attached=True, speak_mode="off")
+        assert service.working("s2", tool="Read") == {"holding": False}
+    finally:
+        service.close()
+
+
+def test_the_end_of_the_turn_or_a_stop_ends_the_phrases(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Bash", tool_input={"command": "pytest"})
+        assert service.working("s1", done=True) == {"holding": False}
+        service.working("s1", tool="Bash", tool_input={"command": "pytest"})
+        service.stop(session="s1")
+        assert service.working("s1", tool="mcp__x_fish-voice__speak") == {"holding": False}
+    finally:
+        service.close()
+
+
+def test_a_holding_phrase_does_not_count_as_the_session_speaking(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True, speak_mode="final")
+        service.working("s1", tool="Read")
+        eventually(lambda: engine.speak_calls)
+        service.speak("The answer.", session="s1", final=True)
+        assert engine.speak_calls[-1] == "The answer."
+    finally:
+        service.close()
+
+
+def test_the_working_route_and_the_hook_command(
+    make_daemon: Callable[..., Running], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running = make_daemon()
+    running.client.set_mod("s1", attached=True)
+    assert running.client.working("s1", tool="Read") == {"holding": True}
+    assert running.client.working("s1", done=True) == {"holding": False}
+
+    class Stdin:
+        def __init__(self, data: str) -> None:
+            self.buffer = io.BytesIO(data.encode())
+
+    hook = {
+        "session_id": "s1",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "pytest"},
+    }
+    monkeypatch.setattr("sys.stdin", cast("io.TextIOWrapper", Stdin(json.dumps(hook))))
+    assert cli_module.main(["--state-dir", str(running.directory), "working"]) == 0
+    assert running.daemon.service.working("s1", tool="Read") == {"holding": True}
+    monkeypatch.setattr("sys.stdin", cast("io.TextIOWrapper", Stdin("not json")))
+    assert cli_module.main(["--state-dir", str(running.directory), "working"]) == 0
