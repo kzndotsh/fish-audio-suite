@@ -37,6 +37,7 @@ NEXT_S: Final = 12.0
 MAX_GAP_S: Final = 60.0
 """The longest wait between two holding phrases of one turn."""
 TURN_IDLE_S: Final = 600.0
+MAX_PHRASES: Final = 3  # a turn says no more, so a lost end cannot talk on for long
 """A turn with no new tool for this long is over, in case its end never arrived."""
 _MAX_ENDED: Final = 1000
 _MAX_TARGET: Final = 40
@@ -315,6 +316,7 @@ class HoldingTimer:
     next_s: float = NEXT_S
     max_gap_s: float = MAX_GAP_S
     idle_s: float = TURN_IDLE_S
+    max_phrases: int = MAX_PHRASES
     _turns: dict[str, _Turn] = field(default_factory=dict)
     _ended: dict[str, float] = field(default_factory=dict)
 
@@ -375,6 +377,8 @@ class HoldingTimer:
         for session in [s for s, t in self._turns.items() if now - t.last_tool >= self.idle_s]:
             del self._turns[session]
         for session, turn in self._turns.items():
+            if turn.said >= self.max_phrases:
+                continue
             if now - turn.quiet_since >= self.gap(turn.said):
                 return session, turn.activity, turn.said
         return None
