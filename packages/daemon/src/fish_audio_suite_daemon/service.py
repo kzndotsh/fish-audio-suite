@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 from typing import Any, Final, Literal
 
-from fish_audio_suite_daemon._version import read_version
+from fish_audio_suite_daemon._version import read_build, read_version
 from fish_audio_suite_daemon.config import DaemonConfig
 from fish_audio_suite_daemon.earcons import EARCONS, SAMPLE_RATE, render
 from fish_audio_suite_daemon.engine_port import EnginePort
@@ -246,6 +246,7 @@ class DaemonService:
         self._holding_call: _Call | None = None  # the phrase being said, so an end can stop it
         self._closed = threading.Event()
         self._unsubscribe = engine.subscribe(self._on_engine_event)
+        self._build = read_build()  # now, before the files on disk can change under us
 
     # -- reading -------------------------------------------------------------------------
 
@@ -264,7 +265,9 @@ class DaemonService:
         -------
         dict
             ``state``, ``listen_mode``, ``armed``, ``muted``, ``voice_id``, ``floor``, ``mods``
-            (the sessions with a hands-free mod attached), ``protocol``, ``version`` and ``pid``.
+            (the sessions with a hands-free mod attached), ``protocol``, ``version``, ``build``
+            (``read_build`` as the daemon started, which ``start`` compares to replace a daemon
+            running old code) and ``pid``.
         """
         with self._cond:
             armed = self._worker is not None
@@ -281,6 +284,7 @@ class DaemonService:
             "mods": mods,
             "protocol": PROTOCOL,
             "version": read_version(),
+            "build": self._build,
             "pid": os.getpid(),
         }
 
