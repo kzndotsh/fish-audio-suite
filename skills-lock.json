@@ -1,19 +1,19 @@
 {
-  "version": 2,
   "skills": {
     "fish-audio-api": {
+      "computedHash": "16cf94741d5392a085154634b2467bcb2e02ec6e73de72206bc44907022528ff",
       "source": "docs.fish.audio",
-      "sourceUrl": "https://docs.fish.audio",
       "sourceType": "well-known",
-      "computedHash": "862439e4b07876b353011a6b41164e699985c3c0ae096f5bab1bf95f9a669848",
-      "wellKnownDigest": "sha256:9f48584b791b0ea41dfefc9938e1c4069adb38001f0e22c5669271ecea1fec69"
+      "sourceUrl": "https://docs.fish.audio",
+      "wellKnownDigest": "sha256:9a654c11f5ff2dda032503d656d1e5006845d187d9d57f898c9148407378f977"
     },
     "fish-audio-sdk": {
+      "computedHash": "4bce3b5a04eecacd94698b0dfc710cf877b272c96c009cf05c70a9b445b1222c",
       "source": "docs.fish.audio",
-      "sourceUrl": "https://docs.fish.audio",
       "sourceType": "well-known",
-      "computedHash": "00dee6735c11512df2e5ad7181d1c34f4e3e93359adc4d9b790808d32bcb8692",
-      "wellKnownDigest": "sha256:c99670479f8413822c2b1b018b8bbf890cb4c3d3fa0cb8c9accbc02ee78af930"
+      "sourceUrl": "https://docs.fish.audio",
+      "wellKnownDigest": "sha256:2f23842528128b472c148fe86530f8cd6c3ad89ecccaba0bd39d0c44511f333b"
     }
-  }
+  },
+  "version": 2
 }
