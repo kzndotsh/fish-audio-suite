@@ -951,6 +951,8 @@ class DaemonService:
             if not self._holding.tool(cleaned, activity, self._clock(), at):
                 _log.info("holding: ignored a late %s for %s", tool, cleaned)
                 return {"holding": False}
+            # Every tool, so the log shows the hook reached the daemon before any phrase is due.
+            _log.info("holding: %s runs %s", cleaned, tool)
             if self._holding_thread is None and not self._closed.is_set():
                 self._holding_thread = threading.Thread(
                     target=self._holding_loop, name="daemon-holding", daemon=True
