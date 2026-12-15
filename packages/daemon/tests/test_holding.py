@@ -314,3 +314,12 @@ def test_a_closed_daemon_says_no_phrase(engine: FakeEngine) -> None:
     service.close()
     service._say_holding("s1", "Reading the file.", turn)  # pyright: ignore[reportPrivateUsage]
     assert "Reading the file." not in engine.speak_calls
+
+
+def test_a_turn_says_at_most_three_phrases() -> None:
+    timer = HoldingTimer(first_s=1, next_s=1, max_gap_s=1)
+    timer.tool("s", Activity("read"), now=0)
+    for n in range(3):
+        assert timer.due(100.0 * (n + 1)) is not None
+        timer.said("s", 100.0 * (n + 1))
+    assert timer.due(1000) is None
