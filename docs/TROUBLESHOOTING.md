@@ -179,7 +179,7 @@ Fish heard the audio and recognised no words, so it never started a turn. The us
 
 ### The bot whispers back when I wasn't whispering
 
-With `FISH_VOICE_HEAR_TONE=1`, the tone Fish marks in your speech is passed to the model for that turn, and the model may match it. Fish can mark low or close-to-the-mic talking as a whisper: look for `stt end ... tone=whispers` before a reply cued `[whispering back]` in a `--debug` log. Set `FISH_VOICE_HEAR_TONE=0` (or remove the line; it is off by default) and the model no longer hears your tone. Moving back from the mic or speaking up can also stop Fish marking it.
+With `FISH_VOICE_HEAR_TONE=1`, the tone Fish marks in your speech is passed to the model for that turn, and the model may match it. Fish can mark low or close-to-the-mic talking as a whisper: look for `stt end ... tone=whispers` in a `--debug` log, followed by `tts say` lines whose cue the model wrote as a whisper (such as `[whispering]` or `[dry, whispering back]`). Set `FISH_VOICE_HEAR_TONE=0` (or remove the line; it is off by default) and the model no longer hears your tone. Moving back from the mic or speaking up can also stop Fish marking it.
 
 ## Barge-in
 
