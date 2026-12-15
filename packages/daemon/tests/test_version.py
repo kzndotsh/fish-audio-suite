@@ -46,4 +46,6 @@ def test_a_new_source_file_changes_the_build(package: Path) -> None:
 
 def test_a_missing_package_still_hashes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_version, "_PACKAGES", ("no_such_package_here",))
-    assert "+" in _version.read_build()
+    digest = _version.read_build().rpartition("+")[2]
+    assert len(digest) == 16
+    assert int(digest, 16) >= 0
