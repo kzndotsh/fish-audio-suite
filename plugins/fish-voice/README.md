@@ -166,7 +166,7 @@ fish-voice-daemon: one VoiceEngine owning the mic and the speaker, shared by all
 
   | Event | Does |
   | --- | --- |
-  | `SessionStart` (`startup`, `resume`) | `scripts/fish-voice-start.sh`: `fish-voice-daemon start` with the plugin's key, voice and `listen_mode`, so `/fish` and the mod have a daemon before Claude calls a voice tool. A running daemon is left alone unless it runs other code than the plugin's (after an update, or a branch switch in a `FISH_VOICE_SOURCE` checkout): then it is restarted |
+  | `SessionStart` (`startup`, `resume`) | `scripts/fish-voice-start.sh`: `fish-voice-daemon start` with the plugin's key, voice and `listen_mode`, so `/fish` and the mod have a daemon before Claude calls a voice tool. A running daemon is left alone unless it runs other code than the plugin's (after an update, or a branch switch in a `FISH_VOICE_SOURCE` checkout): then it is restarted, which cuts off any speech or listen in progress in other sessions |
   | `UserPromptSubmit` | the same start, so a daemon stopped with `/fish quit` or by its idle exit comes back with your next message, and one left on old code is restarted. The mod cannot start a process, so `/fish on` alone does not |
   | `PreToolUse` | unless `holding_phrases` is `off`, `fish-voice-daemon working`: tells the daemon which tool is starting and on what (a file name, a command's kind, a search), for the holding phrases. Only a few short fields of the tool's input are sent |
   | `PostToolUse`, `PostToolUseFailure` | unless `holding_phrases` is `off`, `fish-voice-daemon working`: tells the daemon the tool ended, so no phrase is said while Claude writes its reply |

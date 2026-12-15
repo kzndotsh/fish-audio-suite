@@ -24,7 +24,7 @@ The daemon binds `127.0.0.1` on a free port and writes `daemon.json` (`protocol`
 | `$XDG_RUNTIME_DIR` is set | `$XDG_RUNTIME_DIR/fish-voice/` |
 | otherwise | `$XDG_STATE_HOME/fish-voice/`, or `~/.local/state/fish-voice/` (`%LOCALAPPDATA%\fish-voice` on Windows) |
 
-The daemon and `start` refuse a folder that another user owns or that is a symbolic link, and `stop` and `DaemonClient.from_state` also refuse one other users can open (`unsafe_state`). The file is removed on a clean exit. `serve` and `start` refuse to run when a state file points at a daemon that answers `/v1/status`; a stale file is replaced.
+The daemon and `start` refuse a folder that another user owns or that is a symbolic link, and `stop` and `DaemonClient.from_state` also refuse one other users can open (`unsafe_state`). The file is removed on a clean exit. `serve` refuses to run when a state file points at a daemon that answers `/v1/status`, and `start` leaves that daemon running unless it runs other code (see `start` below); a stale file is replaced.
 
 Every request needs `Authorization: Bearer <token>`, compared in constant time. A request that carries an `Origin` header, or a `Host` other than `127.0.0.1:<port>` or `localhost:<port>`, is refused with 403 before the token is looked at, which keeps browsers and DNS-rebinding pages out. Bodies are limited to 1 MiB (413). Unknown routes are 404, a wrong method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`) 405, bad JSON or a bad field 400; other verbs, such as `HEAD`, are 501.
 
@@ -103,7 +103,7 @@ The Fish key, base, models and the audio tunes come from the environment exactly
 | Command | Does |
 | --- | --- |
 | `serve` | Run in the foreground. SIGINT and SIGTERM exit cleanly |
-| `start` | Spawn a detached `serve` (its log is `daemon.log` in the state folder), wait until `/v1/status` answers, print the port. A running daemon whose `build` differs from the code `start` runs (a new release, or a branch switch in a `FISH_VOICE_SOURCE` checkout), or that is too old to report one, is shut down and replaced; one running the same code is left alone |
+| `start` | Spawn a detached `serve` (its log is `daemon.log` in the state folder), wait until `/v1/status` answers, print the port. A running daemon whose `build` differs from the code `start` runs (a new release, or a branch switch in a `FISH_VOICE_SOURCE` checkout), or that is too old to report one, is shut down and replaced; one running the same code, or one that rejects the state file's token, is left alone |
 | `stop` | Stop speech and listening, ask the daemon to exit, wait until it has |
 | `status [--json]` | One line, or the raw status. Exit 1 when no daemon runs |
 | `hush [--session S] [--hook-stdin]` | Stop the speech and the listen in progress, and end a toggle listen, but leave the daemon running. With `--session` it stops only session `S`'s calls (see `/v1/stop`). `--hook-stdin` takes the session from the `session_id` of a Claude Code hook's JSON on stdin, as the plugin's Interrupt hook does; input that is not JSON, has no `session_id`, or does not arrive within a second hushes everything. Exit 0 when none runs, and quickly (0.3 s timeout), so a hook can run it |
