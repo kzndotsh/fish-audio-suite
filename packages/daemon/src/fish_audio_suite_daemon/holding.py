@@ -36,6 +36,9 @@ NEXT_S: Final = 12.0
 """Seconds of silence after a holding phrase before the next one; it doubles each time."""
 MAX_GAP_S: Final = 60.0
 """The longest wait between two holding phrases of one turn."""
+TURN_IDLE_S: Final = 600.0
+"""A turn with no new tool for this long is over, in case its end never arrived."""
+_MAX_ENDED: Final = 1000
 _MAX_TARGET: Final = 40
 _INPUT_KEYS: Final = (
     "file_path",
@@ -291,6 +294,8 @@ class PhrasePicker:
 class _Turn:
     activity: Activity
     quiet_since: float
+    last_tool: float  # monotonic, when its latest tool started
+    started_at: float | None = None  # wall clock of its latest tool's hook, when known
     said: int = 0
 
 
@@ -298,28 +303,61 @@ class _Turn:
 class HoldingTimer:
     """Decide when a holding phrase is due, from tool calls and from what is heard.
 
+    Hooks run in the background, so their requests can arrive out of order. Each carries the
+    wall-clock time its hook started (``at``): a tool that started before its session's turn
+    ended starts nothing, and an end that came before the turn's latest tool ends nothing. A
+    turn that has had no tool for ``idle_s`` is dropped, in case its end was lost.
+
     The timer is not thread-safe: the daemon calls it under its own lock.
     """
 
     first_s: float = FIRST_S
     next_s: float = NEXT_S
     max_gap_s: float = MAX_GAP_S
+    idle_s: float = TURN_IDLE_S
     _turns: dict[str, _Turn] = field(default_factory=dict)
+    _ended: dict[str, float] = field(default_factory=dict)
 
-    def tool(self, session: str, activity: Activity, now: float) -> None:
-        """Note that ``session`` started a tool. A new turn starts its quiet time now."""
+    def tool(self, session: str, activity: Activity, now: float, at: float | None = None) -> bool:
+        """Note that ``session`` started a tool. A new turn starts its quiet time now.
+
+        Returns False, and changes nothing, for a tool whose hook started (``at``, wall clock)
+        before the session's turn last ended.
+        """
+        ended = self._ended.get(session)
+        if at is not None and ended is not None and at <= ended:
+            return False
         turn = self._turns.get(session)
         if turn is None:
-            self._turns[session] = _Turn(activity, now)
+            self._turns[session] = _Turn(activity, now, now, at)
         else:
-            turn.activity = activity
+            turn.activity, turn.last_tool = activity, now
+            if at is not None:
+                turn.started_at = max(at, turn.started_at or at)
+        return True
 
-    def done(self, session: str | None = None) -> None:
-        """Forget the turn of ``session`` (all turns when None): it ended or was stopped."""
+    def done(self, session: str | None = None, at: float | None = None) -> None:
+        """End the turn of ``session`` (all turns when None): it ended or was stopped.
+
+        An end whose hook started (``at``) before the turn's latest tool did is from an
+        earlier turn, and is ignored.
+        """
         if session is None:
             self._turns.clear()
-        else:
-            self._turns.pop(session, None)
+            return
+        turn = self._turns.get(session)
+        if (
+            at is not None
+            and turn is not None
+            and turn.started_at is not None
+            and at < turn.started_at
+        ):
+            return
+        self._turns.pop(session, None)
+        if at is not None:
+            if len(self._ended) >= _MAX_ENDED:
+                self._ended.clear()
+            self._ended[session] = max(at, self._ended.get(session, at))
 
     def heard(self, now: float) -> None:
         """Note that something was said or heard, which ends every silence."""
@@ -330,10 +368,12 @@ class HoldingTimer:
         """Seconds of silence before the phrase after ``said`` phrases."""
         if said == 0:
             return self.first_s
-        return min(self.max_gap_s, self.next_s * 2 ** (said - 1))
+        return min(self.max_gap_s, self.next_s * 2 ** min(said - 1, 16))
 
     def due(self, now: float) -> tuple[str, Activity, int] | None:
         """Return the session, activity and level of a phrase that is due, or None."""
+        for session in [s for s, t in self._turns.items() if now - t.last_tool >= self.idle_s]:
+            del self._turns[session]
         for session, turn in self._turns.items():
             if now - turn.quiet_since >= self.gap(turn.said):
                 return session, turn.activity, turn.said

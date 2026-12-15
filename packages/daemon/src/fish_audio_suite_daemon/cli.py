@@ -237,7 +237,7 @@ def _event_session(event: dict[str, object] | None) -> str | None:
     return found.strip() or None
 
 
-def _working(directory: Path, event: dict[str, object] | None) -> int:
+def _working(directory: Path, event: dict[str, object] | None, at: float) -> int:
     """Pass a ``PreToolUse`` or ``Stop`` hook on to the daemon: quick, silent, and 0 always."""
     session = _event_session(event)
     if event is None or session is None:
@@ -248,10 +248,10 @@ def _working(directory: Path, event: dict[str, object] | None) -> int:
         client = DaemonClient.from_state(directory, timeout_s=_HOOK_TIMEOUT_S)
         if name == "PreToolUse" and isinstance(tool, str) and tool.strip():
             client.working(
-                session, tool=tool, tool_input=tool_input_summary(event.get("tool_input"))
+                session, tool=tool, tool_input=tool_input_summary(event.get("tool_input")), at=at
             )
         elif name in ("Stop", "StopFailure", "SessionEnd"):
-            client.working(session, done=True)
+            client.working(session, done=True, at=at)
     except (DaemonError, OSError, ValueError):
         pass  # no daemon, an unsafe folder, a slow or garbled reply: a hook must never fail or wait
     return 0
@@ -343,7 +343,8 @@ def _run(args: argparse.Namespace, directory: Path) -> int:
             session = _hook_session(sys.stdin)
         return _hook(directory, command, getattr(args, "sound", None), session)
     if command == "working":
-        return _working(directory, _hook_event(sys.stdin))
+        started = time.time()  # before the read: hooks run in the background, out of order
+        return _working(directory, _hook_event(sys.stdin), started)
     if command == "start":
         return _start(args, directory)
     if command == "stop":
