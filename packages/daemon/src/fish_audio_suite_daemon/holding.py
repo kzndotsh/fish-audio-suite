@@ -332,6 +332,7 @@ class HoldingTimer:
     _ended: dict[str, float] = field(default_factory=dict)
     # (session, tool id) of tools whose end came before their start: hooks run in the background
     _finished: set[tuple[str, str]] = field(default_factory=set)
+    _ended_all: float | None = None  # when a stop for every session came, wall clock
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> HoldingTimer:
@@ -374,6 +375,8 @@ class HoldingTimer:
         ended = self._ended.get(session)
         if not self.enabled or (at is not None and ended is not None and at <= ended):
             return False
+        if at is not None and self._ended_all is not None and at <= self._ended_all:
+            return False
         turn = self._turns.get(session)
         if turn is None:
             turn = self._turns[session] = _Turn(activity, now, now, at)
@@ -387,6 +390,11 @@ class HoldingTimer:
         else:
             turn.running.add(tool_id)
         return True
+
+    def running(self, session: str) -> bool:
+        """Say whether a tool of ``session``'s turn is still running."""
+        turn = self._turns.get(session)
+        return turn is not None and bool(turn.running)
 
     def tool_done(self, session: str, now: float, tool_id: str = "") -> None:
         """Note that a tool of ``session`` finished: its quiet time ends with it."""
@@ -407,6 +415,8 @@ class HoldingTimer:
         """
         if session is None:
             self._turns.clear()
+            if at is not None:
+                self._ended_all = max(at, self._ended_all or at)
             return
         turn = self._turns.get(session)
         if (

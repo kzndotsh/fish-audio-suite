@@ -378,7 +378,7 @@ def test_a_turn_says_at_most_three_phrases() -> None:
     for n in range(3):
         assert timer.due(100.0 * (n + 1)) is not None
         timer.said("s", 100.0 * (n + 1))
-    assert timer.due(1000) is None
+    assert timer.due(301) is None  # the turn and its tool go on: only the cap holds it
 
 
 def test_a_hook_id_with_no_mod_is_the_one_speaking_mod(engine: FakeEngine) -> None:
@@ -425,3 +425,25 @@ def test_the_environment_can_turn_the_phrases_off() -> None:
     assert timer.due(100) is None
     assert HoldingTimer.from_env({"FISH_VOICE_HOLDING_PHRASES": "on"}).enabled
     assert HoldingTimer.from_env({}).enabled
+
+
+def test_a_stop_for_every_session_turns_away_tools_from_before_it() -> None:
+    timer = HoldingTimer(first_s=1)
+    timer.done(None, at=100.0)
+    assert not timer.tool("s", Activity("read"), now=0, at=99.0)
+    assert timer.tool("s", Activity("read"), now=0, at=101.0)
+
+
+def test_the_last_tool_ending_stops_its_phrase(engine: FakeEngine) -> None:
+    engine.hold_speech = threading.Event()
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Bash", tool_id="t1")
+        eventually(lambda: engine.speak_calls)
+        handles = len(engine.handle_stops)
+        service.working("s1", tool="Bash", tool_id="t1", finished=True)
+        eventually(lambda: len(engine.handle_stops) > handles)
+    finally:
+        engine.hold_speech.set()
+        service.close()

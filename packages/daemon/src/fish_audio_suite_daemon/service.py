@@ -977,12 +977,18 @@ class DaemonService:
         tool = (tool or "").strip() or None  # a blank tool name is no tool
         activity = None if done or tool is None else describe(tool, tool_input)
         key = (tool_id or "").strip() or tool or ""
-        holding = False
+        holding = idle = False
         with self._cond:
             cleaned = self._hook_session(cleaned)
             if finished and not done:
                 self._holding.tool_done(cleaned, self._clock(), key)
-                return {"holding": cleaned in self._holding.sessions}
+                holding = cleaned in self._holding.sessions
+                idle = not self._holding.running(cleaned)
+        if finished and not done:
+            if idle:  # the last tool ended: a phrase about it would be stale
+                self._stop_holding(cleaned)
+            return {"holding": holding}
+        with self._cond:
             ending = done or not self._mod_voices(cleaned)
             if ending:
                 if not done:
@@ -1076,7 +1082,11 @@ class DaemonService:
         try:
             with self._foreground_call(session, claim=False) as call:
                 with self._cond:
-                    if self._closed.is_set() or self._holding.turn(session) is not turn:
+                    if (
+                        self._closed.is_set()
+                        or self._holding.turn(session) is not turn
+                        or not self._holding.running(session)
+                    ):
                         return
                     # Claude's reply began meanwhile: it has the speaker, the phrase is moot.
                     if any(owner == session for owner, _ in self._streams):
@@ -1174,7 +1184,7 @@ class DaemonService:
         with self._cond:
             # A hook after a /resume names the conversation's new id: stop the mod's session.
             cleaned = self._alias_owner(cleaned) or cleaned
-            self._holding.done(cleaned, None if cleaned is None else time.time())
+            self._holding.done(cleaned, time.time())
             if cleaned is None:
                 self._spoke.clear()
             else:
