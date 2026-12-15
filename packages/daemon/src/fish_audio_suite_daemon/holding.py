@@ -386,6 +386,14 @@ class HoldingTimer:
             turn.said += 1
             turn.quiet_since = now
 
+    def turn(self, session: str) -> object | None:
+        """Return the turn ``session`` is in, as a token, or None.
+
+        A phrase picked for a turn is said only while the same turn goes on, not after a stop
+        and a new turn of the same session.
+        """
+        return self._turns.get(session)
+
     @property
     def sessions(self) -> list[str]:
         """The sessions with a turn in progress."""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import random
+import threading
 from collections.abc import Callable
 from itertools import pairwise
 from typing import cast
@@ -272,3 +273,44 @@ def test_words_said_over_a_phrase_are_heard(engine: FakeEngine) -> None:
         assert events[0]["barge_in"] is True
     finally:
         service.close()
+
+
+def test_the_end_of_the_turn_stops_a_phrase_being_said(engine: FakeEngine) -> None:
+    engine.hold_speech = threading.Event()  # the phrase goes on until stopped
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Read")
+        eventually(lambda: engine.speak_calls)
+        handles = len(engine.handle_stops)
+        assert service.working("s1", done=True) == {"holding": False}
+        eventually(lambda: len(engine.handle_stops) > handles)
+    finally:
+        engine.hold_speech.set()
+        service.close()
+
+
+def test_a_phrase_picked_for_an_ended_turn_is_not_said_in_the_next(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Read")
+        with service._cond:  # pyright: ignore[reportPrivateUsage]
+            old = service._holding.turn("s1")  # pyright: ignore[reportPrivateUsage]
+        service.working("s1", done=True)
+        service.working("s1", tool="Edit")  # a new turn of the same session
+        service._say_holding("s1", "Reading the file.", old)  # pyright: ignore[reportPrivateUsage]
+        assert "Reading the file." not in engine.speak_calls
+    finally:
+        service.close()
+
+
+def test_a_closed_daemon_says_no_phrase(engine: FakeEngine) -> None:
+    service = _service(engine)
+    service.set_mod("s1", attached=True)
+    service.working("s1", tool="Read")
+    with service._cond:  # pyright: ignore[reportPrivateUsage]
+        turn = service._holding.turn("s1")  # pyright: ignore[reportPrivateUsage]
+    service.close()
+    service._say_holding("s1", "Reading the file.", turn)  # pyright: ignore[reportPrivateUsage]
+    assert "Reading the file." not in engine.speak_calls

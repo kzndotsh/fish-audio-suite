@@ -240,6 +240,7 @@ class DaemonService:
         self._picker = PhrasePicker()
         self._holding_tick_s = holding_tick_s
         self._holding_thread: threading.Thread | None = None
+        self._holding_call: _Call | None = None  # the phrase being said, so an end can stop it
         self._closed = threading.Event()
         self._unsubscribe = engine.subscribe(self._on_engine_event)
 
@@ -940,12 +941,19 @@ class DaemonService:
             raise ServiceError(400, "bad_request", "session must be 1 to 200 characters")
         tool = (tool or "").strip() or None  # a blank tool name is no tool
         activity = None if done or tool is None else describe(tool, tool_input)
+        holding = False
         with self._cond:
-            if done or not self._mod_voices(cleaned):
+            ending = done or not self._mod_voices(cleaned)
+            if ending:
                 if not done:
                     _log.info("holding: no speaking mod for %s, so no phrases", cleaned)
                 self._holding.done(cleaned, at)
-                return {"holding": cleaned in self._holding.sessions}
+                holding = cleaned in self._holding.sessions
+        if ending:
+            if not holding:  # the turn ended: a phrase still being said ends with it
+                self._stop_holding(cleaned)
+            return {"holding": holding}
+        with self._cond:
             if activity is None:  # the voice tools speak for themselves
                 return {"holding": cleaned in self._holding.sessions}
             if not self._holding.tool(cleaned, activity, self._clock(), at):
@@ -989,19 +997,22 @@ class DaemonService:
                     self._holding.done(session)
                     continue
                 phrase = self._picker.pick(activity, level)
-            self._say_holding(session, phrase)
+                turn = self._holding.turn(session)
+            self._say_holding(session, phrase, turn)
 
-    def _say_holding(self, session: str, phrase: str) -> None:
+    def _say_holding(self, session: str, phrase: str, turn: object) -> None:
         """Say a holding phrase for ``session``. It never counts as the session having spoken.
 
-        The turn is checked again once the call is registered: a stop that came before then
-        has ended the turn, and one that comes after it stops the call.
+        The turn is checked again once the call is registered: a stop or an end that came
+        before then has ended the turn (a new turn of the session is not the one the phrase
+        was picked for), and one that comes after it stops the call.
         """
         try:
             with self._foreground_call(session, claim=False) as call:
                 with self._cond:
-                    if session not in self._holding.sessions:
+                    if self._closed.is_set() or self._holding.turn(session) is not turn:
                         return
+                    self._holding_call = call
                 done = self._speak(phrase, call, then_listen=True)
                 # Words said over the phrase are taken now, in the same call, as a streamed
                 # reply's are, so the next speech cannot drop them.
@@ -1014,7 +1025,14 @@ class DaemonService:
             _log.info("holding phrase not said: %s", e)
         finally:
             with self._cond:
+                self._holding_call = None
                 self._holding.heard(self._clock())
+
+    def _stop_holding(self, session: str | None) -> None:
+        """Stop the phrase being said for ``session`` (any session when None), if one is."""
+        self._stop_calls(
+            lambda c: c is self._holding_call and (session is None or c.session == session)
+        )
 
     def play(self, sound: str) -> Result:
         """Play an earcon through the engine, so the echo canceller hears it.
@@ -1213,6 +1231,7 @@ class DaemonService:
     def close(self) -> None:
         """Stop the background listen, the holding phrases and the subscription to events."""
         self._closed.set()
+        self._stop_holding(None)
         self.disarm()
         self._unsubscribe()
 
