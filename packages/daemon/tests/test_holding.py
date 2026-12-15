@@ -323,3 +323,16 @@ def test_a_turn_says_at_most_three_phrases() -> None:
         assert timer.due(100.0 * (n + 1)) is not None
         timer.said("s", 100.0 * (n + 1))
     assert timer.due(1000) is None
+
+
+def test_a_hook_id_with_no_mod_is_the_one_speaking_mod(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("process-id", attached=True)  # a resumed session's mod
+        assert service.working("transcript-id", tool="Read") == {"holding": True}
+        eventually(lambda: engine.speak_calls)
+        assert service.working("transcript-id", done=True) == {"holding": False}
+        service.set_mod("other", attached=True)  # two mods: which one is meant is unknown
+        assert service.working("transcript-id", tool="Read") == {"holding": False}
+    finally:
+        service.close()

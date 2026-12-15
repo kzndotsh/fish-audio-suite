@@ -951,6 +951,7 @@ class DaemonService:
         activity = None if done or tool is None else describe(tool, tool_input)
         holding = False
         with self._cond:
+            cleaned = self._hook_session(cleaned)
             ending = done or not self._mod_voices(cleaned)
             if ending:
                 if not done:
@@ -975,6 +976,22 @@ class DaemonService:
                 )
                 self._holding_thread.start()
         return {"holding": True}
+
+    def _hook_session(self, session: str) -> str:
+        """Return the session a hook's id stands for. Holds ``_cond``.
+
+        A resumed Claude Code session gives its hooks the id of the conversation it resumed,
+        while its mod attaches under the id of the new process, so the two can differ. A hook
+        id with no mod is taken to be the one speaking mod's, when exactly one is attached;
+        with several, which one is meant cannot be told, and the id is kept.
+        """
+        mods = self._live_mods()
+        if session in mods:
+            return session
+        speaking = [name for name in mods if self._mods[name][0] != "off"]
+        if len(speaking) == 1:
+            return speaking[0]
+        return session
 
     def _mod_voices(self, session: str) -> bool:
         """Say whether a mod that speaks is attached to ``session``. Holds ``_cond``."""
