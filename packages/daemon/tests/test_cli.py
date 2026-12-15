@@ -273,6 +273,49 @@ def test_start_when_a_daemon_runs_does_not_spawn_another(
     assert f"already running on port {running.port}" in capsys.readouterr().out
 
 
+def test_start_replaces_a_daemon_running_other_code(
+    running: Running,
+    make_daemon: Callable[..., Running],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    replacement: list[Running] = []
+
+    def popen(_command: list[str], **_kwargs: Any) -> FakeProcess:
+        assert read_state(running.directory) is None  # the old daemon went first
+        replacement.append(make_daemon())
+        return FakeProcess(None, pid=os.getpid())
+
+    monkeypatch.setattr(launch, "read_build", lambda: "0.4.0+newcode")
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert _run(running, "start") == 0
+    running.thread.join(timeout=3)
+    assert not running.thread.is_alive()
+    assert f"started on port {replacement[0].port}" in capsys.readouterr().out
+    replacement[0].daemon.request_stop()  # first, so the teardown finds the folder empty
+    replacement[0].thread.join(timeout=3)
+
+
+def test_start_keeps_a_daemon_running_this_code(
+    running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert running.client.status()["build"] == launch.read_build()
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("replaced the daemon"))
+    assert _run(running, "start") == 0
+    assert "already running" in capsys.readouterr().out
+
+
+def test_start_reports_an_old_daemon_that_will_not_stop(
+    running: Running, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(launch, "read_build", lambda: "0.4.0+newcode")
+    monkeypatch.setattr(launch, "REPLACE_WAIT_S", 0.05)
+    monkeypatch.setattr(running.daemon.service, "request_shutdown", lambda: {"shutting_down": True})
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("spawned beside it"))
+    assert _run(running, "start") == 1
+    assert "runs old code and did not stop" in capsys.readouterr().err
+
+
 def test_start_that_lost_a_race_reports_the_daemon_that_won(
     make_daemon: Callable[..., Running],
     monkeypatch: pytest.MonkeyPatch,

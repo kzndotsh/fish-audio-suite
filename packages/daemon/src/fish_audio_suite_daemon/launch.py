@@ -8,14 +8,18 @@ import time
 from pathlib import Path
 from typing import Final
 
-from fish_audio_suite_daemon.client import DaemonError, find_running
-from fish_audio_suite_daemon.protocol import ListenMode
-from fish_audio_suite_daemon.state import StateFile, ensure_private_dir
+from fish_audio_suite_daemon._version import read_build
+from fish_audio_suite_daemon.client import DaemonClient, DaemonError, find_running
+from fish_audio_suite_daemon.protocol import PROTOCOL, ListenMode
+from fish_audio_suite_daemon.state import StateFile, ensure_private_dir, read_state
 
 __all__ = ["start_background"]
 
 START_WAIT_S: Final = 20.0
 """How long ``start_background`` waits for the new daemon to answer, in seconds."""
+
+REPLACE_WAIT_S: Final = 10.0
+"""How long ``start_background`` waits for a daemon running old code to exit, in seconds."""
 
 
 def start_background(
@@ -45,7 +49,9 @@ def start_background(
     Returns
     -------
     tuple of (StateFile, bool)
-        The running daemon's state, and whether this call started it. The child inherits
+        The running daemon's state, and whether this call started it. A daemon that runs other
+        code than this process (its ``build`` differs, as after a branch switch in a
+        ``FISH_VOICE_SOURCE`` checkout or a plugin update) is shut down and replaced. The child inherits
         this process's environment, which is where the Fish key and voice come from.
 
     Raises
@@ -61,7 +67,9 @@ def start_background(
     ensure_private_dir(directory)
     running = find_running(directory)
     if running is not None:
-        return running, False
+        if not _runs_other_code(running):
+            return running, False
+        _shut_down(directory, running)
     log = directory / "daemon.log"
     command = [sys.executable, "-m", "fish_audio_suite_daemon", "--state-dir", str(directory)]
     command.append("serve")
@@ -93,3 +101,43 @@ def start_background(
             break
         time.sleep(0.1)
     raise DaemonError(f"the daemon did not start; see {log}", code="start_failed")
+
+
+def _runs_other_code(state: StateFile) -> bool:
+    """Say whether the daemon's ``build`` differs from the code on disk now.
+
+    A daemon that speaks another protocol, or is too old to report a build, runs other code
+    too. One that does not answer the status call (another token, say) is left alone.
+    """
+    if state.protocol != PROTOCOL:
+        return True
+    try:
+        status = DaemonClient(state.port, state.token, timeout_s=2.0).status()
+    except DaemonError:
+        return False
+    return status.get("build") != read_build()
+
+
+def _shut_down(directory: Path, state: StateFile) -> None:
+    """Ask the daemon to shut down and wait until its state file is gone.
+
+    Raises
+    ------
+    DaemonError
+        With code ``start_failed`` when it is still running after ``REPLACE_WAIT_S``.
+    """
+    try:
+        # Not from_file: that refuses a daemon on another protocol, which is one to replace.
+        DaemonClient(state.port, state.token, timeout_s=2.0).shutdown()
+    except DaemonError as e:
+        if e.code != "unreachable":  # unreachable: it already went
+            raise
+    deadline = time.monotonic() + REPLACE_WAIT_S
+    while time.monotonic() < deadline:
+        current = read_state(directory)
+        if current is None or current.token != state.token:
+            return
+        time.sleep(0.05)
+    raise DaemonError(
+        f"the daemon (pid {state.pid}) runs old code and did not stop", code="start_failed"
+    )
