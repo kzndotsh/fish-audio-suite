@@ -28,6 +28,7 @@ The `.deb` installer ships a copy, as every Debian package must.
 
 ### Fixed
 
+- daemon: `start`, which the plugin's hooks run, restarts a daemon still running old code after a plugin update or a branch switch in a `FISH_VOICE_SOURCE` checkout. `/v1/status` reports the code's `build`.
 - voice: a Fish speech socket that drops mid-reply is resumed instead of cutting the reply.
 - voice: a turn Fish goes silent on now ends.
 - voice: Ctrl+C no longer hangs while waiting for a TTS turn (#169).
