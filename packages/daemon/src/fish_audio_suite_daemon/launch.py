@@ -109,13 +109,11 @@ def _runs_other_code(state: StateFile) -> bool:
     A daemon that speaks another protocol, or is too old to report a build, runs other code
     too. One that does not answer the status call (another token, say) is left alone.
     """
-    if state.protocol != PROTOCOL:
-        return True
-    try:
+    try:  # first, so a port that now belongs to another daemon is left alone
         status = DaemonClient(state.port, state.token, timeout_s=2.0).status()
     except DaemonError:
         return False
-    return status.get("build") != read_build()
+    return state.protocol != PROTOCOL or status.get("build") != read_build()
 
 
 def _shut_down(directory: Path, state: StateFile) -> None:
