@@ -58,6 +58,16 @@
       ],
       "default": "all"
     },
+    "holding_phrases": {
+      "type": "string",
+      "title": "Holding phrases",
+      "description": "on: while Claude works in silence, a short spoken line says what it is doing (\"One sec, reading engine.py.\"), and again, less often, on a long wait. Never added to the conversation. off: silence. Hands-free mod only, and not with speak_mode off.",
+      "options": [
+        "on",
+        "off"
+      ],
+      "default": "on"
+    },
     "barge_in": {
       "type": "string",
       "title": "Talking over Claude",
