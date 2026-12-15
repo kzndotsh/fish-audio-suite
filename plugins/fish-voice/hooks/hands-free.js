@@ -24,6 +24,7 @@ const QUICK_MS = 3_000
 const RETRY_FIRST_MS = 1_000
 const RETRY_MAX_MS = 30_000
 const ATTACH_EVERY_MS = 60_000
+const MAX_ALIASES = 8
 const MAX_PENDING = 20
 const KEY_SITES = ['Prompt', 'AbovePrompt']
 const REFUSED = [
@@ -53,6 +54,9 @@ const cfg = {
 // Everything the mod knows at run time. A reload of the module starts it afresh.
 const S = {
   sessionId: null,
+  // Ids this process's conversation took later (a /resume or /clear): hooks name the one in use,
+  // while the mod and the MCP server keep the first, so the daemon is told they are this mod.
+  aliases: [],
   enabled: true, // /fish on and off
   daemon: null, // { port, token } while its state file is trusted
   online: false,
@@ -173,11 +177,16 @@ function applyStatus(status) {
 // what turn.step already speaks. The daemon forgets the note after two minutes.
 async function attach($, now) {
   S.attachedAt = now
-  await call($, 'POST', '/v1/mod', {
-    session: S.sessionId,
-    attached: true,
-    speak_mode: cfg.speakMode,
-  })
+  const body = { session: S.sessionId, attached: true, speak_mode: cfg.speakMode }
+  if (S.aliases.length > 0) body.aliases = S.aliases
+  await call($, 'POST', '/v1/mod', body)
+}
+
+// Remember an id the conversation took, the newest last and at most a few, and tell the daemon.
+function addAlias($, id) {
+  if (typeof id !== 'string' || id === '' || id === S.sessionId || S.aliases.includes(id)) return
+  S.aliases = [...S.aliases, id].slice(-MAX_ALIASES)
+  if (S.online) void attach($, S.attachedAt).catch(() => {})
 }
 
 async function connect($, now) {
@@ -653,6 +662,15 @@ export function register(on, options) {
       await call($, 'POST', '/v1/mod', { session: S.sessionId, attached: false }, 800).catch(() => {})
     }
     return next(e)
+  })
+
+  // A /resume or /clear binds another conversation to this process. Its hooks then name that
+  // conversation's id, so the daemon learns it stands for this mod.
+  // What next(e) settles to goes up as it is: a refused or dismissed swap is not this mod's.
+  on('session.load', async ($, e, next) => {
+    const result = await next(e)
+    if (result?.id !== undefined) addAlias($, result.id)
+    return result
   })
 
   on('command.run', { command: 'fish' }, async ($, e) => ({ text: await runFish($, e.args) }))
