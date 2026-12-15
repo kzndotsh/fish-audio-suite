@@ -33,6 +33,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
     logs,
     registered: [] as any[],
     netDown: false,
+    streamAborted: false,
     status: { state: 'idle', muted: false, armed: false, listen_mode: 'toggle' } as any,
     speakActive: true,
     speakRefused: false,
@@ -74,6 +75,7 @@ function world(on: any, files: { daemon?: boolean } = {}) {
   })
   on('http.fetch', (_: any, e: any) => {
     if (w.netDown) return { deny: 'connection refused' }
+    if (w.streamAborted && e.url.includes('/v1/speak/stream')) return { deny: 'turn-abort' }
     const url = new URL(e.url)
     const body = e.init?.body ? JSON.parse(e.init.body) : undefined
     const method = e.init?.method ?? 'GET'
@@ -187,6 +189,16 @@ t('it speaks the main conversation as it streams, a sentence at a time, in order
   expect(sent.map(b => b.text).join('')).toBe('Hello there. Running tests now. Almost ')
   expect(sent[sent.length - 1].end).toBe(true)
   expect(sent.every(b => b.session === SESSION)).toBe(true)
+})
+
+t('a stream cut off by the end of its turn does not lose the daemon', async ($, on) => {
+  const w = world(on)
+  stepStub(on, [{ kind: 'text', index: 0, text: 'Hello there. ' }])
+  await startedMod($, w)
+  w.streamAborted = true
+  await turnStep($, 't1', 0, [])
+  await w.clock.settle()
+  expect(w.logs.some((l: string) => l.includes('lost the voice daemon'))).toBe(false)
 })
 
 t('a subagent is never spoken', async ($, on) => {
