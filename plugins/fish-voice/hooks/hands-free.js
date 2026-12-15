@@ -354,6 +354,10 @@ function beginStep($, e) {
   return { id: e.turnId + ':' + e.index, speaker, outbox: [], isSending: false, isEnded: false, isSent: false, isDead: false }
 }
 
+function isTurnAbort(error) {
+  return /\bturn-abort\b/.test(String(error?.message ?? error))
+}
+
 // Send what is waiting, in order, one request at a time, and never make the stream wait.
 async function drain($, step) {
   try {
@@ -370,7 +374,8 @@ async function drain($, step) {
     }
   } catch (error) {
     step.isDead = true
-    goOffline($, await $.clock.now(), error)
+    // Ending the turn cancels the calls its stream made: the daemon is still there.
+    if (!isTurnAbort(error)) goOffline($, await $.clock.now(), error)
   } finally {
     step.isSending = false
   }
