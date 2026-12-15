@@ -136,6 +136,18 @@ t('it finds the daemon, claims the floor and says a mod is attached', async ($, 
   expect(w.paths('/v1/events/poll')[0].path).toBe('/v1/events/poll')
 })
 
+t('after a resume it tells the daemon the new id stands for this mod', async ($, on) => {
+  const w = world(on)
+  on('session.load', (_: any, e: any) => ({ id: e.id }))
+  await startedMod($, w)
+  await $.session.load({ id: 'resumed-1' })
+  await w.clock.advance(250)
+  const last = w.paths('/v1/mod').at(-1)
+  expect(last.body).toEqual({ session: SESSION, attached: true, speak_mode: 'all', aliases: ['resumed-1'] })
+  // Its own id stays the session it speaks as
+  expect(w.paths('/v1/speak/stream').every((c: Call) => c.body.session === SESSION)).toBe(true)
+})
+
 t('it starts the always-on loop when the daemon listens always', async ($, on) => {
   const w = world(on)
   w.status.listen_mode = 'always-on'
