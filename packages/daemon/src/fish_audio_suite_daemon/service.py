@@ -9,7 +9,7 @@ import queue
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain
 from typing import Any, Final, Literal
@@ -59,6 +59,7 @@ _REMEMBERED_STREAMS: Final = 64
 """How many ended streams are remembered, so late pieces of one are dropped, not re-opened."""
 _MAX_STREAM_ID: Final = 200
 MOD_TTL_S: Final = 120.0
+MAX_ALIASES: Final = 8  # later ids one mod's conversation is known by
 """How long a mod counts as attached after it last said so. It repeats the call as it polls."""
 SPEAK_MODES: Final = ("all", "final", "off")
 HOLDING_TICK_S: Final = 0.25
@@ -228,6 +229,7 @@ class DaemonService:
         self._streams: dict[tuple[str, str], _Stream] = {}
         self._ended: deque[tuple[str, str]] = deque(maxlen=_REMEMBERED_STREAMS)
         self._mods: dict[str, tuple[str, float]] = {}  # session -> speak mode, expiry
+        self._aliases: dict[str, str] = {}  # a later id of a mod's conversation -> the mod's
         self._stream_tickets = 0  # handed to streams as they open
         self._stream_turn = 0  # the ticket of the stream that may speak now
         self._forfeited: set[int] = set()  # tickets of streams that never started
@@ -788,7 +790,14 @@ class DaemonService:
         )
         return True
 
-    def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Result:
+    def set_mod(
+        self,
+        session: str,
+        *,
+        attached: bool,
+        speak_mode: str = "all",
+        aliases: Sequence[str] = (),
+    ) -> Result:
         """Note that a hands-free mod is attached to a session, or gone.
 
         Parameters
@@ -802,6 +811,11 @@ class DaemonService:
             ``all``, ``final`` or ``off``: what the mod speaks. Only ``all`` makes the MCP
             ``speak`` tool and the end-of-turn reading stay quiet for the session, since the
             mod already says every reply as it is written.
+        aliases : Sequence of str, optional
+            Other ids the mod's process goes by: after a ``/resume`` or ``/clear`` Claude Code's
+            hooks name the conversation now bound, while the mod (and the MCP server) keep the
+            id the process started with. A hook's ``working`` or a ``stop`` naming one of these
+            is taken as the mod's own session. At most ``MAX_ALIASES``, the newest kept.
 
         Returns
         -------
@@ -816,9 +830,14 @@ class DaemonService:
         cleaned = self._session(session)
         if cleaned is None or speak_mode not in SPEAK_MODES:
             raise ServiceError(400, "bad_request", f"speak_mode must be one of {SPEAK_MODES}")
+        names = [n for n in (self._session(a) for a in aliases) if n is not None and n != cleaned]
         with self._cond:
+            for alias in [a for a, owner in self._aliases.items() if owner == cleaned]:
+                del self._aliases[alias]
             if attached:
                 self._mods[cleaned] = (speak_mode, self._clock() + MOD_TTL_S)
+                for alias in names[-MAX_ALIASES:]:
+                    self._aliases[alias] = cleaned
             else:
                 self._mods.pop(cleaned, None)
         return {"attached": attached, "speak_mode": speak_mode}
@@ -988,10 +1007,20 @@ class DaemonService:
         mods = self._live_mods()
         if session in mods:
             return session
+        owner = self._alias_owner(session)
+        if owner is not None:
+            return owner
         speaking = [name for name in mods if self._mods[name][0] != "off"]
         if len(speaking) == 1:
             return speaking[0]
         return session
+
+    def _alias_owner(self, session: str | None) -> str | None:
+        """Return the attached mod's session that ``session`` is a later id of. Holds ``_cond``."""
+        if session is None:
+            return None
+        owner = self._aliases.get(session)
+        return owner if owner is not None and owner in self._live_mods() else None
 
     def _mod_voices(self, session: str) -> bool:
         """Say whether a mod that speaks is attached to ``session``. Holds ``_cond``."""
@@ -1128,6 +1157,8 @@ class DaemonService:
         """
         cleaned = self._session(session)
         with self._cond:
+            # A hook after a /resume names the conversation's new id: stop the mod's session.
+            cleaned = self._alias_owner(cleaned) or cleaned
             self._holding.done(cleaned, None if cleaned is None else time.time())
             if cleaned is None:
                 self._spoke.clear()

@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 from daemon_helpers import FakeEngine, Running, eventually, said
 
-from fish_audio_suite_daemon import DaemonConfig
+from fish_audio_suite_daemon import DaemonConfig, DaemonError
 from fish_audio_suite_daemon import cli as cli_module
 from fish_audio_suite_daemon.holding import (
     Activity,
@@ -336,3 +336,28 @@ def test_a_hook_id_with_no_mod_is_the_one_speaking_mod(engine: FakeEngine) -> No
         assert service.working("transcript-id", tool="Read") == {"holding": False}
     finally:
         service.close()
+
+
+def test_a_hook_naming_a_mods_later_id_is_that_mod(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("first", attached=True)
+        service.set_mod("other", attached=True)  # a second mod: no guessing
+        service.set_mod("first", attached=True, aliases=["resumed"])  # after a /resume
+        assert service.working("resumed", tool="Read") == {"holding": True}
+        eventually(lambda: engine.speak_calls)
+        service.stop(session="resumed")  # Esc in the resumed conversation
+        assert service.working("first") == {"holding": False}
+        service.set_mod("other", attached=False)
+        service.set_mod("first", attached=False)  # its aliases go with it
+        assert service.working("resumed", tool="Read") == {"holding": False}
+    finally:
+        service.close()
+
+
+def test_the_mod_route_takes_aliases(make_daemon: Callable[..., Running]) -> None:
+    running = make_daemon()
+    running.client.set_mod("first", attached=True, aliases=["resumed"])
+    assert running.client.working("resumed", tool="Read") == {"holding": True}
+    with pytest.raises(DaemonError):
+        running.client._post("/v1/mod", {"session": "s", "attached": True, "aliases": "x"})  # pyright: ignore[reportPrivateUsage]

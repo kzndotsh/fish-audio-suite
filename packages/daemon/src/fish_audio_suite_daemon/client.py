@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -256,7 +256,14 @@ class DaemonClient:
         body: Json = {"session": session, "stream": stream, "text": text, "end": end}
         return self._post("/v1/speak/stream", body)
 
-    def set_mod(self, session: str, *, attached: bool, speak_mode: str = "all") -> Json:
+    def set_mod(
+        self,
+        session: str,
+        *,
+        attached: bool,
+        speak_mode: str = "all",
+        aliases: Sequence[str] = (),
+    ) -> Json:
         """Say that a hands-free mod is attached to a session, or gone.
 
         Parameters
@@ -267,6 +274,9 @@ class DaemonClient:
             Whether it is there. The daemon forgets it after a while unless it is repeated.
         speak_mode : str, optional
             ``all``, ``final`` or ``off``: what the mod speaks.
+        aliases : Sequence of str, optional
+            Later ids of the mod's conversation (after a ``/resume`` or ``/clear``), which hooks
+            name instead of ``session``.
 
         Returns
         -------
@@ -274,6 +284,8 @@ class DaemonClient:
             ``attached`` and ``speak_mode``.
         """
         body: Json = {"session": session, "attached": attached, "speak_mode": speak_mode}
+        if aliases:
+            body["aliases"] = list(aliases)
         return self._post("/v1/mod", body)
 
     def working(
