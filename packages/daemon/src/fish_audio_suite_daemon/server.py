@@ -111,6 +111,8 @@ def _working(service: DaemonService, body: Body) -> tuple[int, Body]:
         tool_input=tool_input,
         done=_flag(body, "done", default=False),
         at=_seconds(body, "at"),
+        tool_id=_opt_text(body, "tool_id"),
+        finished=_flag(body, "finished", default=False),
     )
 
 

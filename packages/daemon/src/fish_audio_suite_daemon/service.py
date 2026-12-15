@@ -239,7 +239,7 @@ class DaemonService:
         self._worker: _Worker | None = None
         self._last_state: DaemonState | None = None
         self._last_activity = clock()
-        self._holding = holding or HoldingTimer()
+        self._holding = holding or HoldingTimer.from_env()
         self._picker = PhrasePicker()
         self._holding_tick_s = holding_tick_s
         self._holding_thread: threading.Thread | None = None
@@ -667,6 +667,7 @@ class DaemonService:
             if end:
                 current.finish()
         if open_now is not None:
+            self._stop_holding(cleaned)  # Claude speaks now: a holding phrase gives way
             self._note_spoke(cleaned)
             self._start_stream(key, open_now, ticket)
         return {"accepted": True, "active": True}
@@ -935,6 +936,8 @@ class DaemonService:
         tool_input: dict[str, object] | None = None,
         done: bool = False,
         at: float | None = None,
+        tool_id: str | None = None,
+        finished: bool = False,
     ) -> Result:
         """Note what a session's Claude is doing, for the holding phrases.
 
@@ -951,6 +954,11 @@ class DaemonService:
         at : float or None, optional
             When the hook started, in epoch seconds. Hooks run in the background, so a tool
             from before the turn's end, or an end from before its latest tool, is ignored.
+        tool_id : str or None, optional
+            The tool call's id, so its start and its end are paired. The tool name when None.
+        finished : bool, optional
+            The tool finished (the ``PostToolUse`` hook). Phrases are said only while a tool
+            runs, so Claude writing its reply between tools is never taken for a wait.
 
         Returns
         -------
@@ -968,9 +976,13 @@ class DaemonService:
             raise ServiceError(400, "bad_request", "session must be 1 to 200 characters")
         tool = (tool or "").strip() or None  # a blank tool name is no tool
         activity = None if done or tool is None else describe(tool, tool_input)
+        key = (tool_id or "").strip() or tool or ""
         holding = False
         with self._cond:
             cleaned = self._hook_session(cleaned)
+            if finished and not done:
+                self._holding.tool_done(cleaned, self._clock(), key)
+                return {"holding": cleaned in self._holding.sessions}
             ending = done or not self._mod_voices(cleaned)
             if ending:
                 if not done:
@@ -984,7 +996,7 @@ class DaemonService:
         with self._cond:
             if activity is None:  # the voice tools speak for themselves
                 return {"holding": cleaned in self._holding.sessions}
-            if not self._holding.tool(cleaned, activity, self._clock(), at):
+            if not self._holding.tool(cleaned, activity, self._clock(), at, key):
                 _log.info("holding: ignored a late %s for %s", tool, cleaned)
                 return {"holding": False}
             # Every tool, so the log shows the hook reached the daemon before any phrase is due.
@@ -1065,6 +1077,9 @@ class DaemonService:
             with self._foreground_call(session, claim=False) as call:
                 with self._cond:
                     if self._closed.is_set() or self._holding.turn(session) is not turn:
+                        return
+                    # Claude's reply began meanwhile: it has the speaker, the phrase is moot.
+                    if any(owner == session for owner, _ in self._streams):
                         return
                     self._holding_call = call
                 done = self._speak(phrase, call, then_listen=True)
