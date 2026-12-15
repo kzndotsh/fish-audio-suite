@@ -49,6 +49,7 @@ _MAX_SPOKE: Final = 1000
 """How many sessions ``speak(final=True)`` remembers as having spoken, before it forgets all."""
 
 STREAM_IDLE_S: Final = 60.0
+MAX_RESUMES: Final = 2  # times one streamed reply resumes after a barge-in with no words
 """How long a speech stream waits for its next piece before it ends, so a client that died
 without closing its stream cannot hold the speaker."""
 BARGE_LISTEN_S: Final = 15.0
@@ -693,9 +694,16 @@ class DaemonService:
                 spoken = self._speak_noted(stream, call, key[0], then_listen=True)
                 # A barge-in with no words in it (a key click, a cough, "mm-hmm") was a false
                 # alarm: say the rest again and go on with the stream, which stays open meanwhile.
+                resumes = 0
                 while spoken["interrupted_by"] == "barge_in":
                     if self._hear_interruption(call) or stream.cancelled.is_set():
                         break
+                    if resumes >= MAX_RESUMES:
+                        # Cut off again and again with no words: likely the speaker's own
+                        # echo, so the reply would only repeat in pieces. It ends here.
+                        _log.info("barge-in had no words %d times; ending the reply", resumes + 1)
+                        break
+                    resumes += 1
                     rest = unspoken_text("".join(stream.sent), spoken["heard"])
                     stream.sent = [rest] if rest else []
                     _log.info("barge-in had no words; resuming the reply")
