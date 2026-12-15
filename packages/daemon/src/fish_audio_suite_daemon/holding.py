@@ -13,6 +13,7 @@ tool by tool.
 
 from __future__ import annotations
 
+import os
 import random
 import re
 from collections.abc import Mapping
@@ -32,9 +33,9 @@ __all__ = [
 
 FIRST_S: Final = 4.0
 """Seconds of silence in a turn before the first holding phrase."""
-NEXT_S: Final = 12.0
+NEXT_S: Final = 30.0
 """Seconds of silence after a holding phrase before the next one; it doubles each time."""
-MAX_GAP_S: Final = 60.0
+MAX_GAP_S: Final = 90.0
 """The longest wait between two holding phrases of one turn."""
 TURN_IDLE_S: Final = 600.0
 MAX_PHRASES: Final = 3  # a turn says no more, so a lost end cannot talk on for long
@@ -298,6 +299,15 @@ class _Turn:
     last_tool: float  # monotonic, when its latest tool started
     started_at: float | None = None  # wall clock of its latest tool's hook, when known
     said: int = 0
+    running: set[str] = field(default_factory=set)  # the tools started and not yet finished
+
+
+def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
+    try:
+        value = float(env.get(name, "").strip())
+    except ValueError:
+        return default
+    return value if 0 < value < 86_400 else default
 
 
 @dataclass
@@ -319,24 +329,65 @@ class HoldingTimer:
     max_phrases: int = MAX_PHRASES
     _turns: dict[str, _Turn] = field(default_factory=dict)
     _ended: dict[str, float] = field(default_factory=dict)
+    # (session, tool id) of tools whose end came before their start: hooks run in the background
+    _finished: set[tuple[str, str]] = field(default_factory=set)
 
-    def tool(self, session: str, activity: Activity, now: float, at: float | None = None) -> bool:
-        """Note that ``session`` started a tool. A new turn starts its quiet time now.
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> HoldingTimer:
+        """Make a timer with ``FISH_VOICE_HOLDING_FIRST_S`` and ``FISH_VOICE_HOLDING_NEXT_S``.
 
-        Returns False, and changes nothing, for a tool whose hook started (``at``, wall clock)
-        before the session's turn last ended.
+        Each is seconds of silence: before a tool's first phrase, and before the next one
+        (which then doubles, up to ``MAX_GAP_S`` or the next gap if longer). Unset, blank or
+        not a positive number keeps the default.
+        """
+        env = os.environ if env is None else env
+        first, after = (
+            _seconds(env, "FISH_VOICE_HOLDING_FIRST_S", FIRST_S),
+            _seconds(env, "FISH_VOICE_HOLDING_NEXT_S", NEXT_S),
+        )
+        return cls(first_s=first, next_s=after, max_gap_s=max(MAX_GAP_S, after))
+
+    def tool(
+        self,
+        session: str,
+        activity: Activity,
+        now: float,
+        at: float | None = None,
+        tool_id: str = "",
+    ) -> bool:
+        """Note that ``session`` started a tool (``tool_id``). Its quiet time starts now.
+
+        A phrase is due only while a tool runs: the time Claude spends writing between tools
+        is not a wait. Returns False, and changes nothing, for a tool whose hook started
+        (``at``, wall clock) before the session's turn last ended.
         """
         ended = self._ended.get(session)
         if at is not None and ended is not None and at <= ended:
             return False
         turn = self._turns.get(session)
         if turn is None:
-            self._turns[session] = _Turn(activity, now, now, at)
+            turn = self._turns[session] = _Turn(activity, now, now, at)
         else:
             turn.activity, turn.last_tool = activity, now
+            turn.quiet_since = max(turn.quiet_since, now)
             if at is not None:
                 turn.started_at = max(at, turn.started_at or at)
+        if (session, tool_id) in self._finished:  # its end came first
+            self._finished.discard((session, tool_id))
+        else:
+            turn.running.add(tool_id)
         return True
+
+    def tool_done(self, session: str, now: float, tool_id: str = "") -> None:
+        """Note that a tool of ``session`` finished: its quiet time ends with it."""
+        turn = self._turns.get(session)
+        if turn is not None and tool_id in turn.running:
+            turn.running.discard(tool_id)
+            turn.quiet_since = max(turn.quiet_since, now)
+            return
+        if len(self._finished) >= _MAX_ENDED:
+            self._finished.clear()
+        self._finished.add((session, tool_id))
 
     def done(self, session: str | None = None, at: float | None = None) -> None:
         """End the turn of ``session`` (all turns when None): it ended or was stopped.
@@ -377,7 +428,7 @@ class HoldingTimer:
         for session in [s for s, t in self._turns.items() if now - t.last_tool >= self.idle_s]:
             del self._turns[session]
         for session, turn in self._turns.items():
-            if turn.said >= self.max_phrases:
+            if turn.said >= self.max_phrases or not turn.running:
                 continue
             if now - turn.quiet_since >= self.gap(turn.said):
                 return session, turn.activity, turn.said

@@ -296,6 +296,8 @@ class DaemonClient:
         tool_input: dict[str, str] | None = None,
         done: bool = False,
         at: float | None = None,
+        tool_id: str | None = None,
+        finished: bool = False,
     ) -> Json:
         """Tell the daemon what a session's Claude is doing, for its holding phrases.
 
@@ -312,6 +314,10 @@ class DaemonClient:
         at : float or None, optional
             When the hook started, in epoch seconds, so the daemon can put late requests in
             order.
+        tool_id : str or None, optional
+            The tool call's id, which pairs its start with its end.
+        finished : bool, optional
+            The tool finished (``PostToolUse``).
 
         Returns
         -------
@@ -321,6 +327,10 @@ class DaemonClient:
         body: Json = {"session": session, "done": done}
         if at is not None:
             body["at"] = at
+        if tool_id:
+            body["tool_id"] = tool_id
+        if finished:
+            body["finished"] = True
         if tool is not None:
             body["tool"] = tool
         if tool_input:

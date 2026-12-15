@@ -6,6 +6,7 @@ import io
 import json
 import random
 import threading
+import time
 from collections.abc import Callable
 from itertools import pairwise
 from typing import cast
@@ -116,13 +117,68 @@ def test_the_first_phrase_waits_for_silence_and_later_ones_wait_longer() -> None
     assert [timer.gap(n) for n in range(5)] == [4, 12, 24, 48, 60]
 
 
-def test_speech_ends_the_silence_and_a_new_tool_keeps_it() -> None:
+def test_speech_ends_the_silence_and_a_new_tool_starts_its_own() -> None:
     timer = HoldingTimer(first_s=4)
     timer.tool("s", Activity("read"), now=0)
     timer.heard(3)
-    timer.tool("s", Activity("test"), now=5)  # the same turn: the silence began at 3
     assert timer.due(6.9) is None
-    assert timer.due(7) == ("s", Activity("test"), 0)
+    timer.tool("s", Activity("test"), now=5)  # the wait is for this tool now
+    assert timer.due(8.9) is None
+    assert timer.due(9) == ("s", Activity("test"), 0)
+
+
+def test_no_phrase_while_no_tool_runs() -> None:
+    timer = HoldingTimer(first_s=4)
+    timer.tool("s", Activity("git"), now=0, tool_id="t1")
+    timer.tool_done("s", now=0.2, tool_id="t1")  # git log was quick; Claude writes its reply
+    assert timer.due(30) is None
+    timer.tool("s", Activity("run"), now=31, tool_id="t2")
+    assert timer.due(35) == ("s", Activity("run"), 0)
+
+
+def test_an_end_heard_before_its_start_leaves_nothing_running() -> None:
+    timer = HoldingTimer(first_s=4)
+    timer.tool("s", Activity("read"), now=0, tool_id="a")
+    timer.tool_done("s", now=1, tool_id="b")  # b's end came first
+    timer.tool("s", Activity("read"), now=1, tool_id="b")
+    timer.tool_done("s", now=1, tool_id="a")
+    assert timer.due(100) is None
+
+
+def test_the_gaps_come_from_the_environment() -> None:
+    timer = HoldingTimer.from_env(
+        {"FISH_VOICE_HOLDING_FIRST_S": "6", "FISH_VOICE_HOLDING_NEXT_S": "120"}
+    )
+    assert (timer.gap(0), timer.gap(1), timer.gap(2)) == (6.0, 120.0, 120.0)
+    default = HoldingTimer.from_env({"FISH_VOICE_HOLDING_NEXT_S": "soon"})
+    assert (default.gap(0), default.gap(1), default.gap(2)) == (4.0, 30.0, 60.0)
+
+
+def test_claudes_reply_stops_a_holding_phrase(engine: FakeEngine) -> None:
+    engine.hold_speech = threading.Event()
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Bash")
+        eventually(lambda: engine.speak_calls)
+        handles = len(engine.handle_stops)
+        service.speak_stream(session="s1", stream="t:1", text="Done. ", end=True)
+        eventually(lambda: len(engine.handle_stops) > handles)
+    finally:
+        engine.hold_speech.set()
+        service.close()
+
+
+def test_a_finished_tool_says_nothing(engine: FakeEngine) -> None:
+    service = _service(engine)
+    try:
+        service.set_mod("s1", attached=True)
+        service.working("s1", tool="Bash", tool_id="t1")
+        service.working("s1", tool="Bash", tool_id="t1", finished=True)
+        time.sleep(0.2)
+        assert engine.speak_calls == []
+    finally:
+        service.close()
 
 
 def test_a_finished_turn_says_nothing_more() -> None:

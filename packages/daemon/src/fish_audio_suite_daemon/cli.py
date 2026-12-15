@@ -238,7 +238,7 @@ def _event_session(event: dict[str, object] | None) -> str | None:
 
 
 def _working(directory: Path, event: dict[str, object] | None, at: float) -> int:
-    """Pass a ``PreToolUse`` or ``Stop`` hook on to the daemon: quick, silent, and 0 always."""
+    """Pass a tool or turn hook (``PreToolUse``, ``PostToolUse``, ``Stop``...) on to the daemon: quick, silent, and 0 always."""
     session = _event_session(event)
     if event is None or session is None:
         return 0
@@ -246,10 +246,18 @@ def _working(directory: Path, event: dict[str, object] | None, at: float) -> int
     tool = event.get("tool_name")
     try:
         client = DaemonClient.from_state(directory, timeout_s=_HOOK_TIMEOUT_S)
+        tool_id = event.get("tool_use_id")
+        tool_id = tool_id if isinstance(tool_id, str) else None
         if name == "PreToolUse" and isinstance(tool, str) and tool.strip():
             client.working(
-                session, tool=tool, tool_input=tool_input_summary(event.get("tool_input")), at=at
+                session,
+                tool=tool,
+                tool_input=tool_input_summary(event.get("tool_input")),
+                at=at,
+                tool_id=tool_id,
             )
+        elif name in ("PostToolUse", "PostToolUseFailure") and isinstance(tool, str):
+            client.working(session, tool=tool, at=at, tool_id=tool_id, finished=True)
         elif name in ("Stop", "StopFailure", "SessionEnd"):
             client.working(session, done=True, at=at)
     except (DaemonError, OSError, ValueError):
