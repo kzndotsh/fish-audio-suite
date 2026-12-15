@@ -138,7 +138,7 @@ t('it finds the daemon, claims the floor and says a mod is attached', async ($, 
 
 t('after a resume it tells the daemon the new id stands for this mod', async ($, on) => {
   const w = world(on)
-  on('session.load', (_: any, e: any) => ({ id: e.id }))
+  on('session.load', (_: any, e: any) => ({ value: { id: e.id } }))
   await startedMod($, w)
   await $.session.load({ id: 'resumed-1' })
   await w.clock.advance(250)
