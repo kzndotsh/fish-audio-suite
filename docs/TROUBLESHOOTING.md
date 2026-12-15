@@ -177,6 +177,10 @@ The WebSocket could not verify Fish's certificate. The connection uses `certifi`
 
 Fish heard the audio and recognised no words, so it never started a turn. The usual cause is a quiet mic: speech around -50 to -40 dBFS (an rms of roughly 100 to 300) was missed in testing, before the app had automatic gain. Check that the gain is on (see [the quiet mic](#soft-speech-is-missed-or-talking-over-the-bot-does-nothing-because-the-mic-is-quiet)), raise the input volume or the mic's gain, and set `FISH_VOICE_STT_SAVE_DIR=tmp/stt` to save what was sent and listen to it. A `stt noise` line instead means the local gate dropped a knock or a cough before anything was sent. A `stt gave_up` line means Fish returned no words within 1.2 s of streaming starting, so the turn was dropped as noise early, as with repeated taps.
 
+### The bot whispers back when I wasn't whispering
+
+With `FISH_VOICE_HEAR_TONE=1`, the tone Fish marks in your speech is passed to the model for that turn, and the model may match it. Fish can mark low or close-to-the-mic talking as a whisper: look for `stt end ... tone=whispers` before a reply cued `[whispering back]` in a `--debug` log. Set `FISH_VOICE_HEAR_TONE=0` (or remove the line; it is off by default) and the model no longer hears your tone. Moving back from the mic or speaking up can also stop Fish marking it.
+
 ## Barge-in
 
 ### Coughs, chairs, sniffs or keyboard noise interrupt the bot
