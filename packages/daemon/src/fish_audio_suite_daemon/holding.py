@@ -327,6 +327,7 @@ class HoldingTimer:
     max_gap_s: float = MAX_GAP_S
     idle_s: float = TURN_IDLE_S
     max_phrases: int = MAX_PHRASES
+    enabled: bool = True
     _turns: dict[str, _Turn] = field(default_factory=dict)
     _ended: dict[str, float] = field(default_factory=dict)
     # (session, tool id) of tools whose end came before their start: hooks run in the background
@@ -334,7 +335,10 @@ class HoldingTimer:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> HoldingTimer:
-        """Make a timer with ``FISH_VOICE_HOLDING_FIRST_S`` and ``FISH_VOICE_HOLDING_NEXT_S``.
+        """Make a timer from ``FISH_VOICE_HOLDING_*``.
+
+        ``FISH_VOICE_HOLDING_PHRASES`` set to ``off`` (or ``0``, ``false``, ``no``) turns the
+        phrases off for every session; anything else, or unset, keeps them on.
 
         Each is seconds of silence: before a tool's first phrase, and before the next one
         (which then doubles, up to ``MAX_GAP_S`` or the next gap if longer). Unset, blank or
@@ -345,7 +349,13 @@ class HoldingTimer:
             _seconds(env, "FISH_VOICE_HOLDING_FIRST_S", FIRST_S),
             _seconds(env, "FISH_VOICE_HOLDING_NEXT_S", NEXT_S),
         )
-        return cls(first_s=first, next_s=after, max_gap_s=max(MAX_GAP_S, after))
+        flag = env.get("FISH_VOICE_HOLDING_PHRASES", "").strip().lower()
+        return cls(
+            first_s=first,
+            next_s=after,
+            max_gap_s=max(MAX_GAP_S, after),
+            enabled=flag not in ("off", "0", "false", "no"),
+        )
 
     def tool(
         self,
@@ -362,7 +372,7 @@ class HoldingTimer:
         (``at``, wall clock) before the session's turn last ended.
         """
         ended = self._ended.get(session)
-        if at is not None and ended is not None and at <= ended:
+        if not self.enabled or (at is not None and ended is not None and at <= ended):
             return False
         turn = self._turns.get(session)
         if turn is None:

@@ -417,3 +417,11 @@ def test_the_mod_route_takes_aliases(make_daemon: Callable[..., Running]) -> Non
     assert running.client.working("resumed", tool="Read") == {"holding": True}
     with pytest.raises(DaemonError):
         running.client._post("/v1/mod", {"session": "s", "attached": True, "aliases": "x"})  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_environment_can_turn_the_phrases_off() -> None:
+    timer = HoldingTimer.from_env({"FISH_VOICE_HOLDING_PHRASES": "off"})
+    assert not timer.tool("s", Activity("read"), now=0)
+    assert timer.due(100) is None
+    assert HoldingTimer.from_env({"FISH_VOICE_HOLDING_PHRASES": "on"}).enabled
+    assert HoldingTimer.from_env({}).enabled

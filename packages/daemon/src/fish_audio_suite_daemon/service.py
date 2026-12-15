@@ -994,7 +994,7 @@ class DaemonService:
                 self._stop_holding(cleaned)
             return {"holding": holding}
         with self._cond:
-            if activity is None:  # the voice tools speak for themselves
+            if activity is None or not self._holding.enabled:  # voice tools speak for themselves
                 return {"holding": cleaned in self._holding.sessions}
             if not self._holding.tool(cleaned, activity, self._clock(), at, key):
                 _log.info("holding: ignored a late %s for %s", tool, cleaned)
