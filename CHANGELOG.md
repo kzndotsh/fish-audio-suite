@@ -28,6 +28,7 @@ The `.deb` installer ships a copy, as every Debian package must.
 
 ### Fixed
 
+- Barge-in keeps 0.6 s of audio from before the speech that trips it, however many frames `FISH_VOICE_BARGE_FRAMES` counts, so the first words of an interruption aren't clipped.
 - daemon: `start`, which the plugin's hooks run, restarts a daemon still running old code after a plugin update or a branch switch in a `FISH_VOICE_SOURCE` checkout. `/v1/status` reports the code's `build`.
 - voice: a Fish speech socket that drops mid-reply is resumed instead of cutting the reply.
 - voice: a turn Fish goes silent on now ends.
