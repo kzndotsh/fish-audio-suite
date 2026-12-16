@@ -96,6 +96,8 @@ The `cli` extra includes WebRTC's audio processor, which cleans every mic frame 
 - noise suppression (`FISH_VOICE_NOISE_SUPPRESSION`) removes steady background noise such as a fan,
 - and while the bot speaks, AEC3 subtracts its voice from the mic. `FISH_VOICE_AEC=0` turns only that off. Gain and noise suppression stay on.
 
+Gain and noise suppression flatten what turn detection listens for: how loud you are against the room, and the fade at the end of a sentence. Fish's own guide for its realtime turn detection says to turn gain off. `FISH_VOICE_UNPROCESSED_TURN_AUDIO=1` keeps both versions of each frame. Fish realtime speech recognition, the Fish barge-in judge (`FISH_VOICE_BARGE_JUDGE=fish`) and the shadow judges hear the mic after echo cancellation only. The voice detector, the level gates, barge-in and recorded clips keep the processed frame, so their levels don't change. It is off by default while it is tested. Fish drops speech it hears as too quiet to be yours (`turn.dropped nonuser`), so if that starts happening with it on, move closer to the mic or turn it off.
+
 After a reply starts, the mic is ignored for a bleed delay so the bot's first words are not taken for yours: 0.3 s (`FISH_VOICE_AEC_BLEED_DELAY`) with AEC3 loaded, and 0.9 s (`FISH_VOICE_BLEED_DELAY`) when AEC is off or the extra is missing. Without the extra the mic is used as it comes.
 
 Noise suppression does little against key clicks. `scripts/vad_compare.py --process` shows what the detectors make of a recording after this cleanup.
@@ -682,6 +684,7 @@ Listen and interrupt. Times are approximate at 30 ms frames.
 | `FISH_VOICE_AEC_BLEED_DELAY` | `0.3` | Seconds the mic is ignored after a reply starts, once AEC3 is loaded |
 | `FISH_VOICE_AGC` | on | Raise a quiet voice to a steady level before anything listens. `0` turns it off |
 | `FISH_VOICE_NOISE_SUPPRESSION` | `18` | Decibels of steady background noise (fans, hum) removed from the mic: `0` (off), `6`, `12`, `18` or `21` |
+| `FISH_VOICE_UNPROCESSED_TURN_AUDIO` | off | `1`: Fish realtime speech recognition, the Fish barge-in judge and the shadow judges hear the mic after echo cancellation only, before gain and noise suppression. The gates keep the processed mic. See [Echo and barge-in](#echo-and-barge-in) |
 | `FISH_VOICE_BARGE_FRAMES` | `10` | Loud voiced frames that interrupt (about 300 ms). They need not be in a row: three missed frames take one hit back. At least 1 |
 | `FISH_VOICE_BARGE_RMS` | `220` | Barge floor seed, above 0. It follows the room, never below this. With automatic gain on, typing can pass 220 ([#58](https://github.com/kzndotsh/fish-audio-suite/issues/58)) |
 | `FISH_VOICE_BARGE_PLAYING_GAIN` | `2.2` | Floor multiplier while the speaker plays and AEC is off. At least 1 |
