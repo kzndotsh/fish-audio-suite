@@ -36,7 +36,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
 )
 from fish_audio_suite_voice.capture.listen import stream_utterance
 from fish_audio_suite_voice.capture.mic import Mic
-from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, FRAME_BYTES
+from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, FRAME_BYTES, MicFrame
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import (
     DEFAULT_BARGE_RMS,
@@ -217,6 +217,23 @@ def test_the_pre_roll_and_a_barge_prefix_are_handed_to_the_mic_side_first() -> N
     assert isinstance(result, Transcript)
     assert seen["carried"] == clip
     assert isinstance(seen["tune"], ListenTune)
+
+
+def test_the_recogniser_hears_the_frame_before_gain_when_the_mic_kept_it() -> None:
+    louder = b"\x09\x00" * (FRAME_BYTES // 2)
+
+    def listen(_mic: Mic, stop: StopFlag, sink: Callable[[bytes, bool], None], **_: Any) -> bool:
+        for _index in range(3):
+            sink(MicFrame(louder, FRAME), True)  # gained for the gates, as heard for Fish
+        while not stop.is_set():
+            time.sleep(0.005)
+        return False
+
+    fake = _FakeStream(lambda total: [TurnEnded("hi", 0.9, "model")] if total >= CHUNK else [])
+    assert isinstance(_run(fake, listen), Transcript)
+    sent = b"".join(fake.sent)
+    assert sent
+    assert sent == (FRAME * 3)[: len(sent)]  # none of the gained frame left the machine
 
 
 def test_when_the_silence_limit_comes_first_the_recogniser_is_asked_to_end_the_turn() -> None:

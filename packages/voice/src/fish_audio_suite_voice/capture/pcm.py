@@ -25,9 +25,11 @@ __all__ = [
     "SAMPLE_BYTES",
     "SAMPLE_DTYPE",
     "SAMPLE_RATE",
+    "MicFrame",
     "even_pcm",
     "pcm_rms",
     "take_frames",
+    "turn_audio",
     "wav_rate",
     "write_mono_wav",
 ]
@@ -57,6 +59,54 @@ _DEFAULT_RATE: Final = SuiteDefaults().sample_rate
 # 32-bit fields, so the byte rate sets the bound. Larger values raise while the
 # samples are already in memory, so the file is never written.
 _WAV_RATE_HI: Final = (2**32 - 1) // SAMPLE_BYTES
+
+
+class MicFrame(bytes):
+    """A processed mic frame that also carries the same 30 ms before gain and noise suppression.
+
+    It is the processed frame for every reader that treats it as bytes: the voice detector,
+    the level gates, barge-in and recorded clips. ``turn_audio`` gives the turn detectors the
+    other one.
+
+    Parameters
+    ----------
+    processed : bytes
+        The frame after the whole cleanup chain.
+    unprocessed : bytes
+        The same frame before gain and noise suppression.
+    """
+
+    unprocessed: bytes
+
+    def __new__(cls, processed: bytes, unprocessed: bytes) -> MicFrame:
+        """Build the frame from its two versions."""
+        frame = super().__new__(cls, processed)
+        frame.unprocessed = unprocessed
+        return frame
+
+
+def turn_audio(frame: bytes) -> bytes:
+    r"""Return the version of a mic frame that turn detection hears.
+
+    Parameters
+    ----------
+    frame : bytes
+        A mic frame, a ``MicFrame`` or plain bytes.
+
+    Returns
+    -------
+    bytes
+        The frame before gain and noise suppression when the mic kept it
+        (``AecTune.unprocessed_turn_audio``), else the frame itself.
+
+    Examples
+    --------
+    >>> turn_audio(MicFrame(b"\x02\x00", b"\x01\x00"))
+    b'\x01\x00'
+    >>> turn_audio(b"\x02\x00")
+    b'\x02\x00'
+    """
+    return frame.unprocessed if isinstance(frame, MicFrame) else frame
 
 
 def even_pcm(pcm: bytes) -> bytes:

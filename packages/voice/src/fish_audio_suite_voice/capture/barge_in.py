@@ -28,7 +28,7 @@ from fish_audio_suite_voice.asr.result import BargeIn
 from fish_audio_suite_voice.asr.turn_stream import BargeJudge, split_sound_tags
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.mic import Mic
-from fish_audio_suite_voice.capture.pcm import FRAME_MS, LISTEN_HEARTBEAT_FRAMES
+from fish_audio_suite_voice.capture.pcm import FRAME_MS, LISTEN_HEARTBEAT_FRAMES, turn_audio
 from fish_audio_suite_voice.capture.scoring import FrameScorer
 from fish_audio_suite_voice.capture.vad import open_vad
 from fish_audio_suite_voice.config.tune import (
@@ -273,6 +273,9 @@ class BargeGate:
         self._playing: Callable[[], bool] = playing or self.aec.far_end_playing
         self._heard: deque[bytes] = deque(maxlen=BARGE_LOOKBACK_FRAMES)
         self.captured: bytes = b""
+        # The same speech as turn detection hears it (``capture.pcm.turn_audio``), when the
+        # mic keeps that version.
+        self.captured_turn_audio: bytes = b""
         # The mic position just after the frame that tripped the gate.
         self.resume_at: int | None = None
         self.failure: Exception | None = None
@@ -292,7 +295,7 @@ class BargeGate:
         """
         if not self.captured:
             return None
-        return BargeIn(self.captured, self.resume_at, self.tune.min_rms)
+        return BargeIn(self.captured, self.resume_at, self.tune.min_rms, self.captured_turn_audio)
 
     def _bleed_wait(self) -> float:
         # AEC3 takes the speaker out of the mic, so the watch can start sooner with it.
@@ -370,7 +373,7 @@ class BargeGate:
                 aec_on=aec_on,
             )
             if judge is not None:
-                judge.hear(frame)
+                judge.hear(turn_audio(frame))
             self._heard.append(frame)
             if waiting is None:
                 was = run.hit
@@ -386,7 +389,7 @@ class BargeGate:
                 if not tripped:
                     continue
                 if judge is None:
-                    self._trip(cancel, b"".join(self._heard), start + idle_frames)
+                    self._trip(cancel, list(self._heard), start + idle_frames)
                     return
                 debug("barge.judge waiting up to {}s for Fish", self.tune.judge_wait_s)
                 self._duck(True)
@@ -401,7 +404,7 @@ class BargeGate:
             verdict = judge.take(within_s := (idle_frames - run_start + 1) * FRAME_MS / 1000)
             if verdict == "turn":
                 debug("barge.judged turn after {:.0f}ms", _since_ms(judging_since))
-                self._trip(cancel, b"".join(waiting), start + idle_frames)
+                self._trip(cancel, waiting, start + idle_frames)
                 return
             if (
                 verdict is None
@@ -412,7 +415,7 @@ class BargeGate:
                     judge, min(within_s, _since_ms(judging_since) / 1000), judging_since
                 )
             ):
-                self._trip(cancel, b"".join(waiting), start + idle_frames)
+                self._trip(cancel, waiting, start + idle_frames)
                 return
             if verdict == "backchannel" or waited >= self._judge_frames:
                 # Silence from Fish means no words: a keyboard, a knock or a cough. Someone
@@ -428,10 +431,15 @@ class BargeGate:
                 self._heard.clear()
                 waiting = None
 
-    def _trip(self, cancel: threading.Event, captured: bytes, resume_at: int) -> None:
+    def _trip(self, cancel: threading.Event, frames: list[bytes], resume_at: int) -> None:
         """Keep the speech for the next listen and stop the reply."""
-        self.captured = captured
+        captured = b"".join(frames)
+        heard = b"".join(turn_audio(frame) for frame in frames)
+        # Empty when the mic keeps one version only, so the clip stays as it was.
+        self.captured_turn_audio = b"" if heard == captured else heard
         self.resume_at = resume_at
+        # Last, so a reader that sees the speech also sees its turn audio and resume point.
+        self.captured = captured
         self.aec.clear()
         debug("barge.keep bytes={}", len(captured))
         EVENTS.emit(BargedIn())

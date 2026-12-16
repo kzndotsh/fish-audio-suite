@@ -498,6 +498,11 @@ class AecTune:
         Raise a quiet voice to a steady level, as a call app does.
     noise_suppression_db : int
         Attenuation of steady background noise: 0 (off), 6, 12, 18 or 21.
+    unprocessed_turn_audio : bool
+        Give Fish's realtime turn detection and the prosody end-of-turn judge the mic after
+        the high-pass filter and echo cancellation, before gain and noise suppression, which
+        flatten the loudness and the fades they listen for. The voice detector, the level gates, barge-in and
+        recorded clips keep the fully processed audio. Off by default.
 
     Raises
     ------
@@ -509,6 +514,7 @@ class AecTune:
     wet: float = DEFAULT_AEC_WET
     auto_gain: bool = True
     noise_suppression_db: int = DEFAULT_NOISE_SUPPRESSION_DB
+    unprocessed_turn_audio: bool = False
 
     def __post_init__(self) -> None:
         """Reject a mix or a suppression level the audio processor cannot use.
@@ -528,7 +534,7 @@ class AecTune:
 
     @classmethod
     def from_env(cls) -> Self:
-        """Build from ``FISH_VOICE_AEC``, ``FISH_VOICE_AEC_WET``, ``FISH_VOICE_AGC`` and ``FISH_VOICE_NOISE_SUPPRESSION``.
+        """Build from ``FISH_VOICE_AEC``, ``FISH_VOICE_AEC_WET``, ``FISH_VOICE_AGC``, ``FISH_VOICE_NOISE_SUPPRESSION`` and ``FISH_VOICE_UNPROCESSED_TURN_AUDIO``.
 
         Returns
         -------
@@ -544,6 +550,7 @@ class AecTune:
             wet=_AEC_WET.read(),
             auto_gain=read_flag("FISH_VOICE_AGC", default=True),
             noise_suppression_db=noise,
+            unprocessed_turn_audio=read_flag("FISH_VOICE_UNPROCESSED_TURN_AUDIO", default=False),
         )
 
     @classmethod
