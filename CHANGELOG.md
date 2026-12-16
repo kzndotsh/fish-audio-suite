@@ -20,6 +20,7 @@ The `.deb` installer ships a copy, as every Debian package must.
 - The `fish-voice` Claude Code plugin, listed in this repo's marketplace: speech and listening tools, a setup skill, a `voice` output style, and an opt-in hands-free mod with `/fish listen`, `/fish mute` and `/fish quit`.
 - voice: a headless `VoiceEngine` (listen, speak, stop) that the daemon runs on.
 - voice: the TUI shows cues, and drama-3 is taught pauses (#172).
+- voice: the shadow end-of-turn trial adds a `smart-turn` judge, Pipecat's Smart Turn v3.2 audio model run on this machine with no key (the new `turn` extra). It only logs; turns end as before.
 
 ### Changed
 
