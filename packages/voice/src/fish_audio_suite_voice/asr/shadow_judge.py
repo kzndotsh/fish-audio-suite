@@ -210,7 +210,8 @@ def open_shadow_judges(tune: ShadowTune, stt_provider: str) -> ShadowJudges | No
     Returns
     -------
     ShadowJudges or None
-        None when no judge is listed, none has its key, or the recogniser does not stream.
+        None when no judge is listed, none has its key (or, for ``smart-turn``, onnxruntime),
+        or the recogniser does not stream.
     """
     if not tune.judges:
         return None
