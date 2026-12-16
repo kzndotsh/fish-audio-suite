@@ -434,11 +434,12 @@ class BargeGate:
     def _trip(self, cancel: threading.Event, frames: list[bytes], resume_at: int) -> None:
         """Keep the speech for the next listen and stop the reply."""
         captured = b"".join(frames)
-        self.captured = captured
         heard = b"".join(turn_audio(frame) for frame in frames)
         # Empty when the mic keeps one version only, so the clip stays as it was.
         self.captured_turn_audio = b"" if heard == captured else heard
         self.resume_at = resume_at
+        # Last, so a reader that sees the speech also sees its turn audio and resume point.
+        self.captured = captured
         self.aec.clear()
         debug("barge.keep bytes={}", len(captured))
         EVENTS.emit(BargedIn())
