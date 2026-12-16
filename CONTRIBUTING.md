@@ -158,6 +158,12 @@ explain why in the body, not which files changed. One reviewable concern per com
 one purpose per pull request: do not mix a refactor with a behavior change. Never commit
 a key, a voice id or an `.env` file.
 
+Do not merge `main` into a pull request branch, or rebase it, just to bring it up to date.
+The `main` ruleset requires only `CI ok`, not an up-to-date branch, and each catch-up push
+runs all of CI again. Update the branch only when GitHub reports a conflict. A push to
+`main` runs every job after each merge, so a clash between two pull requests still shows
+up there.
+
 ## Security
 
 Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
