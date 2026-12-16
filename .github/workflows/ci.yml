@@ -158,7 +158,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # A pull request tests on macos-15: macos-latest (macOS 26) runners are short, and
+        # its jobs often waited 10 minutes or more for one or never started. A push to main
+        # still tests on macos-latest, so the newest macOS is covered before a release.
+        os:
+          - ${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-latest' }}
+          - windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -71,7 +71,9 @@ jobs:
         include:
           - {target: linux-x86_64, os: ubuntu-24.04, container: "almalinux:8"}
           - {target: linux-arm64, os: ubuntu-24.04-arm, container: "almalinux:8"}
-          - {target: macos-arm64, os: macos-latest, container: ""}
+          # A pull request builds the macOS jobs on macos-15, since macos-latest runners are
+          # short. A tag, which builds the release, uses macos-latest.
+          - {target: macos-arm64, os: "${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-latest' }}", container: ""}
           # pysilero-vad publishes no Intel macOS wheel, so this build has WebRTC VAD only.
           - {target: macos-x86_64, os: macos-15-intel, container: "", extras: "cli tui"}
           - {target: windows-x86_64, os: windows-latest, container: ""}
@@ -216,7 +218,8 @@ jobs:
             python: /usr/bin/python3
             target: linux system
           - name: macOS (.pkg)
-            os: macos-latest
+            # macos-15 for a pull request, macos-latest for a tag, as for the binary above.
+            os: ${{ github.event_name == 'pull_request' && 'macos-15' || 'macos-latest' }}
             python: "3.12"
             # A console app on macOS ships as a .pkg, which links it onto the PATH.
             target: macOS app -p pkg
