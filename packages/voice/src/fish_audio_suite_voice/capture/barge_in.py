@@ -55,9 +55,9 @@ BARGE_MISS_DECAY_FRAMES: Final = 3
 # knock's ring-down from speech. At 0.9 a peak far over the need still marks a knock 12
 # frames on.
 _PEAK_FADE: Final = 0.9
-# Frames (about 600 ms) kept for the next listen when the gate trips, so the words
-# that interrupted the reply reach speech recognition.
-BARGE_LOOKBACK_FRAMES: Final = 20
+# Frames (about 600 ms) kept from before the speech that trips the gate, on top of the
+# frames it counts, so the first words of an interruption reach speech recognition.
+BARGE_PREROLL_FRAMES: Final = 20
 # Words, not counting fillers and acknowledgements, that Fish must have drafted when its wait
 # ends with no verdict for the reply to stop. One word alone ("stop") may be a misheard
 # cough; "hold on" or "no, stop" are two.
@@ -271,7 +271,7 @@ class BargeGate:
         self.tune: BargeTune = tune or BargeTune()
         self.aec: EchoCanceller = self.mic.aec
         self._playing: Callable[[], bool] = playing or self.aec.far_end_playing
-        self._heard: deque[bytes] = deque(maxlen=BARGE_LOOKBACK_FRAMES)
+        self._heard: deque[bytes] = deque(maxlen=BARGE_PREROLL_FRAMES + self.tune.hit_frames)
         self.captured: bytes = b""
         # The mic position just after the frame that tripped the gate.
         self.resume_at: int | None = None
