@@ -161,6 +161,27 @@ def test_barge_preroll_does_not_shrink_with_more_hit_frames(
     assert gate.captured == b"".join(frames[-30:])
 
 
+def test_barge_preroll_survives_gaps_in_the_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 30 quiet frames, then loud ones with a 2-frame pause after every 2: the run of
+    # 10 hits spans 28 frames, so the 600 ms before it is kept as well as the gaps.
+    loud = iter(range(1000, 1100))
+    run: list[bytes] = []
+    for n in range(5):
+        run += [level_frame(next(loud)), level_frame(next(loud))]
+        if n < 4:
+            run += [level_frame(50 + 2 * n), level_frame(51 + 2 * n)]
+    frames = [level_frame(n) for n in range(100, 130)] + run
+    gate, cancel = _watch_with(
+        monkeypatch,
+        frames,
+        aec=EchoCanceller(AecTune(enabled=False)),
+        tune=BargeTune(hit_frames=10, min_rms=200.0),
+    )
+    gate.watch(cancel)
+    assert cancel.is_set()
+    assert gate.captured == b"".join(frames[-(len(run) + 20) :])
+
+
 def test_barge_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FISH_VOICE_BLEED_DELAY", raising=False)
     monkeypatch.delenv("FISH_VOICE_BARGE_FRAMES", raising=False)

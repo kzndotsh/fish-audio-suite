@@ -58,6 +58,9 @@ _PEAK_FADE: Final = 0.9
 # Frames (about 600 ms) kept from before the speech that trips the gate, on top of the
 # frames it counts, so the first words of an interruption reach speech recognition.
 BARGE_PREROLL_FRAMES: Final = 20
+# Most frames (about 5 s) one counted run of speech can span, missed frames included,
+# before the ring stops holding its start.
+_MAX_RUN_FRAMES: Final = 167
 # Words, not counting fillers and acknowledgements, that Fish must have drafted when its wait
 # ends with no verdict for the reply to stop. One word alone ("stop") may be a misheard
 # cough; "hold on" or "no, stop" are two.
@@ -248,11 +251,12 @@ class BargeGate:
     never below ``min_rms``. It is multiplied by ``playing_gain`` while the reply plays
     (``playing``, not activity on the far-end tap), only when AEC3 is not running. A frame counts only when it is over the floor and the
     voice detector calls it speech; the detector is asked only about frames over the
-    floor (see ``capture.scoring.FrameScorer``). A trip keeps the last 20 frames and the mic
+    floor (see ``capture.scoring.FrameScorer``). A trip keeps the run of speech it counted, missed
+    frames included, plus ``BARGE_PREROLL_FRAMES`` (600 ms) from before it, and the mic
     position after them; the next listen starts from that clip, reads on from that position,
     and skips the post-reply cooldown. Three missed frames in a row take one hit back, so a
     short gap does not reset the phrase. With a judge, the frames heard while it decides are
-    kept too, after the 20.
+    kept too, after those.
     """
 
     def __init__(
@@ -271,7 +275,7 @@ class BargeGate:
         self.tune: BargeTune = tune or BargeTune()
         self.aec: EchoCanceller = self.mic.aec
         self._playing: Callable[[], bool] = playing or self.aec.far_end_playing
-        self._heard: deque[bytes] = deque(maxlen=BARGE_PREROLL_FRAMES + self.tune.hit_frames)
+        self._heard: deque[bytes] = deque(maxlen=BARGE_PREROLL_FRAMES + _MAX_RUN_FRAMES)
         self.captured: bytes = b""
         # The mic position just after the frame that tripped the gate.
         self.resume_at: int | None = None
@@ -386,11 +390,15 @@ class BargeGate:
                 if not tripped:
                     continue
                 if judge is None:
-                    self._trip(cancel, b"".join(self._heard), start + idle_frames)
+                    self._trip(
+                        cancel,
+                        b"".join(self._kept(idle_frames - run_start + 1)),
+                        start + idle_frames,
+                    )
                     return
                 debug("barge.judge waiting up to {}s for Fish", self.tune.judge_wait_s)
                 self._duck(True)
-                waiting, waited = list(self._heard), 0
+                waiting, waited = self._kept(idle_frames - run_start + 1), 0
                 judging_since = time.perf_counter()
             elif judge is not None:
                 waiting.append(frame)
@@ -427,6 +435,10 @@ class BargeGate:
                 run = _Run()
                 self._heard.clear()
                 waiting = None
+
+    def _kept(self, run_frames: int) -> list[bytes]:
+        """Return the counted run of speech, gaps included, and the pre-roll before it."""
+        return list(self._heard)[-(run_frames + BARGE_PREROLL_FRAMES) :]
 
     def _trip(self, cancel: threading.Event, captured: bytes, resume_at: int) -> None:
         """Keep the speech for the next listen and stop the reply."""
