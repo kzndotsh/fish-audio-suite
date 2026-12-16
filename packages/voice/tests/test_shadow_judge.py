@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -382,3 +383,94 @@ def test_the_prosody_judge_needs_no_key_and_scores_the_voice_before_each_pause(
     cues = [line for line in lines if line.startswith("shadow.prosody")]
     assert len(cues) == 1
     assert "loud_z=-" in cues[0]  # quieter than the speaker's average
+
+
+class _AudioModel:
+    """A scripted smart-turn model: records what it heard and answers one chance."""
+
+    def __init__(self, answer: float) -> None:
+        self.answer = answer
+        self.heard: list[bytes] = []
+
+    def probability(self, pcm: bytes) -> float:
+        self.heard.append(pcm)
+        return self.answer
+
+
+def test_the_smart_turn_judge_hears_the_turns_last_eight_seconds_at_each_pause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(shadow_judge, "debug", _recorder(lines))
+    monkeypatch.setattr(shadow_judge, "_POLL_S", 0.001)
+    model = _AudioModel(0.97)
+    clock = _Clock()
+    judges = ShadowJudges([], pause_ms=250, clock=clock, audio_judge=model)
+    frame = b"\x01\x00" * FRAME_SAMPLES
+    state = _Said()
+
+    async def run() -> None:
+        turn = judges.turn("")
+        watch = asyncio.create_task(turn.watch(lambda: state.words, lambda: state.voice))
+        # 10 s of frames: only the last 8 s are kept.
+        for n in range(10 * SAMPLE_RATE // FRAME_SAMPLES):
+            turn.hear(frame, True, 1.0 + n * 0.03)
+        turn.hear(b"\x02\x00" * FRAME_SAMPLES, False, 11.0)  # the pause itself
+        state.words, state.voice, clock.now = "what time is it", 10.97, 11.3
+        await asyncio.sleep(0.05)
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+        await judges.aclose()
+
+    asyncio.run(run())
+    assert len(model.heard) == 1
+    assert len(model.heard[0]) == 8 * SAMPLE_RATE * 2
+    assert model.heard[0].endswith(b"\x02\x00" * FRAME_SAMPLES)  # the silence is heard too
+    judged = [line for line in lines if line.startswith("shadow.judge")]
+    assert len(judged) == 1
+    assert "judge=smart-turn p_done=0.970" in judged[0]
+    assert "words=4" in judged[0]
+
+
+def test_the_smart_turn_judge_is_left_out_without_onnxruntime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    warned: list[str] = []
+    monkeypatch.setattr(shadow_judge, "warn", warned.append)
+    monkeypatch.setattr(shadow_judge.importlib.util, "find_spec", lambda _name: None)
+    assert open_shadow_judges(ShadowTune(judges=("smart-turn",)), "fish-realtime") is None
+    assert "needs onnxruntime" in warned[0]
+
+
+def test_the_smart_turn_judge_opens_and_loads_its_model_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[str] = []
+
+    class Model:
+        def load(self) -> None:
+            loaded.append("loaded")
+
+        def probability(self, _pcm: bytes) -> float:
+            return 0.5
+
+    model = Model()
+    monkeypatch.setattr(shadow_judge.importlib.util, "find_spec", lambda _name: object())
+    monkeypatch.setattr(shadow_judge, "shared_smart_turn", lambda _path: model)
+
+    async def opened() -> ShadowJudges | None:
+        judges = open_shadow_judges(
+            ShadowTune(judges=("smart-turn",), smart_turn_model="/m.onnx"), "fish-realtime"
+        )
+        if judges is not None:
+            await judges.aclose()
+        return judges
+
+    judges = asyncio.run(opened())
+    assert judges is not None
+    assert judges.audio_judge is model
+    for _ in range(100):
+        if loaded:
+            break
+        time.sleep(0.01)
+    assert loaded == ["loaded"]
