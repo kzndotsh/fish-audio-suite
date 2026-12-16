@@ -151,7 +151,7 @@ Install it (`uv sync --extra fish-realtime`, or `pip install 'fish-audio-suite-v
 
 ### With `FISH_VOICE_STT=fish-realtime`, your words appear and then nothing is answered
 
-Run with `--debug` and look for `turn.dropped nonuser`. Fish judged the speech to be noise or another voice, and the app does not answer such a turn. In testing this happened to a clip recorded at a very low level and not to the same clip made louder, so keep `FISH_VOICE_AGC` on (the default) and speak closer to the mic. `FISH_VOICE_UNPROCESSED_TURN_AUDIO=1` sends Fish the mic before gain, so if these drops start after you turn it on, turn it off again or move closer.
+Run with `--debug` and look for `turn.dropped nonuser`. Fish judged the speech to be noise or another voice, and the app does not answer such a turn. In testing this happened to a clip recorded at a very low level and not to the same clip made louder, so keep `FISH_VOICE_AGC` on (the default) and speak closer to the mic. `FISH_VOICE_UNPROCESSED_TURN_AUDIO=1` sends Fish the mic after echo cancellation but before gain and noise suppression, so if these drops start after you turn it on, turn it off again or move closer.
 
 ### `stt Fish realtime speech to text refused the connection (HTTP 429)`
 

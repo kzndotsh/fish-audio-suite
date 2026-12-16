@@ -300,7 +300,7 @@ class EchoCanceller:
             The processed frame, or ``near`` when every stage is off, the extra is
             missing, or the processor failed. With ``AecTune.unprocessed_turn_audio``
             and gain or noise suppression on, a ``MicFrame`` that also carries the
-            frame after echo cancellation only.
+            frame before gain and noise suppression.
 
         Notes
         -----

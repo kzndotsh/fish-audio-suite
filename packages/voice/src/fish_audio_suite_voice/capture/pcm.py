@@ -73,7 +73,7 @@ class MicFrame(bytes):
     processed : bytes
         The frame after the whole cleanup chain.
     unprocessed : bytes
-        The same frame after echo cancellation only.
+        The same frame before gain and noise suppression.
     """
 
     unprocessed: bytes

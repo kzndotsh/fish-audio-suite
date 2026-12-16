@@ -489,9 +489,9 @@ class AecTune:
     noise_suppression_db : int
         Attenuation of steady background noise: 0 (off), 6, 12, 18 or 21.
     unprocessed_turn_audio : bool
-        Give Fish's realtime turn detection and the end-of-turn judges the mic after echo
-        cancellation only, before gain and noise suppression, which flatten the loudness
-        and the fades they listen for. The voice detector, the level gates, barge-in and
+        Give Fish's realtime turn detection and the prosody end-of-turn judge the mic after
+        the high-pass filter and echo cancellation, before gain and noise suppression, which
+        flatten the loudness and the fades they listen for. The voice detector, the level gates, barge-in and
         recorded clips keep the fully processed audio. Off by default.
 
     Raises
