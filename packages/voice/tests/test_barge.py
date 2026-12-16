@@ -138,8 +138,8 @@ def test_barge_keeps_the_lookback_that_tripped(monkeypatch: pytest.MonkeyPatch) 
     assert gate.clip() is None  # nothing to carry before a trip
     gate.watch(cancel)
     assert cancel.is_set()
-    # The last 20 frames (600 ms) are kept for the next listen, the tripping ones included.
-    assert gate.captured == b"".join(frames[-20:])
+    # The 3 tripping frames and 20 (600 ms) from before them are kept for the next listen.
+    assert gate.captured == b"".join(frames[-23:])
     # What the next listen starts from: the clip, where to read on, and this gate's level.
     assert gate.clip() == BargeIn(gate.captured, gate.resume_at, 200.0)
 
@@ -177,6 +177,44 @@ def test_a_clip_from_a_mic_with_one_version_carries_no_second_one(
     assert clip is not None
     assert clip.turn_pcm == b""
     assert clip.frames() == frames
+
+
+def test_barge_preroll_does_not_shrink_with_more_hit_frames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 30 quiet frames, then 10 loud ones: the default gate counts all 10 before it trips.
+    frames = [level_frame(n) for n in range(1, 31)] + [level_frame(1000 + n) for n in range(10)]
+    gate, cancel = _watch_with(
+        monkeypatch,
+        frames,
+        aec=EchoCanceller(AecTune(enabled=False)),
+        tune=BargeTune(hit_frames=10, min_rms=200.0),
+    )
+    gate.watch(cancel)
+    assert cancel.is_set()
+    # Still 600 ms from before the speech, as Sesame and Fish keep about that much.
+    assert gate.captured == b"".join(frames[-30:])
+
+
+def test_barge_preroll_survives_gaps_in_the_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 30 quiet frames, then loud ones with a 2-frame pause after every 2: the run of
+    # 10 hits spans 28 frames, so the 600 ms before it is kept as well as the gaps.
+    loud = iter(range(1000, 1100))
+    run: list[bytes] = []
+    for n in range(5):
+        run += [level_frame(next(loud)), level_frame(next(loud))]
+        if n < 4:
+            run += [level_frame(50 + 2 * n), level_frame(51 + 2 * n)]
+    frames = [level_frame(n) for n in range(100, 130)] + run
+    gate, cancel = _watch_with(
+        monkeypatch,
+        frames,
+        aec=EchoCanceller(AecTune(enabled=False)),
+        tune=BargeTune(hit_frames=10, min_rms=200.0),
+    )
+    gate.watch(cancel)
+    assert cancel.is_set()
+    assert gate.captured == b"".join(frames[-(len(run) + 20) :])
 
 
 def test_barge_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
