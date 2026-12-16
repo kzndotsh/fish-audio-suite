@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import shutil
 import threading
 import urllib.request
 from functools import cache
@@ -41,6 +42,8 @@ MODEL_FILE: Final = "smart-turn-v3.2-cpu.onnx"
 # The fetched file must hash to this, so a changed or broken download is never loaded.
 MODEL_SHA256: Final = "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
 MODEL_URL: Final = f"https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/main/{MODEL_FILE}"
+# How long a stalled download may go without a byte before it fails.
+_FETCH_TIMEOUT_S: Final = 30.0
 # The model hears the last 8 s of the turn, zero-padded at the start when shorter.
 _SECONDS: Final = 8
 _SAMPLES: Final = _SECONDS * SAMPLE_RATE
@@ -129,7 +132,11 @@ def _fetched(folder: Path) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
         debug("turn.model fetching {} once", MODEL_URL)
         partial = path.with_suffix(".part")
-        urllib.request.urlretrieve(MODEL_URL, partial)
+        with (
+            urllib.request.urlopen(MODEL_URL, timeout=_FETCH_TIMEOUT_S) as response,
+            partial.open("wb") as out,
+        ):
+            shutil.copyfileobj(response, out)
         digest = hashlib.sha256(partial.read_bytes()).hexdigest()
         if digest != MODEL_SHA256:
             partial.unlink()
@@ -145,7 +152,7 @@ class SmartTurn:
     Parameters
     ----------
     path : Path or None, optional
-        The ONNX file. None fetches it into ``cache`` the first time.
+        The ONNX file, ``~`` expanded. None fetches it into ``cache`` the first time.
     cache : Path or None, optional
         The folder for a fetched model, ``~`` expanded. None is ``~/.cache/fish-audio-suite``.
 
@@ -156,7 +163,7 @@ class SmartTurn:
     """
 
     def __init__(self, path: Path | None = None, cache: Path | None = None) -> None:
-        self._path = path
+        self._path = path.expanduser() if path is not None else None
         self._cache = (cache or Path("~/.cache/fish-audio-suite")).expanduser()
         self._session: Any = None
         self._lock = threading.Lock()
