@@ -1150,8 +1150,12 @@ def test_the_search_filters_the_chats_as_it_is_typed(tmp_path: Path) -> None:
 
     async def scenario(pilot: Pilot[int]) -> None:
         await _open_chats(pilot, harness, 3)
-        await pilot.press("slash", *"lemon")  # the last reply matches too
         search = harness.app.screen.query_one("#chat-search", Input)
+        # The slash moves the keyboard to the search; on Windows the letters can land on the
+        # list before that focus change has run, so wait for it before typing.
+        await pilot.press("slash")
+        await _until(pilot, lambda: harness.app.focused is search)
+        await pilot.press(*"lemon")  # the last reply matches too
         await _until(pilot, lambda: search.value == "lemon" and len(_prompts(harness)) == 2)
         assert _prompts(harness)[1].startswith("Recipe ideas")
         await pilot.press("enter")  # to the first match
