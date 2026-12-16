@@ -19,7 +19,7 @@ from fish_audio_suite_voice.capture.listen import (
     cooldown_report,
     record_utterance,
 )
-from fish_audio_suite_voice.capture.pcm import FRAME_BYTES
+from fish_audio_suite_voice.capture.pcm import FRAME_BYTES, MicFrame, turn_audio
 from fish_audio_suite_voice.config.tune import (
     DEFAULT_AEC_BLEED_DELAY_S,
     DEFAULT_BARGE_HIT_FRAMES,
@@ -142,6 +142,41 @@ def test_barge_keeps_the_lookback_that_tripped(monkeypatch: pytest.MonkeyPatch) 
     assert gate.captured == b"".join(frames[-23:])
     # What the next listen starts from: the clip, where to read on, and this gate's level.
     assert gate.clip() == BargeIn(gate.captured, gate.resume_at, 200.0)
+
+
+def test_the_clip_and_the_judge_carry_the_speech_as_turn_detection_hears_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gained frames for the gate, and the same speech before gain for Fish.
+    frames = [MicFrame(level_frame(1000 + n), level_frame(100 + n)) for n in range(3)]
+    judge = _ScriptedJudge("turn", after=3)
+    gate, cancel = _judged_gate(monkeypatch, [*frames, level_frame(0)], judge)
+    gate.watch(cancel)
+    assert cancel.is_set()
+    assert judge.heard[:3] == [level_frame(100 + n) for n in range(3)]
+    clip = gate.clip()
+    assert clip is not None
+    assert clip.pcm == b"".join(frames)
+    assert [turn_audio(frame) for frame in clip.frames()][-3:] == [
+        level_frame(100 + n) for n in range(3)
+    ]
+
+
+def test_a_clip_from_a_mic_with_one_version_carries_no_second_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [level_frame(1000 + n) for n in range(3)]
+    gate, cancel = _watch_with(
+        monkeypatch,
+        frames,
+        aec=EchoCanceller(AecTune(enabled=False)),
+        tune=BargeTune(hit_frames=3, min_rms=200.0),
+    )
+    gate.watch(cancel)
+    clip = gate.clip()
+    assert clip is not None
+    assert clip.turn_pcm == b""
+    assert clip.frames() == frames
 
 
 def test_barge_preroll_does_not_shrink_with_more_hit_frames(

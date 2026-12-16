@@ -14,7 +14,13 @@ from typing import Any, Final
 
 import numpy as np
 
-from fish_audio_suite_voice.capture.pcm import SAMPLE_BYTES, SAMPLE_RATE, even_pcm, pcm_rms
+from fish_audio_suite_voice.capture.pcm import (
+    SAMPLE_BYTES,
+    SAMPLE_RATE,
+    MicFrame,
+    even_pcm,
+    pcm_rms,
+)
 from fish_audio_suite_voice.config.tune import AecTune
 from fish_audio_suite_voice.logutil.debug import debug
 from fish_audio_suite_voice.tts.reply_mark import RECENT_S
@@ -166,6 +172,9 @@ class EchoCanceller:
         self.tap: FarEndTap = FarEndTap()
         self.output_latency_s: float = _DEFAULT_OUTPUT_LATENCY_S
         self._proc: Any = None
+        # With ``AecTune.unprocessed_turn_audio``, gain and noise suppression run in a second
+        # processor after the first one's echo cancellation, so both versions exist.
+        self._level: Any = None
         self._tried = False
         self._lock = threading.Lock()
 
@@ -190,32 +199,51 @@ class EchoCanceller:
             except ImportError:
                 debug("aec.skip extra pywebrtc-audio not installed")
                 return None
+            split = self._splits()
             try:
-                self._proc = self._build(AudioProcessor)
+                self._proc = self._build(AudioProcessor, level=not split)
+                self._level = self._build_level(AudioProcessor) if split else None
             except Exception as exc:  # noqa: BLE001 - native processor boundary; the mic passes through raw
                 debug("aec.fail could not start the audio processor: {}", exc)
+                self._proc = self._level = None
                 return None
             debug(
-                "aec.on 16k echo={} wet={} agc={} noise_db={}",
+                "aec.on 16k echo={} wet={} agc={} noise_db={} unprocessed_turn_audio={}",
                 tune.enabled,
                 tune.wet,
                 tune.auto_gain,
                 tune.noise_suppression_db,
+                split,
             )
             return self._proc
 
-    def _build(self, processor: Any) -> Any:
+    def _splits(self) -> bool:
+        """Return whether frames carry a version before gain and noise suppression."""
+        tune = self.tune
+        return tune.unprocessed_turn_audio and (tune.auto_gain or tune.noise_suppression_db > 0)
+
+    def _build(self, processor: Any, *, level: bool) -> Any:
         tune = self.tune
         return processor(
             sample_rate=SAMPLE_RATE,
             num_channels=1,
             echo_cancellation=tune.enabled,
-            noise_suppression=tune.noise_suppression_db > 0,
+            noise_suppression=level and tune.noise_suppression_db > 0,
             ns_level=_NS_LEVELS.get(tune.noise_suppression_db, 0),
             high_pass_filter=True,
-            auto_gain_control=tune.auto_gain,
+            auto_gain_control=level and tune.auto_gain,
             # ``align`` trims the far-end ring to the speaker's latency instead.
             stream_delay_ms=0,
+        )
+
+    def _build_level(self, processor: Any) -> Any:
+        tune = self.tune
+        return processor(
+            sample_rate=SAMPLE_RATE,
+            num_channels=1,
+            noise_suppression=tune.noise_suppression_db > 0,
+            ns_level=_NS_LEVELS.get(tune.noise_suppression_db, 0),
+            auto_gain_control=tune.auto_gain,
         )
 
     def available(self) -> bool:
@@ -270,15 +298,34 @@ class EchoCanceller:
         -------
         bytes
             The processed frame, or ``near`` when every stage is off, the extra is
-            missing, or the processor failed.
+            missing, or the processor failed. With ``AecTune.unprocessed_turn_audio``
+            and gain or noise suppression on, a ``MicFrame`` that also carries the
+            frame before gain and noise suppression.
 
         Notes
         -----
         Gain and noise suppression run on every frame, so their estimates follow the
         room between replies. AEC3 needs a far-end frame every time, so silence stands
         in while nothing plays. ``AecTune.wet`` mixes the raw mic back in only while the
-        speaker plays.
+        speaker plays. Split, gain and noise suppression run on the echo-cancelled and
+        mixed frame, so the processed frame stays close to the one-processor chain.
         """
+        echoless = self._cancel_echo(near)
+        level = self._level
+        if level is None or echoless is near:
+            return echoless
+        try:
+            leveled = np.asarray(level.process(np.frombuffer(echoless, dtype=np.int16)))
+        except Exception as exc:  # noqa: BLE001 - native processor boundary, the frame stays unlevelled
+            debug("aec.fail level {}", exc)
+            return echoless
+        if leveled.size != len(echoless) // SAMPLE_BYTES:
+            debug("aec.fail level shape {}", leveled.shape)
+            return echoless
+        return MicFrame(_int16_bytes(leveled), echoless)
+
+    def _cancel_echo(self, near: bytes) -> bytes:
+        """Run the first processor and the wet mix: the whole chain, or echo only when split."""
         proc = self.load()
         if proc is None or len(near) < SAMPLE_BYTES:
             return near

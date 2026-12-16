@@ -52,7 +52,7 @@ from fish_audio_suite_voice.asr.turn_stream import (
 from fish_audio_suite_voice.capture.aec import EchoCanceller
 from fish_audio_suite_voice.capture.listen import mic_failure, stream_utterance, voice_needed
 from fish_audio_suite_voice.capture.mic import Mic
-from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, SAMPLE_RATE, write_mono_wav
+from fish_audio_suite_voice.capture.pcm import BYTES_PER_S, SAMPLE_RATE, turn_audio, write_mono_wav
 from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
 from fish_audio_suite_voice.config.tune import ListenTune
 from fish_audio_suite_voice.logutil.debug import debug, trace, warn
@@ -158,9 +158,12 @@ async def _send(
         frame, voiced, at = item
         if voiced:
             turn.last_voice = at
+        # The recogniser and the judges hear the frame as turn detection should; the
+        # voice detector already judged ``voiced`` on the processed one.
+        heard = turn_audio(frame)
         if turn.tap is not None:
-            turn.tap(frame, voiced, at)
-        pending += frame
+            turn.tap(heard, voiced, at)
+        pending += heard
         while len(pending) >= _SEND_BYTES:
             piece = bytes(pending[:_SEND_BYTES])
             del pending[:_SEND_BYTES]
