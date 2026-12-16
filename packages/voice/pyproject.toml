@@ -51,6 +51,8 @@ tui = ["textual>=8.2.8"]
 # Fish's realtime speech to text (FISH_VOICE_STT=fish-realtime). The new asyncio client
 # (websockets.asyncio) starts at 14. Keep the bound equal to the root test group's.
 fish-realtime = ["websockets>=14"]
+# Pipecat's Smart Turn model for the smart-turn shadow judge (FISH_VOICE_SHADOW_JUDGES).
+turn = ["onnxruntime>=1.17"]
 cli = [
     "sounddevice>=0.5",
     "webrtcvad-wheels>=2.0.14",
