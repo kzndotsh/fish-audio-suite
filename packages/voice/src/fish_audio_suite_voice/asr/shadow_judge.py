@@ -20,6 +20,10 @@ and the bot's last line, nothing else.
 pause it scores the last 500 ms of mic audio against the speaker's own loudness and pitch
 (``asr.prosody``), on this machine, with no key. It also logs a ``shadow.prosody`` line with
 the raw cues, so the thresholds can be tuned from the trial.
+
+``smart-turn`` hears the voice too: at each pause, Pipecat's Smart Turn v3.2 (``asr.smart_turn``)
+scores the last 8 s of the turn's audio, the pause included, on this machine with no key. It
+needs the ``turn`` extra (onnxruntime) and fetches its 8 MB model once.
 """
 
 from __future__ import annotations
@@ -27,7 +31,9 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import importlib.util
 import secrets
+import threading
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -42,6 +48,8 @@ from fish_audio_suite_voice.asr.prosody import (
     frame_cues,
     judge_prosody,
 )
+from fish_audio_suite_voice.asr.smart_turn import AudioTurnJudge, SmartTurn, shared_smart_turn
+from fish_audio_suite_voice.capture.pcm import BYTES_PER_S
 from fish_audio_suite_voice.config.tune import ShadowJudgeName, ShadowTune
 from fish_audio_suite_voice.logutil.debug import debug, warn
 
@@ -65,6 +73,8 @@ _CLOSE_WAIT_S: Final = 3.0
 # The recent frames a turn keeps for the prosody judge: the longest pause setting (1 s) and
 # the 500 ms before it, in 30 ms frames, with a little to spare.
 _PROSODY_FRAMES: Final = 54
+# The audio a turn keeps for the smart-turn judge: the 8 s it hears.
+_SMART_TURN_BYTES: Final = 8 * BYTES_PER_S
 _QUESTION: Final = "done"
 DONE_QUESTION: Final[dict[str, Any]] = {
     "type": "noul",
@@ -127,6 +137,18 @@ class _DecisionJudge:
         return decision_probability(response.json())
 
 
+@dataclass(frozen=True, slots=True)
+class _AudioJudge:
+    """The smart-turn model on one pause's audio, run in a worker thread."""
+
+    model: AudioTurnJudge = field(repr=False)
+    pcm: bytes = field(repr=False)
+    name: str = "smart-turn"
+
+    async def __call__(self, _reply: str, _words: str) -> float:
+        return await asyncio.to_thread(self.model.probability, self.pcm)
+
+
 def decision_probability(body: object) -> float:
     """Return the yes probability of the ``done`` question from a decision model's answer.
 
@@ -161,7 +183,7 @@ def decision_probability(body: object) -> float:
 
 def _judge(name: ShadowJudgeName, tune: ShadowTune, client: httpx.AsyncClient) -> _Judge | None:
     """Build one judge, or None with a warning when its key is missing."""
-    if name == "prosody":
+    if name in {"prosody", "smart-turn"}:
         return None  # asked by ShadowTurn itself, from the audio
     if name == "words":
         return _WordsJudge()
@@ -203,11 +225,37 @@ def open_shadow_judges(tune: ShadowTune, stt_provider: str) -> ShadowJudges | No
     )
     judges = [j for name in tune.judges if (j := _judge(name, tune, client)) is not None]
     prosody = "prosody" in tune.judges
-    if not judges and not prosody:
+    audio = _smart_turn(tune) if "smart-turn" in tune.judges else None
+    if not judges and not prosody and audio is None:
         return None
     names = [j.name for j in judges] + (["prosody"] if prosody else [])
+    names += ["smart-turn"] if audio is not None else []
     debug("shadow.open judges={} pause={}ms", ",".join(names), tune.pause_ms)
-    return ShadowJudges(judges, pause_ms=tune.pause_ms, client=client, prosody=prosody)
+    return ShadowJudges(
+        judges, pause_ms=tune.pause_ms, client=client, prosody=prosody, audio_judge=audio
+    )
+
+
+def _smart_turn(tune: ShadowTune) -> SmartTurn | None:
+    """Return the smart-turn judge, or None with a warning when onnxruntime is missing."""
+    if importlib.util.find_spec("onnxruntime") is None:
+        warn(
+            "fish-voice: the smart-turn shadow judge needs onnxruntime "
+            "(install fish-audio-suite-voice[turn]), leaving it out"
+        )
+        return None
+    model = shared_smart_turn(tune.smart_turn_model)
+    # Fetch and open the model now, off the event loop, so the first pause is not spent on it.
+    threading.Thread(target=_load, args=(model,), name="smart-turn-load", daemon=True).start()
+    return model
+
+
+def _load(model: SmartTurn) -> None:
+    """Open the smart-turn model, warning instead of raising: the trial must not stop a turn."""
+    try:
+        model.load()
+    except Exception as exc:  # noqa: BLE001 - its pauses log the error again; the session goes on
+        warn(f"fish-voice: the smart-turn shadow judge could not load its model: {exc}")
 
 
 class ShadowJudges:
@@ -226,6 +274,9 @@ class ShadowJudges:
     prosody : bool, optional
         Whether the ``prosody`` judge is asked too. It keeps the speaker's voice over the
         session to compare each pause with.
+    audio_judge : AudioTurnJudge or None, optional
+        The ``smart-turn`` judge, asked in a worker thread with the turn's last 8 s of audio.
+        None leaves it out.
     """
 
     def __init__(
@@ -236,8 +287,10 @@ class ShadowJudges:
         client: httpx.AsyncClient | None = None,
         clock: Callable[[], float] = time.perf_counter,
         prosody: bool = False,
+        audio_judge: AudioTurnJudge | None = None,
     ) -> None:
         self.judges: list[_Judge] = judges
+        self.audio_judge: AudioTurnJudge | None = audio_judge
         self.baseline: ProsodyBaseline | None = ProsodyBaseline() if prosody else None
         self.pause_s: float = pause_ms / 1000
         self.clock: Callable[[], float] = clock
@@ -294,9 +347,10 @@ class ShadowTurn:
         self.id: str = "t" + secrets.token_hex(4)
         self.pauses: list[_Pause] = []
         self._frames: collections.deque[FrameCues] = collections.deque(maxlen=_PROSODY_FRAMES)
+        self._pcm = bytearray()  # the last 8 s heard, for the smart-turn judge
 
     def hear(self, frame: bytes, voiced: bool, at: float) -> None:
-        """Take one frame sent to the recogniser, for the prosody judge. Cheap when it is off.
+        """Take one frame sent to the recogniser, for the audio judges. Cheap when they are off.
 
         Parameters
         ----------
@@ -307,6 +361,10 @@ class ShadowTurn:
         at : float
             When it was captured, on the owner's clock.
         """
+        if self._owner.audio_judge is not None:
+            self._pcm += frame
+            if len(self._pcm) > _SMART_TURN_BYTES + BYTES_PER_S:
+                del self._pcm[: len(self._pcm) - _SMART_TURN_BYTES]
         baseline = self._owner.baseline
         if baseline is None:
             return
@@ -353,6 +411,9 @@ class ShadowTurn:
                 owner.ask(self._ask(judge, pause, silence))
             if owner.baseline is not None:
                 self._ask_prosody(owner.baseline, pause, silence)
+            if owner.audio_judge is not None:
+                pcm = bytes(self._pcm[-_SMART_TURN_BYTES:])
+                owner.ask(self._ask(_AudioJudge(owner.audio_judge, pcm), pause, silence))
 
     def _ask_prosody(self, baseline: ProsodyBaseline, pause: _Pause, silence: float) -> None:
         began = self._owner.clock()
