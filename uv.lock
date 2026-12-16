@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -420,6 +420,7 @@ wheels = [
 name = "fish-audio-suite"
 version = "0.0.0"
 source = { virtual = "." }
+default-groups = ["dev", "test"]
 
 [package.dev-dependencies]
 dev = [
@@ -512,7 +513,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "ormsgpack", specifier = ">=1.13.1" },
     { name = "python-multipart", specifier = ">=0.0.18" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.56.0" },
 ]
 
 [[package]]
@@ -560,7 +561,7 @@ vad = [
 requires-dist = [
     { name = "fish-audio-sdk", specifier = ">=1.9.0,<2" },
     { name = "fish-audio-suite-kit", editable = "packages/kit" },
-    { name = "httpx", extras = ["http2"], specifier = ">=0.28" },
+    { name = "httpx", extras = ["http2"], specifier = ">=0.29.0" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "openrouter", marker = "extra == 'cli'", specifier = ">=1.2" },
