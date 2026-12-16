@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -445,11 +446,11 @@ def test_the_smart_turn_judge_is_left_out_without_onnxruntime(
 def test_the_smart_turn_judge_opens_and_loads_its_model_off_the_event_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    loaded: list[str] = []
+    loaded: list[threading.Thread] = []
 
     class Model:
         def load(self) -> None:
-            loaded.append("loaded")
+            loaded.append(threading.current_thread())
 
         def probability(self, _pcm: bytes) -> float:
             return 0.5
@@ -473,4 +474,5 @@ def test_the_smart_turn_judge_opens_and_loads_its_model_off_the_event_loop(
         if loaded:
             break
         time.sleep(0.01)
-    assert loaded == ["loaded"]
+    assert len(loaded) == 1
+    assert loaded[0] is not threading.main_thread()  # the event loop ran on the main thread
