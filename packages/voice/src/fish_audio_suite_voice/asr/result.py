@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from fish_audio_suite_voice.capture.pcm import take_frames
+from fish_audio_suite_voice.capture.pcm import MicFrame, take_frames
 
 __all__ = [
     "BargeIn",
@@ -43,11 +43,15 @@ class BargeIn:
     gate_rms : float
         The loudness floor the gate that admitted them started from (``BargeTune.min_rms``,
         ``FISH_VOICE_BARGE_RMS``). The listen scores the clip against it, not its own floor.
+    turn_pcm : bytes
+        The same frames before gain and noise suppression, for turn detection
+        (``AecTune.unprocessed_turn_audio``). Empty when the mic kept one version only.
     """
 
     pcm: bytes
     since: int | None
     gate_rms: float
+    turn_pcm: bytes = b""
 
     def frames(self) -> list[bytes]:
         """Return the clip cut into whole frames, the way every listen reads it.
@@ -56,8 +60,13 @@ class BargeIn:
         -------
         list of bytes
             One ``capture.pcm.FRAME_BYTES`` frame each. A partial frame at the end is left out.
+            With ``turn_pcm``, each is a ``MicFrame`` that carries its version of the frame.
         """
-        return take_frames(bytearray(), self.pcm)
+        frames = take_frames(bytearray(), self.pcm)
+        if len(self.turn_pcm) != len(self.pcm):
+            return frames
+        turn = take_frames(bytearray(), self.turn_pcm)
+        return [MicFrame(frame, heard) for frame, heard in zip(frames, turn, strict=True)]
 
 
 @dataclass(frozen=True, slots=True)

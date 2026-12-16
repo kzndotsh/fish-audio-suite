@@ -12,7 +12,7 @@ from wire_helpers import FakeOutputStream, open_sounddevice_sink
 
 from fish_audio_suite_voice.capture.aec import EchoCanceller, FarEndTap, resample_int16
 from fish_audio_suite_voice.capture.energy_floor import AdaptiveFloor
-from fish_audio_suite_voice.capture.pcm import pcm_rms
+from fish_audio_suite_voice.capture.pcm import MicFrame, pcm_rms, turn_audio
 from fish_audio_suite_voice.config.tune import AecTune
 from fish_audio_suite_voice.tts.playback import (
     SounddeviceSink,
@@ -330,3 +330,91 @@ def test_a_processor_that_fails_to_start_leaves_the_mic_raw(
     near = _loud(8)
     assert aec.clean(near) == near
     assert aec.load() is None
+
+
+class _Stage:
+    """A processor stage that scales the frame, and records how it was built."""
+
+    def __init__(self, built: list[dict[str, object]], **kwargs: object) -> None:
+        built.append(kwargs)
+        # The echo stage halves the frame (cancelling), the level stage multiplies it by ten (gain).
+        self._scale = 10 if "echo_cancellation" not in kwargs else 0.5
+
+    def process(self, near_a: np.ndarray, far_a: np.ndarray | None = None) -> np.ndarray:
+        del far_a
+        return (near_a * self._scale).astype(np.int16)
+
+
+def test_unprocessed_turn_audio_keeps_the_frame_before_gain_and_noise_suppression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[dict[str, object]] = []
+    _install_processor(monkeypatch, lambda **kwargs: _Stage(built, **kwargs))
+    aec = EchoCanceller(AecTune(unprocessed_turn_audio=True))
+    frame = aec.clean(_loud(8))
+    assert isinstance(frame, MicFrame)
+    # The gates read the levelled frame, turn detection the echo-cancelled one.
+    assert np.frombuffer(frame, dtype=np.int16).tolist() == [10_000] * 8
+    assert np.frombuffer(turn_audio(frame), dtype=np.int16).tolist() == [1_000] * 8
+    echo, level = built
+    assert echo["echo_cancellation"] is True
+    assert echo["auto_gain_control"] is False
+    assert echo["noise_suppression"] is False
+    assert level["auto_gain_control"] is True
+    assert level["noise_suppression"] is True
+
+
+def test_without_the_setting_one_processor_runs_the_whole_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[dict[str, object]] = []
+    _install_processor(monkeypatch, lambda **kwargs: _Stage(built, **kwargs))
+    frame = EchoCanceller().clean(_loud(8))
+    assert not isinstance(frame, MicFrame)
+    [only] = built
+    assert only["auto_gain_control"] is True
+    assert only["noise_suppression"] is True
+
+
+def test_with_gain_and_noise_suppression_off_there_is_one_version_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[dict[str, object]] = []
+    _install_processor(monkeypatch, lambda **kwargs: _Stage(built, **kwargs))
+    tune = AecTune(auto_gain=False, noise_suppression_db=0, unprocessed_turn_audio=True)
+    assert not isinstance(EchoCanceller(tune).clean(_loud(8)), MicFrame)
+    assert len(built) == 1
+
+
+def test_a_failing_level_stage_leaves_the_echo_cancelled_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Broken(_Stage):
+        def process(self, near_a: np.ndarray, far_a: np.ndarray | None = None) -> np.ndarray:
+            if self._scale == 10:
+                raise RuntimeError("agc down")
+            return super().process(near_a, far_a)
+
+    built: list[dict[str, object]] = []
+    _install_processor(monkeypatch, lambda **kwargs: Broken(built, **kwargs))
+    frame = EchoCanceller(AecTune(unprocessed_turn_audio=True)).clean(_loud(8))
+    assert not isinstance(frame, MicFrame)
+    assert np.frombuffer(frame, dtype=np.int16).tolist() == [1_000] * 8
+
+
+def test_unprocessed_turn_audio_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FISH_VOICE_UNPROCESSED_TURN_AUDIO", raising=False)
+    assert AecTune.from_env().unprocessed_turn_audio is False
+    monkeypatch.setenv("FISH_VOICE_UNPROCESSED_TURN_AUDIO", "1")
+    assert AecTune.from_env().unprocessed_turn_audio is True
+
+
+def test_the_real_processor_splits_a_quiet_voice_into_a_gained_and_an_ungained_frame() -> None:
+    pytest.importorskip("pywebrtc_audio")
+    frames = _quiet_speech_frames()
+    aec = EchoCanceller(AecTune(enabled=False, unprocessed_turn_audio=True))
+    out = [aec.clean(frame) for frame in frames][30:]  # the gain rises over the first second
+    assert all(isinstance(frame, MicFrame) for frame in out)
+    assert _level(out) > 4 * _level([turn_audio(frame) for frame in out])
