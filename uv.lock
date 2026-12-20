@@ -402,7 +402,7 @@ wheels = [
 
 [[package]]
 name = "fish-audio-sdk"
-version = "1.15.0"
+version = "1.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -411,9 +411,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1c/68/5f0573675224a1c72619440ca529490d68736ac24c5aab7f89de07a51ef1/fish_audio_sdk-1.15.0.tar.gz", hash = "sha256:90c4c1a779d50dc45f068dad7acd0b08a40908872d10f20d109bb64bf64f3f38", size = 1310097, upload-time = "2026-12-12T03:43:23.737Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/a6/d1405f0d9c8e60a9b2e0b6e8fc1ff59700df5b03630dcbafa66e1ab7055d/fish_audio_sdk-1.19.0.tar.gz", hash = "sha256:27124702ce4277fc68d5e170393f192dc0f07885d7d6040e509d7358c6e7379b", size = 1400525, upload-time = "2026-12-18T08:38:59.554Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/25/a1/73d3ac98046f6cf22d4ede98d155481005b20dadf280d8c60aa39c660d8b/fish_audio_sdk-1.15.0-py3-none-any.whl", hash = "sha256:1e1d428f912fc044ce06cf44599e3626c595e631eb91fc788bc468fd35d0484f", size = 256492, upload-time = "2026-12-12T03:43:22.443Z" },
+    { url = "https://files.pythonhosted.org/packages/51/21/4d529129ea24fa10e6422bcf030f01bdac372e94fb77b99e778a9c73bb42/fish_audio_sdk-1.19.0-py3-none-any.whl", hash = "sha256:258dc15ca0ea4bcc0c9aa139b0cbb9c414ebd0a080db6cc907841ffeeed833b4", size = 304293, upload-time = "2026-12-18T08:38:57.903Z" },
 ]
 
 [[package]]
