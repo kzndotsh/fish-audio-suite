@@ -63,18 +63,18 @@ def test_the_watch_caps_the_log_until_stopped(tmp_path: Path) -> None:
     log = tmp_path / "daemon.log"
     fd = _appending(log, 2_000)
     stop = threading.Event()
+    thread = watch_log_size(stop, every_s=0.01, max_bytes=1_000, fds=[fd])
     try:
-        thread = watch_log_size(stop, every_s=0.01, max_bytes=1_000, fds=[fd])
         deadline = time.monotonic() + 5
         while log.stat().st_size and time.monotonic() < deadline:
             time.sleep(0.01)
         assert log.stat().st_size == 0
+    finally:
+        # Stopped and joined before the close, so no check runs on a reused descriptor.
         stop.set()
         thread.join(timeout=5)
-        assert not thread.is_alive()
-    finally:
-        stop.set()  # before the close, so a failed assertion leaves no thread on a reused fd
         os.close(fd)
+    assert not thread.is_alive()
 
 
 def test_an_oversized_old_log_moves_aside_and_a_small_one_stays(tmp_path: Path) -> None:
