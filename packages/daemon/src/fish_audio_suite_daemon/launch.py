@@ -10,6 +10,7 @@ from typing import Final
 
 from fish_audio_suite_daemon._version import read_build
 from fish_audio_suite_daemon.client import DaemonClient, DaemonError, find_running
+from fish_audio_suite_daemon.log_cap import rotate_old_log
 from fish_audio_suite_daemon.protocol import PROTOCOL, ListenMode
 from fish_audio_suite_daemon.state import StateFile, ensure_private_dir, read_state
 
@@ -35,7 +36,8 @@ def start_background(
     Parameters
     ----------
     directory : Path
-        The state folder. Its ``daemon.log`` takes the new daemon's output.
+        The state folder. Its ``daemon.log`` takes the new daemon's output. One left bigger
+        than ``log_cap.LOG_MAX_BYTES`` by an earlier daemon is moved to ``daemon.log.1`` first.
     listen_mode : {"toggle", "always-on"} or None, optional
         Overrides ``daemon.toml``.
     idle_exit_s : float or None, optional
@@ -82,6 +84,8 @@ def start_background(
     detach: dict[str, object] = {"start_new_session": True}
     if sys.platform == "win32":
         detach = {"creationflags": getattr(subprocess, "DETACHED_PROCESS", 0) | 0x200}
+    # A log an earlier daemon left oversized moves to daemon.log.1, so the new one starts small.
+    rotate_old_log(log)
     log.touch(mode=0o600)
     with log.open("ab") as out:
         proc = subprocess.Popen(  # noqa: S603 - our own interpreter and module
