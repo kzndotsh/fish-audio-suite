@@ -47,6 +47,23 @@ def test_a_log_opened_without_append_also_carries_on_at_its_new_end(tmp_path: Pa
         os.close(fd)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no fcntl on Windows")
+def test_two_separate_opens_of_one_log_both_carry_on_at_its_new_end(tmp_path: Path) -> None:
+    # `serve > daemon.log 2> daemon.log` opens the file twice, each at its own offset.
+    log = tmp_path / "daemon.log"
+    out = os.open(log, os.O_WRONLY | os.O_CREAT)
+    err = os.open(log, os.O_WRONLY)
+    try:
+        os.write(err, b"x" * 2_000)
+        assert cap_log(1_000, [out, err]) == 2_000
+        os.write(err, b"err\n")
+        os.write(out, b"out\n")
+        assert log.read_bytes() == b"err\nout\n"
+    finally:
+        os.close(out)
+        os.close(err)
+
+
 def test_a_log_under_the_cap_or_not_a_file_is_left_alone(tmp_path: Path) -> None:
     log = tmp_path / "daemon.log"
     fd = _appending(log, 500)
