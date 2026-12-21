@@ -15,6 +15,7 @@ from typing import Final
 from fish_audio_suite_daemon.client import answers
 from fish_audio_suite_daemon.config import DaemonConfig, state_dir, voice_config
 from fish_audio_suite_daemon.engine_port import EnginePort
+from fish_audio_suite_daemon.log_cap import watch_log_size
 from fish_audio_suite_daemon.protocol import KEEPALIVE_S, PROTOCOL
 from fish_audio_suite_daemon.server import DaemonHttpServer
 from fish_audio_suite_daemon.service import DaemonService
@@ -191,5 +192,7 @@ def serve(config: DaemonConfig, directory: Path | None = None) -> int:
     for name in ("SIGINT", "SIGTERM"):
         signal.signal(getattr(signal, name), stop)
     _log.info("voice daemon %s listening on 127.0.0.1:%s", state.pid, state.port)
+    # Native libraries write to the log too, out of logging's reach, so its size is capped.
+    watch_log_size(daemon.service.shutdown_requested)
     daemon.serve_forever()
     return 0
