@@ -51,24 +51,28 @@ def cap_log(max_bytes: int = LOG_MAX_BYTES, fds: Sequence[int] = _STREAMS) -> in
     native ones included, carries on at its new end. An empty file keeps nothing of the
     flood, which is the point; the line logged after it says how big it was.
     """
-    freed = 0
-    seen: set[tuple[int, int]] = set()
+    # Every descriptor on each file, so ``serve > log 2> log`` (two opens of one file) has
+    # both switched to appending before the file is emptied.
+    files: dict[tuple[int, int], tuple[int, list[int]]] = {}
     for fd in fds:
         try:
             info = os.fstat(fd)
         except OSError:  # closed
             continue
-        if not stat.S_ISREG(info.st_mode) or (info.st_dev, info.st_ino) in seen:
-            continue
-        seen.add((info.st_dev, info.st_ino))
-        if info.st_size <= max_bytes:
+        if stat.S_ISREG(info.st_mode):
+            key = (info.st_dev, info.st_ino)
+            files.setdefault(key, (info.st_size, []))[1].append(fd)
+    freed = 0
+    for size, writers in files.values():
+        if size <= max_bytes:
             continue
         try:
-            _append_from_now_on(fd)
-            os.ftruncate(fd, 0)
+            for fd in writers:
+                _append_from_now_on(fd)
+            os.ftruncate(writers[0], 0)
         except OSError:  # read-only, or locked by another process on Windows
             continue
-        freed += info.st_size
+        freed += size
     if freed:
         _log.warning(
             "the log passed %d MB, so it was emptied (%d MB freed). A native library may be "
