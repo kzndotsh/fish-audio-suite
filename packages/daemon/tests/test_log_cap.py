@@ -12,7 +12,8 @@ from fish_audio_suite_daemon.log_cap import cap_log, rotate_old_log, watch_log_s
 
 def _appending(path: Path, size: int) -> int:
     path.write_bytes(b"x" * size)
-    return os.open(path, os.O_WRONLY | os.O_APPEND)
+    # Binary, so Windows writes "\n" as it is, not as "\r\n".
+    return os.open(path, os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
 
 
 def test_a_log_past_the_cap_is_emptied_and_writers_carry_on_at_its_new_end(
