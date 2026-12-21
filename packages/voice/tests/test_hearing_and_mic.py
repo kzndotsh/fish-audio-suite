@@ -527,8 +527,7 @@ def test_a_stalled_mic_is_shut_even_unread_and_the_next_read_reopens_it(
     with SessionMic() as source:
         stop = threading.Event()
         assert _take(source.frames(stop), stop, 3) == buffers
-        _wait_for(lambda: _FakeStream.streams[0].aborted)
-        assert source.stalls == 1
+        _wait_for(lambda: _FakeStream.streams[0].aborted and source.stalls == 1)
         stop = threading.Event()
         again = _take(source.frames(stop), stop, 3)
         assert _FakeStream.streams[0].closed  # closed before the new one opened
@@ -559,10 +558,15 @@ def test_a_stop_during_the_pause_before_a_reopen_opens_nothing(
     with SessionMic() as source:
         source.stalls = 1  # the next stall is the second in a row, so the reopen waits
         stop = threading.Event()
-        timer = threading.Timer(0.5, stop.set)
-        timer.start()
+        got: list[bytes] = []
+        reading = threading.Thread(target=lambda: got.extend(source.frames(stop)))
+        reading.start()
         try:
-            assert list(source.frames(stop)) == []
+            # Two in a row: the read is in, or about to enter, its 30 s pause.
+            _wait_for(lambda: source.stalls == 2)
         finally:
-            timer.cancel()
+            stop.set()
+        reading.join(timeout=5)
+        assert not reading.is_alive()  # the stop ended the pause long before its 30 s
+    assert got == []
     assert _FakeStream.opened == 1

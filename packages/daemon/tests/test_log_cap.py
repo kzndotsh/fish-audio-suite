@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 from pathlib import Path
+
+import pytest
 
 from fish_audio_suite_daemon.log_cap import cap_log, rotate_old_log, watch_log_size
 
@@ -26,6 +29,20 @@ def test_a_log_past_the_cap_is_emptied_and_writers_carry_on_at_its_new_end(
         os.write(fd, b"next line\n")
         assert log.read_bytes() == b"next line\n"
         assert cap_log(1_000, [fd]) == 0  # under the cap now
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fcntl on Windows")
+def test_a_log_opened_without_append_also_carries_on_at_its_new_end(tmp_path: Path) -> None:
+    # A foreground `serve > daemon.log` opens the log at an offset, not for appending.
+    log = tmp_path / "daemon.log"
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT)
+    try:
+        os.write(fd, b"x" * 2_000)
+        assert cap_log(1_000, [fd]) == 2_000
+        os.write(fd, b"next line\n")
+        assert log.read_bytes() == b"next line\n"
     finally:
         os.close(fd)
 
