@@ -193,6 +193,11 @@ def serve(config: DaemonConfig, directory: Path | None = None) -> int:
         signal.signal(getattr(signal, name), stop)
     _log.info("voice daemon %s listening on 127.0.0.1:%s", state.pid, state.port)
     # Native libraries write to the log too, out of logging's reach, so its size is capped.
-    watch_log_size(daemon.service.shutdown_requested)
-    daemon.serve_forever()
+    capping = threading.Event()
+    watcher = watch_log_size(capping)
+    try:
+        daemon.serve_forever()
+    finally:  # an idle exit does not set shutdown_requested, so the watch has its own stop
+        capping.set()
+        watcher.join(timeout=1.0)
     return 0
