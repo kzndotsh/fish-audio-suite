@@ -349,10 +349,10 @@ class SessionMic:
         try:
             if self._stream is not stream or not running.is_set():
                 return
+            self.stalls += 1
             with contextlib.suppress(Exception):
                 stream.abort()
             running.clear()
-            self.stalls += 1
             warn(
                 f"[mic] no audio from the microphone for {STALL_S:.0f}s; closed it "
                 f"({self.stalls} in a row). The next listen reopens it."
