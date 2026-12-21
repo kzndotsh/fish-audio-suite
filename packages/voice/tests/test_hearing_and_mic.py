@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -554,6 +555,13 @@ def test_a_stop_during_the_pause_before_a_reopen_opens_nothing(
 ) -> None:
     monkeypatch.setattr(mic, "STALL_S", 0.1)
     monkeypatch.setattr(mic, "REOPEN_PAUSE_S", 30.0)
+    pausing = threading.Event()
+
+    def sleep(seconds: float) -> None:  # only the reopen pause sleeps in mic.py
+        pausing.set()
+        time.sleep(seconds)
+
+    monkeypatch.setattr(mic, "time", SimpleNamespace(monotonic=time.monotonic, sleep=sleep))
     _install(monkeypatch, [])
     with SessionMic() as source:
         source.stalls = 1  # the next stall is the second in a row, so the reopen waits
@@ -562,8 +570,8 @@ def test_a_stop_during_the_pause_before_a_reopen_opens_nothing(
         reading = threading.Thread(target=lambda: got.extend(source.frames(stop)))
         reading.start()
         try:
-            # Two in a row: the read is in, or about to enter, its 30 s pause.
-            _wait_for(lambda: source.stalls == 2)
+            pausing.wait(timeout=5)  # the read is inside its 30 s pause
+            assert pausing.is_set()
         finally:
             stop.set()
         reading.join(timeout=5)
