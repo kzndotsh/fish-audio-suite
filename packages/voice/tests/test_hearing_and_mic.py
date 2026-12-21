@@ -23,7 +23,7 @@ from fish_audio_suite_voice.capture.barge_in import (
 )
 from fish_audio_suite_voice.capture.mic import SessionMic
 from fish_audio_suite_voice.capture.pcm import FRAME_BYTES, take_frames
-from fish_audio_suite_voice.capture.portaudio import PortAudioMissingError
+from fish_audio_suite_voice.capture.portaudio import AudioDeviceError, PortAudioMissingError
 from fish_audio_suite_voice.cli.console_sink import ConsoleSink, console_print
 from fish_audio_suite_voice.logutil.setup import configure_voice_logging
 from fish_audio_suite_voice.session.events import EventBus, ExitCode, ReplyToken
@@ -118,12 +118,15 @@ class _FakeStream:
     """A ``RawInputStream`` that delivers scripted buffers to the callback when started."""
 
     opened = 0
+    streams: list[_FakeStream] = []  # noqa: RUF012 - every stream opened, newest last
 
     def __init__(self, buffers: list[bytes], **kwargs: Any) -> None:
         self._buffers = buffers
         self._callback = kwargs["callback"]
         self.closed = False
+        self.aborted = False
         _FakeStream.opened += 1
+        _FakeStream.streams.append(self)
 
     def start(self) -> None:
         for buffer in self._buffers:
@@ -131,6 +134,9 @@ class _FakeStream:
 
     def stop(self) -> None:
         return None
+
+    def abort(self) -> None:
+        self.aborted = True
 
     def close(self) -> None:
         self.closed = True
@@ -148,6 +154,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, buffers: list[bytes]) -> None:
             return _FakeStream(buffers, **kwargs)
 
     _FakeStream.opened = 0
+    _FakeStream.streams = []
     monkeypatch.setattr(mic, "load_sounddevice", lambda: Sd)
 
 
@@ -499,3 +506,63 @@ def test_a_speaker_that_will_not_open_raises_a_device_error(
     monkeypatch.setattr(playback, "load_sounddevice", lambda: Sd)
     with pytest.raises(AudioDeviceError, match=r"cannot open the speaker \(device 3\)"):
         playback.SounddeviceSink(device=3).start()
+
+
+def _wait_for(check: Callable[[], bool], within_s: float = 5.0) -> None:
+    deadline = time.monotonic() + within_s
+    while not check():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_a_stalled_mic_is_shut_even_unread_and_the_next_read_reopens_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # PortAudio's ALSA code retried a broken capture stream forever, two stderr lines a try,
+    # and filled a daemon's log for days. An input that goes quiet is aborted, which ends
+    # that loop, even while no one is reading it.
+    monkeypatch.setattr(mic, "STALL_S", 0.2)
+    buffers = _numbered(3)
+    _install(monkeypatch, buffers)
+    with SessionMic() as source:
+        stop = threading.Event()
+        assert _take(source.frames(stop), stop, 3) == buffers
+        _wait_for(lambda: _FakeStream.streams[0].aborted)
+        assert source.stalls == 1
+        stop = threading.Event()
+        again = _take(source.frames(stop), stop, 3)
+        assert _FakeStream.streams[0].closed  # closed before the new one opened
+    assert again == buffers
+    assert _FakeStream.opened == 2
+
+
+def test_a_mic_that_keeps_stalling_ends_the_read_with_a_device_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mic, "STALL_S", 0.1)
+    monkeypatch.setattr(mic, "REOPEN_PAUSE_S", 0.01)
+    _install(monkeypatch, [])
+    with SessionMic() as source:
+        with pytest.raises(AudioDeviceError, match="stopped delivering audio"):
+            list(source.frames(threading.Event()))
+        assert _FakeStream.opened == mic.MAX_STALLS  # the first open, then a reopen per stall
+        assert all(stream.closed for stream in _FakeStream.streams)
+        assert source.stalls == 0  # a later listen tries the device afresh
+
+
+def test_a_stop_during_the_pause_before_a_reopen_opens_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mic, "STALL_S", 0.1)
+    monkeypatch.setattr(mic, "REOPEN_PAUSE_S", 30.0)
+    _install(monkeypatch, [])
+    with SessionMic() as source:
+        source.stalls = 1  # the next stall is the second in a row, so the reopen waits
+        stop = threading.Event()
+        timer = threading.Timer(0.5, stop.set)
+        timer.start()
+        try:
+            assert list(source.frames(stop)) == []
+        finally:
+            timer.cancel()
+    assert _FakeStream.opened == 1
