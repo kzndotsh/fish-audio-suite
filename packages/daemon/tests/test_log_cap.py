@@ -56,6 +56,7 @@ def test_the_watch_caps_the_log_until_stopped(tmp_path: Path) -> None:
         thread.join(timeout=5)
         assert not thread.is_alive()
     finally:
+        stop.set()  # before the close, so a failed assertion leaves no thread on a reused fd
         os.close(fd)
 
 

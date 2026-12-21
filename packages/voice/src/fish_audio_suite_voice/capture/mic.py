@@ -305,6 +305,12 @@ class SessionMic:
                 reader, self._reader = self._reader, None
                 self._stream = None
                 _shut(stalled)
+                debug(
+                    "listen.mic closed stalled, {} PortAudio overflow(s), {} block(s) dropped unread",
+                    self.overflows,
+                    self.dropped,
+                )
+                self.overflows = self.dropped = 0  # each open reports its own
                 if reader is not None:
                     reader.join(timeout=_POLL_S * 5)
             stalls = self.stalls
