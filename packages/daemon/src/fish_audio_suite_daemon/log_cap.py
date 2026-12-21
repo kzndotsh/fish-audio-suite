@@ -64,6 +64,7 @@ def cap_log(max_bytes: int = LOG_MAX_BYTES, fds: Sequence[int] = _STREAMS) -> in
         if info.st_size <= max_bytes:
             continue
         try:
+            _append_from_now_on(fd)
             os.ftruncate(fd, 0)
         except OSError:  # read-only, or locked by another process on Windows
             continue
@@ -76,6 +77,23 @@ def cap_log(max_bytes: int = LOG_MAX_BYTES, fds: Sequence[int] = _STREAMS) -> in
             freed // (1024 * 1024),
         )
     return freed
+
+
+def _append_from_now_on(fd: int) -> None:
+    """Turn on ``O_APPEND`` for ``fd``, so writes after a truncate land at the new end.
+
+    ``start`` opens the log for appending already. A foreground ``serve > daemon.log`` does
+    not, and without it the next write would go back to the old offset and leave the file as
+    big as before, with a hole in front. Each write then appends atomically, native ones too.
+    Windows has no ``fcntl``; there the log ``start`` opens is the one that matters.
+    """
+    try:
+        import fcntl  # noqa: PLC0415 - POSIX only
+    except ImportError:
+        return
+    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    if not flags & os.O_APPEND:
+        fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_APPEND)
 
 
 def watch_log_size(
