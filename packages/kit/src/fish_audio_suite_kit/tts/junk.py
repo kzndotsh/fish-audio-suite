@@ -1,6 +1,6 @@
 """The TTS junk gate: text with too little speech to send to Fish, or to answer.
 
-The gate drops only noise: a cue with no words, an unmatched ``[``, or text under the
+The gate drops only noise: a cue or a ``<|token|>`` with no words, an unmatched ``[``, or text under the
 speech floor (fewer than two letters, unless it is a short answer such as ``no``,
 ``ok`` or ``hi``). A single letter is judged junk.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
+from fish_audio_suite_kit.text._charsets import ANGLE_TOKEN_RE
 from fish_audio_suite_kit.text._speech_floor import too_little_speech
 from fish_audio_suite_kit.tts.cues import cue_pattern
 from fish_audio_suite_kit.tts.cuts import sentence_cuts
@@ -89,15 +90,16 @@ def is_tts_junk(
     -------
     bool
         True for cue-only text, an unmatched ``[``, or text with too little
-        speech: fewer than two letters, unless it is a short answer such as ``no``. ``Été`` and a Russian sentence are speech,
-        and three digits are a number. A lead cue is not speech: ``[clear] hi``
+        speech: fewer than two letters, unless it is a short answer such as ``no``. ``Été``
+        and a Russian sentence are speech, and three digits are a number. A ``<|speaker:0|>``
+        or phoneme marker is not speech, and Fish refuses text with nothing else in it. A lead cue is not speech: ``[clear] hi``
         is judged on ``hi``.
     """
     s = (text or "").strip()
     if s.count("[") > s.count("]"):
         return True
     # A cue name is not speech, and a leading cue must not hide a narration check.
-    spoken = _SPACE_RE.sub(" ", _EMPTY_CUE_RE.sub(" ", s)).strip()
+    spoken = _SPACE_RE.sub(" ", _EMPTY_CUE_RE.sub(" ", ANGLE_TOKEN_RE.sub(" ", s))).strip()
     bare = _SPACE_RE.sub(" ", QUOTE_RE.sub(" ", spoken)).strip()
     if not bare:
         return True

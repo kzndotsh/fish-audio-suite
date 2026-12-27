@@ -18,6 +18,14 @@ def test_unclosed_cue_is_junk() -> None:
     assert is_tts_junk("[warm, leftover")
 
 
+def test_only_tokens_is_junk_and_words_beside_them_are_not() -> None:
+    assert is_tts_junk("<|speaker:0|>")
+    assert is_tts_junk("<|speaker:0|> ...")
+    assert is_tts_junk("<|phoneme_start|><|phoneme_end|>")
+    assert not is_tts_junk("<|speaker:0|>hi")
+    assert not is_tts_junk("<|phoneme_start|>kuːbərˈnɛtiːz<|phoneme_end|>")
+
+
 def test_tts_junk_thin_and_narration() -> None:
     assert is_tts_junk("")
     assert not is_tts_junk("hi")
