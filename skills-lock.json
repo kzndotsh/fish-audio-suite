@@ -1,18 +1,18 @@
 {
   "skills": {
     "fish-audio-api": {
-      "computedHash": "16cf94741d5392a085154634b2467bcb2e02ec6e73de72206bc44907022528ff",
-      "source": "docs.fish.audio",
-      "sourceType": "well-known",
-      "sourceUrl": "https://docs.fish.audio",
-      "wellKnownDigest": "sha256:9a654c11f5ff2dda032503d656d1e5006845d187d9d57f898c9148407378f977"
+      "commit": "8aeb9b63f841be1934cbf3f9acf1677ee8b154a7",
+      "computedHash": "707a6671401be57cb483b9bb8481bafcfd0ae489b4db4a3b42974229ab02904b",
+      "skillPath": ".mintlify/skills/fish-audio-api/SKILL.md",
+      "source": "fishaudio/docs",
+      "sourceType": "github"
     },
     "fish-audio-sdk": {
-      "computedHash": "4bce3b5a04eecacd94698b0dfc710cf877b272c96c009cf05c70a9b445b1222c",
-      "source": "docs.fish.audio",
-      "sourceType": "well-known",
-      "sourceUrl": "https://docs.fish.audio",
-      "wellKnownDigest": "sha256:2f23842528128b472c148fe86530f8cd6c3ad89ecccaba0bd39d0c44511f333b"
+      "commit": "8aeb9b63f841be1934cbf3f9acf1677ee8b154a7",
+      "computedHash": "1ef3f11849367d610c9960b78c5e8a3aa414ff8097547d78581e26173aae09ba",
+      "skillPath": ".mintlify/skills/fish-audio-sdk/SKILL.md",
+      "source": "fishaudio/docs",
+      "sourceType": "github"
     }
   },
   "version": 2

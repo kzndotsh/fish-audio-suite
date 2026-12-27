@@ -1,6 +1,7 @@
 name: Skills
-# The Fish Audio skills under .agents/skills are vendored from docs.fish.audio's well-known
-# feed and recorded in skills-lock.json. Once a week this updates them with the skills CLI
+# The Fish Audio skills under .agents/skills are vendored from the fishaudio/docs repository
+# and recorded in skills-lock.json. The docs.fish.audio feed has only each SKILL.md, without
+# the references/ pages it points to. Once a week this updates them with the skills CLI
 # and, when anything changed, opens a pull request, so they do not drift from Fish's API.
 #
 # A pull request opened with the workflow token starts no workflows, so the job dispatches
@@ -45,11 +46,11 @@ jobs:
           git switch -c "$BRANCH"
           git add -- .agents skills-lock.json
           git commit -m "chore: update the vendored Fish Audio skills" \
-            -m "Synced from docs.fish.audio's well-known feed by the Skills workflow."
+            -m "Synced from the fishaudio/docs repository by the Skills workflow."
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$BRANCH"
           if [ -z "$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr create --repo "$REPO" --head "$BRANCH" --base main \
               --title "chore: update the vendored Fish Audio skills" \
-              --body "Weekly sync of \`.agents/skills\` from docs.fish.audio's well-known feed (\`skills update\`). Read the diff for API changes that the code in this repo may need to follow."
+              --body "Weekly sync of \`.agents/skills\` from the fishaudio/docs repository (\`skills update\`). Read the diff for API changes that the code in this repo may need to follow."
           fi
           gh workflow run ci.yml --repo "$REPO" --ref "$BRANCH"
