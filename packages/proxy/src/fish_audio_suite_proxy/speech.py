@@ -24,6 +24,7 @@ from fish_audio_suite_kit import (
     known_opus_bitrate,
     latency_for,
     parse_number,
+    prosody_for,
     trace_id_of,
     utf8_text,
 )
@@ -258,6 +259,8 @@ class SpeechControls:
         Fish TTS model id.
     speed : float
         Speech speed multiplier.
+    volume : float
+        Loudness change in dB.
     fmt : ClientFormat
         Audio format the client asked for.
     latency : FishLatency
@@ -270,6 +273,7 @@ class SpeechControls:
 
     model: str
     speed: float
+    volume: float
     fmt: ClientFormat
     latency: FishLatency
     chunk_length: int
@@ -306,7 +310,7 @@ def _fish_tts_payload(
         "normalize": read_flag(body, "normalize", default=defaults.normalize),
         "prosody": {
             "speed": controls.speed,
-            "volume": _body_float(body, "volume", defaults.volume),
+            "volume": controls.volume,
             "normalize_loudness": read_flag(
                 body, "normalize_loudness", default=defaults.normalize_loudness
             ),
@@ -393,9 +397,17 @@ def _speech_controls(body: dict[str, Any], settings: ProxySettings) -> SpeechCon
     # The request's speed multiplies FISH_SPEED.
     raw_speed = _body_float(body, "speed", _REQUEST_SPEED) * defaults.speed
     model = resolve_tts_model(body.get("model"), defaults.tts_model, settings.model_aliases)
+    asked = (
+        clamp_number(raw_speed, *TTS_RANGES.speed, defaults.speed, float),
+        _body_float(body, "volume", defaults.volume),
+    )
+    speed, volume = prosody_for(model, *asked)
+    if (speed, volume) != asked:
+        log.info("tts model=%s takes no speed or volume, sending the defaults", model)
     return SpeechControls(
         model=model,
-        speed=clamp_number(raw_speed, *TTS_RANGES.speed, defaults.speed, float),
+        speed=speed,
+        volume=volume,
         fmt=_read_format(body, settings.tts_format),
         latency=latency_for(model, _read_latency(body, defaults.latency)),
         chunk_length=_clamped_int(
@@ -508,7 +520,7 @@ class SpeechRequest:
     body : dict
         The OpenAI speech JSON, read again only for the Fish payload fields.
     controls : SpeechControls
-        The clamped model, format, speed, latency and chunk lengths.
+        The clamped model, format, speed, volume, latency and chunk lengths.
     spoken : str
         The shaped text Fish speaks, not the raw ``input``.
     silence : tuple of bytes and str, or None
