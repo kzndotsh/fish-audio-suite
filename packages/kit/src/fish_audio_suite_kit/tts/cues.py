@@ -37,7 +37,7 @@ __all__ = [
 # Official single-word emotions (basic + advanced), the common ones first. The default
 # system prompt lists them in this order, and the sentence-lead pattern and the S1
 # parenthesis rewriter read the same tuple.
-# https://docs.fish.audio/api-reference/emotion-reference.md
+# https://docs.fish.audio/developer-guide/core-features/emotions.md
 FISH_EMOTIONS: Final = (
     *("happy", "sad", "angry", "excited", "calm", "nervous", "confident", "surprised"),
     *("delighted", "scared", "worried", "frustrated", "empathetic", "embarrassed", "proud"),
