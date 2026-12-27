@@ -72,7 +72,7 @@ Text to speech works through the TTS extension. Speech-to-text does not: the Spe
 5. **API Key:** leave it empty, or enter one of your `FISH_PROXY_API_KEYS`.
 6. In the voice map below, pick a voice for each character.
 
-SillyTavern's server makes the request, not your browser, so CORS does not matter. The proxy has to be reachable from the machine running SillyTavern, not from the machine with the browser. The **Speed** slider is sent, and the proxy multiplies it by `FISH_SPEED`. It has no effect on `s3-pro-free`, which takes only the default speed. The audio format is always MP3.
+SillyTavern's server makes the request, not your browser, so CORS does not matter. The proxy has to be reachable from the machine running SillyTavern, not from the machine with the browser. The **Speed** slider is sent, and the proxy multiplies it by `FISH_SPEED`. It has no effect on `s3-pro-free` and `s2.1-pro-free`, which take only the default speed. The audio format is always MP3.
 
 ### RisuAI
 
@@ -97,7 +97,7 @@ Which RisuAI you run decides whether this works:
 | Web (risuai.xyz) | No | It refuses `localhost` and `127.0.0.1` ("You are trying local request on web version"), and its hosted relay cannot reach your machine |
 | Self-hosted (Node) | Only by a non-loopback address | A `localhost` URL is fetched by the browser and blocked by CORS. Another hostname (a LAN IP or a Docker service name) goes through RisuAI's own server relay, so run the proxy on that address with `FISH_PROXY_API_KEYS` set |
 
-RisuAI never sends `speed`, so `FISH_SPEED` sets the pace (on any model but `s3-pro-free`, which takes only the default). RisuAI also has a built-in "fish-speech" TTS provider that calls Fish directly with your Fish key. Use the proxy instead for its text cleanup and cue handling, or to keep the Fish key off the client.
+RisuAI never sends `speed`, so `FISH_SPEED` sets the pace (on any model but `s3-pro-free` and `s2.1-pro-free`, which take only the default). RisuAI also has a built-in "fish-speech" TTS provider that calls Fish directly with your Fish key. Use the proxy instead for its text cleanup and cue handling, or to keep the Fish key off the client.
 
 ### AIRI
 
