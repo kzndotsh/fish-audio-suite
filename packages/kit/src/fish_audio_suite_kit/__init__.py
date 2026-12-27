@@ -95,6 +95,7 @@ from fish_audio_suite_kit.types.catalog import (
     known_opus_bitrate,
     latency_for,
     normalize_tts_model,
+    prosody_for,
 )
 from fish_audio_suite_kit.types.defaults import SuiteDefaults
 from fish_audio_suite_kit.types.literals import (
@@ -199,6 +200,7 @@ __all__ = [
     "parse_fish_error",
     "parse_flag",
     "parse_number",
+    "prosody_for",
     "retry_after_s",
     "scrub_asr",
     "should_retry_fish_status",

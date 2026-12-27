@@ -269,13 +269,15 @@ def test_collect_reply_lets_asyncio_timeout_fire() -> None:
         asyncio.run(run())
 
 
+@pytest.mark.parametrize(("model", "spoken_at"), [("s3-pro", 1.5), ("s3-pro-free", 1.0)])
 def test_a_reply_played_on_the_sound_card_says_how_much_of_it_was_heard(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, model: str, spoken_at: float
 ) -> None:
     install_gate(monkeypatch)
     install_output_device(monkeypatch, FakeOutputStream(latency=0.25))
     ctx = _asked()
-    ctx = replace(ctx, config=replace(ctx.config, playback="sounddevice"))
+    tts = replace(ctx.config.tts, speed=1.5)  # the free model is sent 1 whatever is set
+    ctx = replace(ctx, config=replace(ctx.config, playback="sounddevice", tts=tts, tts_model=model))
     rate = ctx.config.tts.sample_rate
     two_seconds = (1000).to_bytes(2, "little", signed=True) * (2 * rate)
 
@@ -304,7 +306,7 @@ def test_a_reply_played_on_the_sound_card_says_how_much_of_it_was_heard(
     assert heard == sorted(set(heard))  # only ever more
     assert len(heard) <= 2 * 10 + 1  # at most ten a second of audio
     # Two seconds played, less the quarter second still in the device's buffer.
-    assert heard[-1] == pytest.approx(heard_chars(1.75, ctx.config.tts.speed), abs=2)
+    assert heard[-1] == pytest.approx(heard_chars(1.75, spoken_at), abs=2)
 
 
 def test_speak_reply_exits_when_playback_cannot_open(

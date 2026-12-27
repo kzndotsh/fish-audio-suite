@@ -401,6 +401,23 @@ def test_the_free_tier_gets_balanced_for_low_latency_with_one_warning(
     assert capsys.readouterr().err.count("does not offer FISH_LATENCY=low") == 1
 
 
+def test_the_free_tier_gets_the_default_speed_and_volume_with_one_warning(
+    spec_of: Callable[..., TurnSpec], capsys: pytest.CaptureFixture[str]
+) -> None:
+    def prosody(model: str, tune: TtsTune) -> tuple[float, float]:
+        spec = spec_of(FishSpeaker(api_key="k", voice_id="v", model=model, tune=tune))
+        assert spec.config.prosody is not None
+        return spec.config.prosody.speed, spec.config.prosody.volume
+
+    assert prosody("s3-pro-free", TtsTune()) == (1.0, 0.0)
+    assert "takes no FISH_SPEED" not in capsys.readouterr().err
+    tuned = TtsTune(speed=1.2, volume=3.0)
+    assert prosody("s3-pro-free", tuned) == (1.0, 0.0)
+    assert prosody("s3-pro-free", tuned) == (1.0, 0.0)
+    assert prosody("s3-pro", tuned) == (1.2, 3.0)
+    assert capsys.readouterr().err.count("takes no FISH_SPEED or FISH_VOLUME") == 1
+
+
 def test_pump_does_not_let_the_reader_run_far_ahead_of_playback() -> None:
     produced = 0
     lead: list[int] = []

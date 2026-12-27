@@ -370,6 +370,15 @@ def test_low_latency_on_the_free_tier_is_sent_as_balanced() -> None:
     assert _controls({"model": "s3-pro", "latency": "low"}).latency == "low"
 
 
+@pytest.mark.parametrize("model", ["s3-pro-free", "s2.1-pro-free"])
+def test_speed_and_volume_on_a_free_model_are_sent_as_the_defaults(model: str) -> None:
+    asked = {"input": "Hello there friend", "speed": 1.5, "volume": 3}
+    free = json_part(_pack({**asked, "model": model}))["prosody"]
+    assert (free["speed"], free["volume"]) == (1.0, 0.0)
+    paid = json_part(_pack({**asked, "model": "s3-pro"}))["prosody"]
+    assert (paid["speed"], paid["volume"]) == (1.5, 3.0)
+
+
 def test_the_old_request_field_spellings_are_ignored() -> None:
     defaults = SuiteDefaults()
     controls = _controls(

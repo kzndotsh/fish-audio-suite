@@ -69,7 +69,7 @@ The same fields are under Admin, Settings, Audio.
 | `voice` or `reference_id` | Fish reference id. A list is S2 multi-speaker |
 | `response_format` `mp3`, `opus`, `wav`, `pcm`, `pcm16` | The same format. `pcm16` is PCM at 24 kHz unless `sample_rate` is set |
 | `response_format` `aac`, `flac`, or anything else | 400. Fish cannot produce it, and other bytes would break the client's decoder |
-| `speed` | Multiplied by `FISH_SPEED`, then clamped to 0.5–2.0 |
+| `speed` | Multiplied by `FISH_SPEED`, then clamped to 0.5–2.0. `s3-pro-free` and `s2.1-pro-free` take only `1`, so the proxy sends them that |
 | `response_format=srt` or `vtt` | Caption file. Fish segments are single words, so they are grouped into phrase cues: a cue ends after a sentence end, a pause of 0.7 s or more, a speaker change, or before it passes 84 characters or 6 seconds. Punctuation and case come from the transcript, matched on its letters and digits, so a Chinese or Japanese sentence ends at its `。` and a word Fish wrote as `35` shows as the transcript's `3.5`. Speaker markers never show; a `[cue]` before a word stays with it unless `FISH_PROXY_ASR_STRIP_CUES` is on |
 | Transcription `response_format` other than `json`, `text`, `verbose_json`, `srt`, `vtt` | 400, never a different format |
 | `verbose_json` and word timestamps | `segments` always: the phrase cues above, each with an `id`. With `timestamp_granularities=word`, `words` lists every Fish word segment (`word`, `start`, `end`). `language` is the language name in lowercase, as OpenAI sends it (`english`), else Fish's code, else the hint sent |
@@ -78,9 +78,9 @@ The same fields are under Admin, Settings, Audio.
 | `seed`, `use_memory_cache` | Forwarded (`on` / `off`) |
 | `traceparent`, `tracestate` | Forwarded. A sampled `traceparent` is minted when the client omits one |
 
-`GET /v1/models` lists the ids the proxy knows: the Fish ids, the TTS aliases, `whisper-1`, and the `fish-audio/` prefixed ids. The speech route also forwards any other single-token TTS model id as written, so a newer Fish model works before it is listed.
+`GET /v1/models` lists the ids the proxy knows: the Fish ids, the TTS aliases, `whisper-1`, and the `fish-audio/` prefixed ids. The speech route also forwards any other single-token TTS model id as written, so a newer Fish model works before it is listed. Check its spelling: Fish does not refuse a name it does not know, such as `s3-pro-fre`, but serves it as `s3-pro` and bills it at that price.
 
-Text that is only cues or junk returns one frame of silence in the requested format. ASR `language` is omitted unless the request or `FISH_ASR_LANGUAGE` sets it.
+Text that is only cues, `<|speaker:0|>`-style tokens or junk returns one frame of silence in the requested format. ASR `language` is omitted unless the request or `FISH_ASR_LANGUAGE` sets it.
 
 Errors use `{error: {code, message, type}}`. A Fish body is `type: provider_error` with `metadata.provider_name: fish-audio`. `code` is always the HTTP status; when Fish sends its own error code (`transcribe-1-pro` does, such as `audio_too_long`) it is `metadata.provider_code`, and its request id (from the body or `x-request-id`) is `metadata.request_id`. The proxy logs both; quote the request id to Fish support. A missing `FISH_API_KEY` is 503. A wrong client key is 401. A body over the cap is 413.
 
@@ -88,7 +88,7 @@ Errors use `{error: {code, message, type}}`. A Fish body is `type: provider_erro
 
 ### Request fields
 
-Beyond the OpenAI fields, a speech request may set `latency`, `chunk_length`, `min_chunk_length`, `format`, `temperature`, `top_p`, `repetition_penalty`, `max_new_tokens`, `early_stop_threshold`, `condition_on_previous_chunks`, `normalize`, `normalize_loudness`, `volume`, `sample_rate`, `mp3_bitrate`, `opus_bitrate`, `quality_guard` (or `features: ["quality-guard"]`), `pronunciation_dictionary` (at most 3 dictionaries, inline or as `{id, version}` references), `language` (a BCP-47 tag such as `en` or `zh-CN`, which Fish uses to read numbers and dates; it does not change the voice), and `dialogue_only`. `temperature`, `top_p` and `early_stop_threshold` are clamped to 0–1, and the chunk lengths to the ranges under [Settings](#settings).
+Beyond the OpenAI fields, a speech request may set `latency`, `chunk_length`, `min_chunk_length`, `format`, `temperature`, `top_p`, `repetition_penalty`, `max_new_tokens`, `early_stop_threshold`, `condition_on_previous_chunks`, `normalize`, `normalize_loudness`, `volume`, `sample_rate`, `mp3_bitrate`, `opus_bitrate`, `quality_guard` (or `features: ["quality-guard"]`), `pronunciation_dictionary` (at most 3 dictionaries, inline or as `{id, version}` references), `language` (a BCP-47 tag such as `en` or `zh-CN`, which Fish uses to read numbers and dates; it does not change the voice), and `dialogue_only`. `s3-pro-free` and `s2.1-pro-free` take only a `volume` of 0, so the proxy sends them that. `temperature`, `top_p` and `early_stop_threshold` are clamped to 0–1, and the chunk lengths to the ranges under [Settings](#settings).
 
 A transcription request may also set the pro-model fields, as form fields or JSON keys. They are sent to Fish only when the request resolves to `transcribe-2-pro` (the default model) or `transcribe-1-pro`, and are dropped for a custom model id set in `FISH_ASR_MODEL`. An invalid value is a 400.
 
@@ -124,7 +124,7 @@ Fish now serves OpenAI-compatible, OpenRouter-compatible and ElevenLabs-compatib
 - `whisper-1`, `gpt-4o-transcribe` and the like map to `transcribe-1`, not `transcribe-1-pro`, until Fish retires it on December 31, 2026 and serves them as `transcribe-2-pro`. A transcription's `language` field only echoes what you sent.
 - WAV responses carry a placeholder header with a wrong length. Trust the byte count, or ask for MP3 or Opus.
 - Synthesis defaults to `latency: "low"`; send `X-Fish-Latency: normal` for the best quality.
-- `X-Fish-Model` (or `model` in `provider.options.fish-audio`) picks the speech model on synthesis, and must be an exact Fish model name such as `s3-pro`; anything else is a 400. Other `provider.options.fish-audio` keys that are not TTS parameters are dropped and named in the `Fish-Ignored-Provider-Options` response header.
+- `X-Fish-Model` (or `model` in `provider.options.fish-audio`) picks the speech model on synthesis, and must be an exact Fish model name such as `s3-pro`; anything else is a 400. So is a `speed` other than 1 with `s3-pro-free` or `s2.1-pro-free`. Other `provider.options.fish-audio` keys that are not TTS parameters are dropped and named in the `Fish-Ignored-Provider-Options` response header.
 
 ## Settings
 
@@ -139,7 +139,7 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields but ignores `text_format`, `verbatim` and `keyterms`. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
 | `FISH_ASR_LANGUAGE` | omitted | A code (`en`, `yue`), a tag sent as its code (`en-US` as `en`), or an English name (`English`). `transcribe-1-pro` gets two-letter codes only; anything else is left out and Fish detects the language. A request's `language` overrides it when the model takes it; one it doesn't falls back to this setting |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal`. A request field `latency` overrides it. `s3-pro-free` does not offer `low`, so the proxy sends it `balanced` |
-| `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0 |
+| `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0. Not sent to `s3-pro-free` or `s2.1-pro-free`, which take only `1` |
 | `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | 0–100 |
 | `FISH_TTS_FORMAT` | `mp3` | Format when a request names none: `mp3`, `opus`, `wav`, `pcm` or `pcm16` (24 kHz PCM, sent to Fish as `pcm`). Anything else is `mp3` |

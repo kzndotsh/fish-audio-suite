@@ -20,6 +20,7 @@ def _reset() -> None:
     log_format.stop_turn_clock()
     speaker._warn_coerced.cache_clear()
     speaker._warn_no_low_latency.cache_clear()
+    speaker._warn_no_prosody.cache_clear()
 
 
 @pytest.fixture(autouse=True)

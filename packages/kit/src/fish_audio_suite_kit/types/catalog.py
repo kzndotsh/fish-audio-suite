@@ -26,6 +26,7 @@ __all__ = [
     "known_opus_bitrate",
     "latency_for",
     "normalize_tts_model",
+    "prosody_for",
     "takes_directions",
     "takes_paired_tags",
 ]
@@ -83,20 +84,29 @@ class _ModelTraits:
     paired_tags: tuple[str, ...] = ()
     # Takes ``latency: low``. The free tier of S3 Pro does not.
     takes_low_latency: bool = True
+    # Takes a speed or volume other than the defaults. Fish refuses one on the free models.
+    takes_prosody: bool = True
 
 
 _FISH_PAIRED_TAGS: Final = ("whisper", "emphasis", "soft", "fast", "slow", "stress", "forceful")
 # One row per catalog model. A model with no entry of its own takes the plain S-model traits.
+# s2.1-pro-free is not in the catalog, since s3-pro-free replaces it, but Fish still serves it.
 _TRAITS: Final[dict[str, _ModelTraits]] = {
     **{model: _ModelTraits() for model in FISH_TTS_MODEL_IDS},
     "s3-pro": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS),
-    "s3-pro-free": _ModelTraits(paired_tags=_FISH_PAIRED_TAGS, takes_low_latency=False),
+    "s3-pro-free": _ModelTraits(
+        paired_tags=_FISH_PAIRED_TAGS, takes_low_latency=False, takes_prosody=False
+    ),
+    "s2.1-pro-free": _ModelTraits(takes_prosody=False),
     "drama-3": _ModelTraits(takes_directions=True, paired_tags=_FISH_PAIRED_TAGS),
 }
 # Every tag a model reads in pairs, which the scrubber keeps for a model that takes them.
 PAIRED_TAGS: Final = tuple(
     dict.fromkeys(tag for traits in _TRAITS.values() for tag in traits.paired_tags)
 )
+
+# The only ``prosody.speed`` and ``prosody.volume`` the free models take.
+_DEFAULT_PROSODY: Final = (1.0, 0.0)
 
 # Maps a lowercase name to the Literal it stands for, so a lookup narrows the type
 # without a cast.
@@ -243,6 +253,36 @@ def latency_for(model: str, latency: FishLatency) -> FishLatency:
     if latency == "low" and traits is not None and not traits.takes_low_latency:
         return "balanced"
     return latency
+
+
+def prosody_for(model: str, speed: float, volume: float) -> tuple[float, float]:
+    """Return the speed and volume to send ``model``: the defaults where Fish takes no others.
+
+    Parameters
+    ----------
+    model : str
+        A TTS model id. Compared after strip and lowercase.
+    speed : float
+        The configured or requested ``prosody.speed``.
+    volume : float
+        The configured or requested ``prosody.volume``, in dB.
+
+    Returns
+    -------
+    tuple of float
+        ``(speed, volume)``, except on ``s3-pro-free`` and ``s2.1-pro-free``, where it is
+        ``(1.0, 0.0)``: Fish answers any other value there with an error and no audio. A
+        model the catalog does not list keeps both.
+
+    Examples
+    --------
+    >>> prosody_for("s3-pro-free", 1.2, 3.0), prosody_for("s3-pro", 1.2, 3.0)
+    ((1.0, 0.0), (1.2, 3.0))
+    """
+    traits = _TRAITS.get(model.strip().lower())
+    if traits is not None and not traits.takes_prosody:
+        return _DEFAULT_PROSODY
+    return speed, volume
 
 
 _MP3_BITRATES: Final[dict[int, Literal[64, 128, 192]]] = {64: 64, 192: 192}

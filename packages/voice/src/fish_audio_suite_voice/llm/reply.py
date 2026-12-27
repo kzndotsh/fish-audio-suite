@@ -13,6 +13,7 @@ from fish_audio_suite_kit import (
     elapsed_ms,
     is_tts_junk,
     make_traceparent,
+    prosody_for,
     trailing_cue_run,
 )
 from fish_audio_suite_voice.asr.outcome import HeardLine
@@ -422,7 +423,7 @@ def _reply_sink(
         cancel=cancel,
         aec=ctx.turn_input.mic.aec,
         latency=ctx.sink_latency,
-        on_played=_HeardReport(c.tts.speed),
+        on_played=_HeardReport(prosody_for(c.tts_model, c.tts.speed, c.tts.volume)[0]),
         duck=duck,
         reply_mark=mark,
         line=ctx.speaker_line,

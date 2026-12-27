@@ -128,7 +128,7 @@ def test_the_audio_decoder_names_the_field_it_read() -> None:
 @pytest.mark.parametrize(
     "instance",
     [
-        SpeechControls("s2.1-pro", 1.0, "mp3", "normal", 200, 50),
+        SpeechControls("s2.1-pro", 1.0, 0.0, "mp3", "normal", 200, 50),
         PackedTts({}, {"json": {}}, "audio/mpeg"),
         InboundAsr(b"x", "a.wav", "audio/wav", None, "", "json", (), ProAsrOptions()),
         RetryPolicy(),

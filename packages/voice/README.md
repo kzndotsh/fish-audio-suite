@@ -589,10 +589,10 @@ Speech:
 | Variable | Default |
 | --- | --- |
 | `FISH_BASE` | `https://api.fish.audio` |
-| `FISH_TTS_MODEL` | `s3-pro`. Also `s3-pro-free`, the same model free for testing under fair use, with no latency guarantee, and `s2.1-pro`, `s2-pro` or `drama-3` |
+| `FISH_TTS_MODEL` | `s3-pro`. Also `s3-pro-free`, the same model free for testing under fair use, with no latency guarantee, and `s2.1-pro`, `s2-pro` or `drama-3`. Check the spelling: Fish serves a name it does not know as `s3-pro`, and bills it |
 | `FISH_LATENCY` | `balanced`. Also `normal` or `low`. On `s3-pro`, `normal` sends no audio until the whole first chunk of text is spoken, which can delay a reply by seconds. `low` helps only `s3-pro`: first audio about 475 ms against 540 ms at `balanced`. `s3-pro-free` does not offer `low`, so it is sent `balanced`, with one warning |
-| `FISH_SPEED` | `1`. 0.5 to 2 |
-| `FISH_VOLUME` | `0` (dB) |
+| `FISH_SPEED` | `1`. 0.5 to 2. `s3-pro-free` takes only `1` and is sent that |
+| `FISH_VOLUME` | `0` (dB). `s3-pro-free` takes only `0` and is sent that |
 | `FISH_TEMPERATURE`, `FISH_TOP_P` | `0.7`, `0.7`. 0 to 1. `s3-pro` accepts them and sets its own |
 | `FISH_REPETITION_PENALTY` | `1.2` |
 | `FISH_CHUNK_LENGTH` | `200`. 100 to 300, for a self-hosted base too: the Fish SDK's `TTSConfig` refuses more than 300. `s3-pro` chunks by itself |

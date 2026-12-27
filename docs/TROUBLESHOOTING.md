@@ -74,6 +74,10 @@ The speech connection to Fish failed: it could not be opened (the text after `re
 
 Fish does not offer `low` on `s3-pro-free`, so it is sent `balanced`. The line appears once per run. Set `FISH_LATENCY=balanced`, or pick another `FISH_TTS_MODEL`, to silence it.
 
+### `fish-voice: s3-pro-free takes no FISH_SPEED or FISH_VOLUME, using 1 and 0`
+
+Fish refuses any other speed or volume on `s3-pro-free` and `s2.1-pro-free`, so they are sent the defaults. The line appears once per run. Unset `FISH_SPEED` and `FISH_VOLUME` to silence it, or pick another `FISH_TTS_MODEL` to use them.
+
 ### `[tts silent] voice=... model=...` or `tts no audio`
 
 Fish accepted the request but sent no audio. Usually `FISH_VOICE_ID` is wrong, private, or not available on the chosen model. Try the voice on fish.audio, or switch `FISH_TTS_MODEL`.
@@ -155,7 +159,7 @@ Run with `--debug` and look for `turn.dropped nonuser`. Fish judged the speech t
 
 ### `stt Fish realtime speech to text refused the connection (HTTP 429)`
 
-Your account is at its concurrency limit, which every open Fish request and connection counts toward. That turn is heard with Fish ASR instead. HTTP 401 or 402 means the key was refused or has no credit, and the app stops.
+Your account is at its speech-to-text concurrency limit, which every open realtime connection and transcription request counts toward, whichever key it uses. Text to speech has its own limit. That turn is heard with Fish ASR instead. HTTP 401 or 402 means the key was refused or has no credit, and the app stops.
 
 ### `stt session opened` on every turn with `FISH_VOICE_STT=fish-realtime`
 

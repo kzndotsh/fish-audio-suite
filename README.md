@@ -229,7 +229,7 @@ The ones you touch first. Every package lists its full table.
 > | `FISH_PROXY_API_KEYS` | proxy | none, any client key accepted |
 > | `FISH_VOICE_STREAM_TTS` | voice | on (`0` waits for the whole reply) |
 >
-> `FISH_SPEED` is the default speech speed. The proxy multiplies a `speed` the client sends by it.
+> `FISH_SPEED` is the default speech speed. The proxy multiplies a `speed` the client sends by it. `s3-pro-free` takes only the default speed.
 >
 > Self-hosted [fish-speech](https://github.com/fishaudio/fish-speech) is `FISH_BASE=http://127.0.0.1:8080`. Full tables: [proxy](packages/proxy/README.md#settings), [voice](packages/voice/README.md#settings).
 

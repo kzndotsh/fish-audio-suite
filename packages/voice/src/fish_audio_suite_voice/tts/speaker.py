@@ -20,6 +20,7 @@ from fish_audio_suite_kit import (
     known_mp3_bitrate,
     latency_for,
     normalize_tts_model,
+    prosody_for,
     strip_base,
     utf8_text,
 )
@@ -71,6 +72,20 @@ def _sdk_latency(latency: str, model: str) -> LatencyMode:
     return sent
 
 
+@cache
+def _warn_no_prosody(model: str) -> None:
+    warn(f"fish-voice: {model} takes no FISH_SPEED or FISH_VOLUME, using 1 and 0")
+
+
+def _sdk_prosody(tune: TtsTune, model: str) -> Prosody:
+    """Read the speed and volume as ``model`` takes them (``prosody_for``)."""
+    asked = (tune.speed, tune.volume)
+    speed, volume = prosody_for(model, *asked)
+    if (speed, volume) != asked:
+        _warn_no_prosody(model)
+    return Prosody(speed=speed, volume=_sdk_volume(volume))
+
+
 def _sdk_volume(volume: float) -> float:
     return min(_SDK_VOLUME_HI, max(_SDK_VOLUME_LO, volume))
 
@@ -91,7 +106,7 @@ def _sdk_config(tune: TtsTune, audio_format: AudioFormat, model: str) -> TTSConf
         max_new_tokens=_STOCK.max_new_tokens,
         condition_on_previous_chunks=_STOCK.condition_on_previous_chunks,
         early_stop_threshold=_STOCK.early_stop_threshold,
-        prosody=Prosody(speed=tune.speed, volume=_sdk_volume(tune.volume)),
+        prosody=_sdk_prosody(tune, model),
     )
 
 
