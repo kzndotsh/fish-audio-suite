@@ -74,7 +74,7 @@ The speech connection to Fish failed: it could not be opened (the text after `re
 
 Fish does not offer `low` on `s3-pro-free`, so it is sent `balanced`. The line appears once per run. Set `FISH_LATENCY=balanced`, or pick another `FISH_TTS_MODEL`, to silence it.
 
-### `fish-voice: s3-pro-free takes no FISH_SPEED or FISH_VOLUME, using 1 and 0`
+### `fish-voice: ... takes no FISH_SPEED or FISH_VOLUME, using 1 and 0`
 
 Fish refuses any other speed or volume on `s3-pro-free` and `s2.1-pro-free`, so they are sent the defaults. The line appears once per run. Unset `FISH_SPEED` and `FISH_VOLUME` to silence it, or pick another `FISH_TTS_MODEL` to use them.
 

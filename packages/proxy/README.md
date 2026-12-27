@@ -139,7 +139,7 @@ Read once at startup. `GET /health` shows every setting in effect under `default
 | `FISH_ASR_MODEL` | `transcribe-2-pro` | Speaker turns, emotion and event cues, and recordings up to 60 minutes. `transcribe-1-pro` takes the same fields but ignores `text_format`, `verbatim` and `keyterms`. Fish retires `transcribe-1` on December 31, 2026, and a request that names it gets this default |
 | `FISH_ASR_LANGUAGE` | omitted | A code (`en`, `yue`), a tag sent as its code (`en-US` as `en`), or an English name (`English`). `transcribe-1-pro` gets two-letter codes only; anything else is left out and Fish detects the language. A request's `language` overrides it when the model takes it; one it doesn't falls back to this setting |
 | `FISH_LATENCY` | `normal` | `low`, `balanced`, `normal`. A request field `latency` overrides it. `s3-pro-free` does not offer `low`, so the proxy sends it `balanced` |
-| `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0. Not sent to `s3-pro-free` or `s2.1-pro-free`, which take only `1` |
+| `FISH_SPEED` | `1` | Multiplies a request's `speed`. 0.5–2.0. Ignored for `s3-pro-free` and `s2.1-pro-free`, which are always sent `1` |
 | `FISH_CHUNK_LENGTH` | `200` | 100–300 on Fish's cloud, up to 1000 self-hosted. `s3-pro` chunks by itself, and ignores `temperature`, `top_p` and `repetition_penalty` |
 | `FISH_MIN_CHUNK_LENGTH` | `50` | 0–100 |
 | `FISH_TTS_FORMAT` | `mp3` | Format when a request names none: `mp3`, `opus`, `wav`, `pcm` or `pcm16` (24 kHz PCM, sent to Fish as `pcm`). Anything else is `mp3` |

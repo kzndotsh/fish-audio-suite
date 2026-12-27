@@ -37,7 +37,7 @@ The `.deb` installer ships a copy, as every Debian package must.
 - voice: Ctrl+C no longer hangs while waiting for a TTS turn (#169).
 - voice: an empty LLM reply shows in the transcript, and a token cap names the reasoning setting (#165).
 - voice: `FISH_ASR_LANGUAGE` reaches Fish's realtime speech to text (#164).
-- `s3-pro-free` with `FISH_SPEED`, `FISH_VOLUME` or a request `speed` speaks at the defaults instead of failing: Fish now refuses any other value on its free models.
+- `s3-pro-free` and `s2.1-pro-free` with `FISH_SPEED`, `FISH_VOLUME` or a request `speed` speak at the defaults instead of failing: Fish now refuses any other value on its free models.
 - Text that is only `<|speaker:0|>`-style tokens is treated as silence, since Fish now answers it with an error.
 
 
