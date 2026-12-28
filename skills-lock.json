@@ -1,15 +1,15 @@
 {
   "skills": {
     "fish-audio-api": {
-      "commit": "8aeb9b63f841be1934cbf3f9acf1677ee8b154a7",
-      "computedHash": "707a6671401be57cb483b9bb8481bafcfd0ae489b4db4a3b42974229ab02904b",
+      "commit": "c9d804ff295b3ad52f074aec9ed4951670135304",
+      "computedHash": "8068575a769ee0348e9b0b45a916f733334cfb59ed162ab29203af04937532d6",
       "skillPath": ".mintlify/skills/fish-audio-api/SKILL.md",
       "source": "fishaudio/docs",
       "sourceType": "github"
     },
     "fish-audio-sdk": {
-      "commit": "8aeb9b63f841be1934cbf3f9acf1677ee8b154a7",
-      "computedHash": "1ef3f11849367d610c9960b78c5e8a3aa414ff8097547d78581e26173aae09ba",
+      "commit": "c9d804ff295b3ad52f074aec9ed4951670135304",
+      "computedHash": "e6d444c71c490086b9a425921c90a1236eb06c81539e3bf2678223ab56356fad",
       "skillPath": ".mintlify/skills/fish-audio-sdk/SKILL.md",
       "source": "fishaudio/docs",
       "sourceType": "github"
